@@ -36,7 +36,7 @@ export interface Verse {
 
 /** Instrucțiunea de format pentru un `💬(format: "verses")`. */
 export const VERSES_FORMAT =
-  'Format: răspunde doar cu JSON, o listă de strofe: [{"after": <n-ul momentului după care se cântă>, "lines": ["vers", ...]}]. Momentele sunt în Date.scene.beats.';
+  'Format: răspunde doar cu JSON, o listă de strofe: [{"after": <n-ul replicii (kind: line) după care se cântă>, "lines": ["vers", ...]}]. Momentele sunt în Date.scene.beats.';
 
 /**
  * Citește strofele din răspunsul LLM-ului (acceptă și un bloc ```json).
@@ -66,4 +66,26 @@ export function parseVerses(text: string): Verse[] | null {
     verses.push({ after, lines: list.filter((l) => l.trim()) });
   }
   return verses.sort((a, b) => a.after - b.after);
+}
+
+/**
+ * Strofele se cântă după replici, nu după didascalii (stări, evenimente): una pusă
+ * după o didascalie trece la replica dinaintea ei (sau la început), iar strofele
+ * ajunse în același loc se unesc.
+ */
+export function alignVerses(
+  verses: Verse[] | null,
+  beats: Beat[],
+): Verse[] | undefined {
+  if (!verses) return undefined;
+  const lineBefore = (n: number) =>
+    beats.filter((b) => b.kind === "line" && b.n <= n).at(-1)?.n ?? 0;
+  const out: Verse[] = [];
+  for (const v of verses) {
+    const after = lineBefore(v.after);
+    const same = out.find((o) => o.after === after);
+    if (same) same.lines.push(...v.lines);
+    else out.push({ after, lines: [...v.lines] });
+  }
+  return out;
 }

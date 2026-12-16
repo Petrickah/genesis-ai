@@ -24,7 +24,13 @@ import {
   type Recipient,
   type StateValue,
 } from "./prompt.ts";
-import { parseVerses, type Beat, type SceneData, type Verse } from "./scene.ts";
+import {
+  alignVerses,
+  parseVerses,
+  type Beat,
+  type SceneData,
+  type Verse,
+} from "./scene.ts";
 import {
   attrText,
   commandsOf,
@@ -231,11 +237,17 @@ export class Runtime {
     this.reset();
   }
 
-  /** Readuce starea la declarațiile `📌` inițiale și golește jurnalul. */
-  reset(): void {
+  /**
+   * Readuce starea la declarațiile `📌` inițiale și golește jurnalul. Cu `keepSession`
+   * (ce face `/run`), jurnalul și rezumatul rămân: o scenă rulată e încă parte din
+   * sesiune, iar ce s-a spus înainte nu se pierde.
+   */
+  reset(opts: { keepSession?: boolean } = {}): void {
     this.state.clear();
-    this.journal.length = 0;
-    this.summary = undefined;
+    if (!opts.keepSession) {
+      this.journal.length = 0;
+      this.summary = undefined;
+    }
     this.fired = new WeakSet();
     const ctx: Ctx = {
       run: newRun("", "RESET", "", []),
@@ -316,22 +328,32 @@ export class Runtime {
 
   /** Variabilele `📌` care diferă de starea inițială (pentru o sesiune salvată). */
   changedState(): { owner: string; key: string; value: StateValue }[] {
-    const now = new Map([...this.state].map(([o, v]) => [o, new Map(v)]));
-    const journal = [...this.journal];
-    const fired = this.fired;
-    this.reset();
-    const initial = this.state;
+    const initial = this.initialState();
     const changed: { owner: string; key: string; value: StateValue }[] = [];
-    for (const [owner, vars] of now)
+    for (const [owner, vars] of this.state)
       for (const [key, value] of vars)
         if (initial.get(owner)?.get(key) !== value)
           changed.push({ owner, key, value });
+    return changed;
+  }
+
+  /** Starea de dinainte de sesiune: cea declarată în fișiere (sesiunea rămâne neatinsă). */
+  initialState(): Map<string, Map<string, StateValue>> {
+    const now = new Map([...this.state].map(([o, v]) => [o, new Map(v)]));
+    const journal = [...this.journal];
+    const fired = this.fired;
+    const summary = this.summary;
+    this.reset();
+    const initial = new Map(
+      [...this.state].map(([o, v]) => [o, new Map(v)] as const),
+    );
     // înapoi la starea sesiunii
     this.state.clear();
     for (const [o, v] of now) this.state.set(o, v);
     this.journal.push(...journal);
     this.fired = fired;
-    return changed;
+    this.summary = summary;
+    return initial;
   }
 
   /** Pune o variabilă direct, fără să ruleze reguli (la reluarea unei sesiuni). */
@@ -721,7 +743,9 @@ export class Runtime {
   /** `💬`: cu `📂` spune textul exact; fără, generează cu LLM-ul. */
   private async say(cmd: Command, ctx: Ctx): Promise<Status> {
     const agent = ctx.self;
-    const from = agent?.name ?? "—";
+    // o replică a utilizatorului, într-o scenă compilată: `💬(from: @USER, ...)`
+    const from =
+      agent?.name ?? (refId(getAttr(cmd, "from")) === "USER" ? USER_NAME : "—");
     const recipient = this.recipient(getAttr(cmd, "to"), ctx);
     const to = recipientName(recipient);
     const type = attrText(cmd, "type");
@@ -800,7 +824,8 @@ export class Runtime {
         ...(temperature !== undefined && { temperature }),
       });
       if (attrText(cmd, "format") === "verses") {
-        verses = parseVerses(text) ?? undefined;
+        // strofele vin după replici: una pusă după o didascalie trece la replica dinainte
+        verses = alignVerses(parseVerses(text), ctx.run.beats);
         if (!verses)
           this.log(
             ctx,

@@ -1,7 +1,9 @@
 // O sesiune compilată într-o scenă: libretul a ce s-a întâmplat, ca program KN rulabil.
 // LLM-ul alege momentele importante și răspunde cu JSON (SCENE_FORMAT); codul validează
 // și scrie KN (AST + printer). Prima formă e liniară: replici (📂) și fapte (📌), în ordine,
-// fără ramuri sau reguli.
+// fără ramuri sau reguli. Faptele de la început și de la final le pune codul, din starea
+// declarată în fișiere și din starea sesiunii; LLM-ul doar așază schimbările pe parcurs.
+// Cu un subiect, scena păstrează doar firul despre el (o sesiune lungă amestecă teme).
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -15,7 +17,7 @@ import {
 import type { Agent } from "./agent.ts";
 import type { LlmProvider } from "./llm.ts";
 import type { StateValue } from "./prompt.ts";
-import type { Runtime } from "./runtime.ts";
+import type { JournalEntry, Runtime } from "./runtime.ts";
 import { humanize, normalize, type Workspace } from "./workspace.ts";
 
 /** Ce cere LLM-ul: marcajul după care îl recunoaște și mock-ul. */
@@ -30,20 +32,64 @@ export interface SceneSpec {
   summary?: string;
   /** Personaje noi (cele existente se folosesc prin id). */
   cast: { name: string; traits: string[] }[];
-  /** Starea de la începutul scenei. */
-  facts: { who: string; key: string; value: StateValue }[];
+  /** Starea de la începutul scenei (o pune codul, nu LLM-ul). */
+  facts: Fact[];
   beats: SceneBeat[];
+  /** Starea de la final, unde momentele n-au ajuns singure la ea (tot din cod). */
+  ending: Fact[];
 }
+
+export interface Fact {
+  who: string;
+  key: string;
+  value: StateValue;
+}
+
+/** O schimbare de stare din sesiune: de la valoarea din fișiere la cea de acum. */
+interface Change {
+  who: string;
+  key: string;
+  from?: StateValue;
+  to: StateValue;
+}
+
+/** Cât context se păstrează în jurul unei intrări despre subiect (replicile vecine). */
+const THREAD_CONTEXT = 2;
 
 export type SceneBeat =
   | { who: string; say: string; to: string; tone?: string }
   | { who: string; set: string; value: StateValue }
   | { event: string };
 
-/** Cererea pentru LLM: distribuția (cu id-uri), starea, rezumatul și jurnalul. */
-export function compileRequest(ws: Workspace, rt: Runtime) {
-  const present = [...ws.agents.values()].filter((a) =>
-    rt.journal.some((j) =>
+/**
+ * Firul unui subiect din jurnal: intrările care îl pomenesc (în text sau în locul unde
+ * s-au întâmplat) și câte două replici în jurul lor, ca răspunsurile să nu rămână fără
+ * întrebare. Fără subiect: tot jurnalul.
+ */
+export function selectThread(
+  journal: JournalEntry[],
+  subject?: string,
+): JournalEntry[] {
+  const words = normalize(subject ?? "")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3)
+    .map((w) => w.slice(0, Math.max(3, w.length - 3)));
+  if (!words.length) return journal;
+  const hit = journal.map((j) => {
+    const text = normalize(`${j.where} ${j.text}`);
+    return words.some((w) => text.includes(w));
+  });
+  return journal.filter((_, i) =>
+    hit
+      .slice(Math.max(0, i - THREAD_CONTEXT), i + THREAD_CONTEXT + 1)
+      .some(Boolean),
+  );
+}
+
+/** Agenții care apar în jurnal: vorbesc sau li se vorbește. */
+function presentIn(ws: Workspace, journal: JournalEntry[]): Agent[] {
+  return [...ws.agents.values()].filter((a) =>
+    journal.some((j) =>
       a.names.some(
         (n) =>
           j.text.startsWith(`${n} `) ||
@@ -52,14 +98,40 @@ export function compileRequest(ws: Workspace, rt: Runtime) {
       ),
     ),
   );
+}
+
+/** Ce s-a schimbat în sesiune față de fișiere, pentru niște agenți. */
+function changes(rt: Runtime, agents: string[]): Change[] {
+  const initial = rt.initialState();
+  return agents.flatMap((who) =>
+    Object.entries(rt.stateOf(who))
+      .filter(([key, to]) => initial.get(who)?.get(key) !== to)
+      .map(([key, to]) => {
+        const from = initial.get(who)?.get(key);
+        return { who, key, to, ...(from !== undefined && { from }) };
+      }),
+  );
+}
+
+/** Cererea pentru LLM: distribuția (cu id-uri și ce s-a schimbat), rezumatul și jurnalul. */
+export function compileRequest(ws: Workspace, rt: Runtime, subject?: string) {
+  const journal = selectThread(rt.journal, subject);
+  const present = presentIn(ws, journal);
+  const changed = changes(
+    rt,
+    present.map((a) => a.key),
+  );
   const cast = present.map((a) => {
-    const state = Object.entries(rt.stateOf(a.key))
-      .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
-      .join(", ");
     const aliases = a.aliases.length
       ? ` (îi mai spune: ${a.aliases.join(", ")})`
       : "";
-    return `- ${a.key}: ${a.name}${aliases}${state ? `; stare acum: ${state}` : ""}`;
+    const moved = changed
+      .filter((c) => c.who === a.key)
+      .map(
+        (c) =>
+          `${c.key}: ${c.from === undefined ? "(nimic)" : JSON.stringify(c.from)} → ${JSON.stringify(c.to)}`,
+      );
+    return `- ${a.key}: ${a.name}${aliases}${moved.length ? `; s-a schimbat: ${moved.join(", ")}` : ""}`;
   });
   return [
     {
@@ -68,27 +140,37 @@ export function compileRequest(ws: Workspace, rt: Runtime) {
         "Transformi jurnalul unei sesiuni de roleplay într-o scenă de teatru: un libret liniar,",
         "doar cu momentele importante, în ordinea în care s-au întâmplat.",
         "- Păstrează replicile care duc povestea; le poți scurta, dar nu inventa fapte.",
+        '- Păstrează și replicile utilizatorului la care răspunde cineva (who: "user"),',
+        "  ca răspunsurile să aibă o întrebare.",
         "- Lasă deoparte glumele de umplutură, repetițiile și ce nu schimbă nimic.",
-        "- facts = starea de la începutul scenei; set = o stare care se schimbă pe parcurs.",
+        ...(subject
+          ? [
+              `- Scena e despre: ${subject}. Lasă deoparte tot ce ține de alte subiecte.`,
+            ]
+          : [
+              "- Dacă jurnalul are mai multe fire fără legătură, păstrează doar firul principal.",
+            ]),
+        "- set = o stare care se schimbă: pune-l în momentul în care s-a schimbat",
+        "  (vezi „s-a schimbat” la Distribuție și rândurile cu „=” din jurnal).",
         '- who și to: id-ul unui personaj din Distribuție, "user" pentru utilizator,',
         "  sau numele unui personaj nou, pe care îl pui și în cast, cu câteva trăsături.",
         `- Cel mult ${MAX_BEATS} de momente.`,
         SCENE_FORMAT,
         '{"title": "...", "summary": "o frază", "cast": [{"name": "...", "traits": ["..."]}],',
-        ' "facts": [{"who": "ID", "key": "CHEIE", "value": "..."}],',
-        ' "beats": [{"who": "ID", "say": "replica", "to": "ID|user", "tone": "ANGER"},',
+        ' "beats": [{"who": "ID|user", "say": "replica", "to": "ID|user", "tone": "ANGER"},',
         '           {"who": "ID", "set": "CHEIE", "value": "..."}, {"event": "NUME"}]}',
       ].join("\n"),
     },
     {
       role: "user" as const,
       content: [
+        ...(subject ? [`Subiectul: ${subject}`, ""] : []),
         "Distribuție:",
         ...(cast.length ? cast : ["(nimeni)"]),
         ...(rt.summary ? ["", "Rezumatul de până acum:", rt.summary] : []),
         "",
         "Jurnalul:",
-        ...rt.journal.map((j) => `[${j.where}] ${j.text}`),
+        ...journal.map((j) => `[${j.where}] ${j.text}`),
       ].join("\n"),
     },
   ];
@@ -100,13 +182,55 @@ export async function compileSession(
   rt: Runtime,
   llm: LlmProvider,
   model: string,
+  subject?: string,
 ): Promise<SceneSpec> {
   const text = await llm.complete({
     model,
     temperature: 0.2,
-    messages: compileRequest(ws, rt),
+    messages: compileRequest(ws, rt, subject),
   });
-  return parseSceneSpec(text, ws);
+  return withFacts(parseSceneSpec(text, ws), ws, rt);
+}
+
+/**
+ * Faptele scenei, din cod: pentru personajele care joacă în ea și pentru ce s-a schimbat
+ * în sesiune, valoarea din fișiere la început și cea din sesiune la final (doar unde
+ * momentele așezate de LLM n-au ajuns singure acolo).
+ */
+export function withFacts(
+  spec: SceneSpec,
+  ws: Workspace,
+  rt: Runtime,
+): SceneSpec {
+  const inScene = new Set(
+    spec.beats.flatMap((b) =>
+      "event" in b
+        ? []
+        : [b.who, "to" in b ? b.to : ""]
+            .map((w) => ws.findAgent(w)?.key)
+            .filter((k): k is string => !!k),
+    ),
+  );
+  const changed = changes(rt, [...inScene]);
+  const facts = changed.flatMap((c) =>
+    c.from === undefined ? [] : [{ who: c.who, key: c.key, value: c.from }],
+  );
+  // unde ajunge fiecare cheie după momente
+  const last = new Map(facts.map((f) => [`${f.who}:${f.key}`, f.value]));
+  for (const b of spec.beats)
+    if ("set" in b) {
+      const who = ws.findAgent(b.who)?.key;
+      if (who) last.set(`${who}:${b.set}`, b.value);
+    }
+  const ending = changed
+    .filter((c) => !same(last.get(`${c.who}:${c.key}`), c.to))
+    .map((c) => ({ who: c.who, key: c.key, value: c.to }));
+  return { ...spec, facts, ending };
+}
+
+/** 40 și "40" sunt aceeași valoare (LLM-ul scrie des numerele ca text). */
+function same(a: StateValue | undefined, b: StateValue): boolean {
+  return a !== undefined && String(a) === String(b);
 }
 
 /** JSON-ul de la LLM → SceneSpec. Momentele cu un personaj necunoscut se ignoră. */
@@ -141,20 +265,20 @@ export function parseSceneSpec(text: string, ws: Workspace): SceneSpec {
       ? v
       : undefined;
 
-  const facts = (Array.isArray(raw.facts) ? raw.facts : [])
-    .filter(isObject)
-    .flatMap((f) => {
-      const v = value(f.value);
-      return known(f.who) && typeof f.key === "string" && v !== undefined
-        ? [{ who: String(f.who), key: stateKey(f.key), value: v }]
-        : [];
-    });
   const beats: SceneBeat[] = (Array.isArray(raw.beats) ? raw.beats : [])
     .filter(isObject)
     .flatMap((b): SceneBeat[] => {
       if (typeof b.event === "string" && b.event.trim())
         return [{ event: stateKey(b.event) }];
-      if (!known(b.who) || b.who === "user") return [];
+      if (!known(b.who)) return [];
+      // utilizatorul spune ceva cuiva din scenă; altceva nu face
+      if (b.who === "user")
+        return typeof b.say === "string" &&
+          b.say.trim() &&
+          known(b.to) &&
+          b.to !== "user"
+          ? [{ who: "user", say: b.say.trim(), to: String(b.to) }]
+          : [];
       if (typeof b.say === "string" && b.say.trim())
         return [
           {
@@ -178,8 +302,9 @@ export function parseSceneSpec(text: string, ws: Workspace): SceneSpec {
     ...(typeof raw.summary === "string" &&
       raw.summary.trim() && { summary: raw.summary.trim() }),
     cast,
-    facts,
+    facts: [],
     beats,
+    ending: [],
   };
 }
 
@@ -254,22 +379,30 @@ export function sceneProgram(
     open.body.push(node);
   };
 
+  const setState = (who: string, key: string, value: StateValue) =>
+    inRole(
+      who,
+      cmd(
+        "📌",
+        [
+          ["set", key],
+          ["value", val(value)],
+        ],
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+  const line = (attrs: [string, Value][], say: string, tone?: string) =>
+    cmd("💬", [["type", "Line"], ...attrs], undefined, [
+      ...(tone ? [cmd("🎭", [["intent", tone.toUpperCase()]])] : []),
+      cmd("📂", [["content", "Line"]], [say]),
+    ]);
+  const step = (node: Command) => ((node.step = true), node);
+
   for (const f of spec.facts) {
     const who = resolve(f.who);
-    if (who)
-      inRole(
-        who,
-        cmd(
-          "📌",
-          [
-            ["set", f.key],
-            ["value", val(f.value)],
-          ],
-          undefined,
-          undefined,
-          true,
-        ),
-      );
+    if (who) setState(who, f.key, f.value);
   }
   flush();
   const firstBeat = steps.length;
@@ -279,45 +412,42 @@ export function sceneProgram(
       steps.push(cmd("📡", [["event", b.event]], undefined, undefined, true));
       continue;
     }
+    if ("say" in b && b.who === "user") {
+      // replica utilizatorului: nu e un rol, stă direct în scenă
+      const to = resolve(b.to);
+      if (!to) continue;
+      flush();
+      steps.push(
+        step(
+          line(
+            [
+              ["from", ref("USER")],
+              ["to", ref(to)],
+            ],
+            b.say,
+          ),
+        ),
+      );
+      continue;
+    }
     const who = resolve(b.who);
     if (!who) continue;
     if ("say" in b) {
       const to = resolve(b.to);
-      inRole(
-        who,
-        cmd(
-          "💬",
-          [
-            ["type", "Line"],
-            ["to", to ? ref(to) : ref("USER")],
-          ],
-          undefined,
-          [
-            ...(b.tone ? [cmd("🎭", [["intent", b.tone.toUpperCase()]])] : []),
-            cmd("📂", [["content", "Line"]], [b.say]),
-          ],
-          true,
-        ),
-      );
-    } else {
-      inRole(
-        who,
-        cmd(
-          "📌",
-          [
-            ["set", b.set],
-            ["value", val(b.value)],
-          ],
-          undefined,
-          undefined,
-          true,
-        ),
-      );
-    }
+      inRole(who, step(line([["to", ref(to ?? "USER")]], b.say, b.tone)));
+    } else setState(who, b.set, b.value);
   }
   flush();
-  if (steps[0]) note(steps[0], "Faptele de la început");
-  if (steps[firstBeat]) note(steps[firstBeat], "Momentele, în ordine");
+  const lastBeat = steps.length;
+  for (const f of spec.ending) {
+    const who = resolve(f.who);
+    if (who) setState(who, f.key, f.value);
+  }
+  flush();
+  if (firstBeat > 0) note(steps[0]!, "Faptele de la început");
+  if (steps[firstBeat] && lastBeat > firstBeat)
+    note(steps[firstBeat], "Momentele, în ordine");
+  if (steps[lastBeat]) note(steps[lastBeat], "Cum se încheie sesiunea");
 
   return {
     file: "",

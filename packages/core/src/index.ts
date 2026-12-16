@@ -60,7 +60,10 @@ export {
   parseSceneSpec,
   SCENE_FORMAT,
   sceneProgram,
+  selectThread,
+  withFacts,
   writeScene,
+  type Fact,
   type SceneBeat,
   type SceneSpec,
 } from "./compile.ts";

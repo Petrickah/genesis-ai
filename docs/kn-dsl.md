@@ -307,23 +307,29 @@ Kernel Grill are `🔑[ @Grătar, @Procesor ]`).
 
 ### Din sesiune, o scenă
 
-`/session scene` compilează sesiunea curentă într-o scenă din `scenes/`: un libret liniar, cu
-momentele importante, pe care îl poți rula cu `/run`, edita sau transforma în musical.
+`/session scene [subiect]` compilează sesiunea curentă într-o scenă din `scenes/`: un libret
+liniar, cu momentele importante, pe care îl poți rula cu `/run`, edita sau transforma în musical.
 
-1. LLM-ul primește distribuția (agenții de față, cu id-uri, alias-uri și starea lor), rezumatul
-   și jurnalul, și răspunde cu **JSON**: titlu, personaje noi, faptele de la început și momentele
-   (replică, stare schimbată sau eveniment).
-2. Codul validează JSON-ul (un personaj necunoscut iese; cheile devin `CHEI_DE_STARE`) și scrie KN
-   cu printerul. Fiecare agent joacă în rolul lui; dialogul alternat înseamnă blocuri succesive:
+1. Cu un subiect („evantaie”, „grătar”), din jurnal rămâne doar firul lui: intrările care îl
+   pomenesc (în text sau în numele scenei unde s-au întâmplat) și câte două replici în jurul lor.
+   O sesiune ținută mult timp amestecă teme; fără subiect, LLM-ul păstrează firul principal.
+2. LLM-ul primește distribuția (agenții de față, cu id-uri, alias-uri și ce li s-a schimbat în
+   stare: `ZHUQUE_FANS: "la ea" → "furate de Wade"`), rezumatul și jurnalul, și răspunde cu
+   **JSON**: titlu, personaje noi și momentele (replică, inclusiv ale utilizatorului, stare
+   schimbată sau eveniment).
+3. Codul validează JSON-ul (un personaj necunoscut iese; cheile devin `CHEI_DE_STARE`) și pune
+   faptele: la început, valoarea din fișiere; la final, valoarea din sesiune, unde momentele n-au
+   ajuns singure la ea. Doar pentru personajele care joacă în scenă și doar ce s-a schimbat.
+4. KN-ul se scrie cu printerul. Fiecare agent joacă în rolul lui; dialogul alternat înseamnă
+   blocuri succesive; replica utilizatorului stă direct în scenă, cu `from: @USER`:
 
 ```kn
 ➡️ 📄(paper: "Furtul evantaielor", id: @SCN_FURTUL_EVANTAIELOR) {
     📝[ "Wade fură evantaiele lui Anran și face grătar pe procesor." ]
-    # Faptele de la început
-    ➡️ 👤(actor: @NEX_AGT_ANRAN) {
-        ➡️ 📌(set: "ZHUQUE_FANS", value: "la ea")
-    }
     # Momentele, în ordine
+    ➡️ 💬(type: "Line", from: @USER, to: @NEX_AGT_ANRAN) {
+        📂(content: "Line") [ "Ce frumoase sunt evantaiele tale!" ]
+    }
     ➡️ 👤(actor: @NEX_AGT_ANRAN) {
         ➡️ 💬(type: "Line", to: @USER) {
             📂(content: "Line") [ "Evantaiele sunt un dar de familie." ]
@@ -336,10 +342,14 @@ momentele importante, pe care îl poți rula cu `/run`, edita sau transforma în
         }
         ➡️ 📌(set: "HOLDING", value: @NEX_AST_FAN)
     }
+    # Cum se încheie sesiunea
+    ➡️ 👤(actor: @NEX_AGT_ANRAN) {
+        ➡️ 📌(set: "ZHUQUE_FANS", value: "furate de Wade")
+    }
 }
 ```
 
-3. Sesiunea se salvează, workspace-ul se reîncarcă (scena e imediat disponibilă), iar sesiunea
+5. Sesiunea se salvează, workspace-ul se reîncarcă (scena e imediat disponibilă), iar sesiunea
    continuă de unde era.
 
 Prima formă e liniară: fără ramuri `🔀` și fără reguli `⚓️`. Cauzalitatea („dacă boosterele au
@@ -587,7 +597,7 @@ Programul unui agent nu rulează la fiecare mesaj: rulează doar regulile lui pe
 cele trezite de evenimente, ca `REPLY`), iar starea `📌` se păstrează de la un mesaj la altul.
 Consola arată simularea între replici, ca didascalii: `· Deadpool: STATUS = DAMAGED`,
 `· 📡 SCENE_END`. Drumul complet prin arbore îl arată `/trace`.
-O scenă (`📄`), un fragment sau un agent se rulează cu `/run @ID`, de la starea inițială.
+O scenă (`📄`), un fragment sau un agent se rulează cu `/run @ID`, de la starea inițială (variabilele `📌` revin la cele din fișiere; jurnalul și rezumatul sesiunii rămân, iar scena intră în jurnal).
 
 **Când se cheamă LLM-ul.** Doar la `💬` fără `📂`. Un `💬` cu `📂` e determinist și nu cheamă
 LLM-ul. Așa poți scrie scene fixe, ca în benzile desenate, și răspunsuri generate în același limbaj.

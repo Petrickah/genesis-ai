@@ -164,7 +164,8 @@ export const commands: Record<string, Command> = {
       if (!name) return out(chalk.red("Folosire: /run <@id|nume>"));
       const target = session.ws.findAgent(name) ?? session.ws.findEntity(name);
       if (!target) return out(chalk.red(`Nu găsesc «${name}»`));
-      session.runtime.reset();
+      // starea de la început, dar jurnalul sesiunii rămâne (și intră în el scena)
+      session.runtime.reset({ keepSession: true });
       const result = await session.runtime.run(target);
       showResult(session, result);
       if (!result.messages.length)
@@ -205,9 +206,9 @@ export const commands: Record<string, Command> = {
   },
 
   session: {
-    usage: "/session [save [nume] | load <nume> | scene]",
+    usage: "/session [save [nume] | load <nume> | scene [subiect]]",
     description:
-      "Salvează sesiunea în sessions/, reia una sau o compilează într-o scenă (fără argumente: lista)",
+      "Salvează sesiunea în sessions/, reia una sau o compilează într-o scenă, doar despre un subiect dacă îl dai (fără argumente: lista)",
     async run(session, args) {
       const [action, ...rest] = args;
       const name = rest.join(" ").trim() || undefined;
@@ -243,12 +244,19 @@ export const commands: Record<string, Command> = {
       if (action === "scene") {
         if (!session.runtime.journal.length)
           return out(chalk.yellow("Sesiunea e goală: nimic de compilat."));
-        out(chalk.dim("  LLM-ul alege momentele importante…"));
+        out(
+          chalk.dim(
+            name
+              ? `  LLM-ul alege momentele despre „${name}”…`
+              : "  LLM-ul alege momentele importante…",
+          ),
+        );
         const spec = await compileSession(
           session.ws,
           session.runtime,
           session.llm,
           session.defaultModel,
+          name,
         );
         const { file: saved } = await session.save();
         const { file, id } = await writeScene(

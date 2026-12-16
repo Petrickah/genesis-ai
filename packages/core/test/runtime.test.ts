@@ -22,8 +22,12 @@ import {
   sessionFile,
   sessionFileName,
   summarizeSession,
+  alignVerses,
+  compileRequest,
   compileSession,
   parseSceneSpec,
+  selectThread,
+  type Beat,
   writeScene,
   type CompletionRequest,
   MockProvider,
@@ -747,8 +751,11 @@ describe("o sesiune compilată într-o scenă", () => {
     title: "Furtul evantaielor",
     summary: "Wade fură evantaiele lui Anran și face grătar pe procesor.",
     cast: [{ name: "Hoțul de umbre", traits: ["tăcut", "rapid"] }],
+    // faptele le pune codul: ce trimite LLM-ul aici se ignoră
     facts: [{ who: "NEX_AGT_ANRAN", key: "zhuque fans", value: "la ea" }],
     beats: [
+      { who: "user", say: "Ce frumoase sunt evantaiele tale!", to: "Anran" },
+      { who: "user", say: "nimănui", to: "user" },
       {
         who: "NEX_AGT_ANRAN",
         say: "Evantaiele sunt un dar de familie.",
@@ -778,10 +785,14 @@ describe("o sesiune compilată într-o scenă", () => {
     const { ws } = await runtime();
     const parsed = parseSceneSpec("```json\n" + spec + "\n```", ws);
     assert.equal(parsed.title, "Furtul evantaielor");
-    assert.equal(parsed.beats.length, 7); // „Nimeni” nu e în distribuție
-    assert.deepEqual(parsed.facts, [
-      { who: "NEX_AGT_ANRAN", key: "ZHUQUE_FANS", value: "la ea" },
-    ]);
+    // „Nimeni” nu e în distribuție; utilizatorul vorbește doar cu cineva din scenă
+    assert.equal(parsed.beats.length, 8);
+    assert.deepEqual(parsed.beats[0], {
+      who: "user",
+      say: "Ce frumoase sunt evantaiele tale!",
+      to: "Anran",
+    });
+    assert.deepEqual(parsed.facts, []);
     assert.throws(() => parseSceneSpec("nu e JSON", ws), /n-a răspuns cu JSON/);
     assert.throws(
       () => parseSceneSpec('{"title":"x","beats":[]}', ws),
@@ -804,6 +815,10 @@ describe("o sesiune compilată într-o scenă", () => {
     assert.match(text, /➡️ 👤\(actor: @NEX_AGT_DEADPOOL\)/); // „Wade” → Deadpool
     assert.match(text, /🎭\(intent: "SCHEMING"\)/);
     assert.match(text, /➡️ 📡\(event: "THERMAL_SPIKE"\)/);
+    assert.match(
+      text,
+      /➡️ 💬\(type: "Line", from: @USER, to: @NEX_AGT_ANRAN\)/,
+    );
 
     // workspace-ul o încarcă, iar /run redă replicile și faptele
     const again = await runtime(dir);
@@ -812,6 +827,7 @@ describe("o sesiune compilată într-o scenă", () => {
     assert.deepEqual(
       r.messages.map((m) => `${m.from}: ${m.text}`),
       [
+        "utilizator: Ce frumoase sunt evantaiele tale!",
         "Anran: Evantaiele sunt un dar de familie.",
         "Deadpool: Ce frumos ar merge la grătar!",
         "Anran: Wade! Evantaiele mele!",
@@ -831,6 +847,8 @@ describe("o sesiune compilată într-o scenă", () => {
     const { ws, rt } = await runtime();
     const anran = ws.findAgent("anran")!;
     await rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    rt.restoreVar("NEX_AGT_ANRAN", "ZHUQUE_FANS", "furate de Wade");
+    rt.restoreVar("NEX_AGT_DEADPOOL", "GRILL_TEMPERATURE", 40);
     const asked: CompletionRequest[] = [];
     const parsed = await compileSession(
       ws,
@@ -838,12 +856,25 @@ describe("o sesiune compilată într-o scenă", () => {
       { name: "x", complete: async (req) => (asked.push(req), spec) },
       "test",
     );
-    assert.equal(parsed.beats.length, 7);
+    assert.equal(parsed.beats.length, 8);
     const user = asked[0]!.messages[1]!.content;
+    // LLM-ul vede ce s-a schimbat, ca să pună momentul la locul lui
     assert.match(
       user,
-      /- NEX_AGT_ANRAN: Anran; stare acum: ZHUQUE_FANS="la ea"/,
+      /- NEX_AGT_ANRAN: Anran; s-a schimbat: ZHUQUE_FANS: "la ea" → "furate de Wade"/,
     );
+    // faptele vin din cod: la început valoarea din fișiere; la final ce n-au atins momentele
+    // 60 vine din rolul lui Deadpool în kernel_grill.kn
+    assert.deepEqual(parsed.facts, [
+      { who: "NEX_AGT_ANRAN", key: "ZHUQUE_FANS", value: "la ea" },
+      { who: "NEX_AGT_DEADPOOL", key: "GRILL_TEMPERATURE", value: 60 },
+    ]);
+    assert.deepEqual(parsed.ending, [
+      { who: "NEX_AGT_DEADPOOL", key: "GRILL_TEMPERATURE", value: 40 },
+    ]);
+    // starea sesiunii a rămas neatinsă
+    assert.equal(rt.stateOf("NEX_AGT_ANRAN").ZHUQUE_FANS, "furate de Wade");
+    assert.equal(rt.journal.length > 0, true);
     assert.match(
       user,
       /- NEX_AGT_DEADPOOL: Deadpool \(îi mai spune: Wade Wilson, Wade\)/,
@@ -853,6 +884,76 @@ describe("o sesiune compilată într-o scenă", () => {
     // fără cheie, mock-ul face din fiecare replică un moment
     const mock = await compileSession(ws, rt, new MockProvider(), "test");
     assert.ok(mock.beats.length >= 2);
+    assert.deepEqual(Object.entries(mock.beats[0]!)[0], ["who", "user"]);
+  });
+
+  it("/run pornește de la starea inițială, dar nu golește jurnalul sesiunii", async () => {
+    const { ws, rt } = await runtime();
+    await rt.input(ws.findAgent("anran")!, "Ce frumoase sunt evantaiele tale!");
+    rt.summary = "- Anran și-a lăudat evantaiele.";
+    rt.restoreVar("NEX_AGT_ANRAN", "ZHUQUE_FANS", "furate de Wade");
+    const before = rt.journal.length;
+    rt.reset({ keepSession: true });
+    assert.equal(rt.stateOf("NEX_AGT_ANRAN").ZHUQUE_FANS, "la ea");
+    assert.equal(rt.journal.length, before);
+    assert.equal(rt.summary, "- Anran și-a lăudat evantaiele.");
+    rt.reset();
+    assert.equal(rt.journal.length, 0);
+  });
+
+  it("cu un subiect, din jurnal rămâne doar firul lui", async () => {
+    const j = (where: string, text: string) => ({ where, text });
+    const journal = [
+      j("consolă", "utilizator → Code Monkey: Cum merge la birou?"),
+      j("consolă", "Code Monkey → utilizator: Cubicle, rage HIGH."),
+      j("consolă", "utilizator → Receptionist: Am o programare."),
+      j("consolă", "Receptionist → utilizator: Luați loc."),
+      j("consolă", "Receptionist → utilizator: Așteptați."),
+      j("consolă", "utilizator → Anran: Ce frumoase sunt evantaiele tale!"),
+      j("consolă", "Anran → utilizator: Mulțumesc!"),
+      j("Kernel Grill", "Deadpool: HOLDING = NEX_AST_FAN"),
+      j("Kernel Grill", "Deadpool → utilizator: Grătar!"),
+      j("consolă", "utilizator → Receptionist: Gata programarea?"),
+    ];
+    assert.deepEqual(
+      selectThread(journal, "evantaiele").map((e) => e.text),
+      journal.slice(3, 8).map((e) => e.text),
+    );
+    // locul unde s-a întâmplat contează: „Kernel Grill” aduce și scena
+    assert.equal(selectThread(journal, "kernel").length, 5);
+    assert.equal(selectThread(journal).length, journal.length);
+
+    const { ws, rt } = await runtime();
+    rt.journal.push(...journal);
+    const [system, user] = compileRequest(ws, rt, "evantaie");
+    assert.match(system!.content, /Scena e despre: evantaie/);
+    assert.match(user!.content, /^Subiectul: evantaie/);
+    assert.doesNotMatch(user!.content, /Code Monkey/);
+  });
+
+  it("strofele musicalului vin după replici, nu după didascalii", () => {
+    const beats: Beat[] = [
+      { n: 1, kind: "state", owner: "Anran", key: "K", value: 1 },
+      { n: 2, kind: "line", from: "Anran", to: "utilizator", text: "a" },
+      { n: 3, kind: "state", owner: "Wade", key: "K", value: 2 },
+      { n: 4, kind: "line", from: "Wade", to: "Anran", text: "b" },
+    ];
+    assert.deepEqual(
+      alignVerses(
+        [
+          { after: 1, lines: ["x"] },
+          { after: 2, lines: ["y"] },
+          { after: 3, lines: ["z"] },
+          { after: 4, lines: ["w"] },
+        ],
+        beats,
+      ),
+      [
+        { after: 0, lines: ["x"] },
+        { after: 2, lines: ["y", "z"] },
+        { after: 4, lines: ["w"] },
+      ],
+    );
   });
 });
 

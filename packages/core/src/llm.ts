@@ -102,13 +102,13 @@ export class MockProvider implements LlmProvider {
       const beats = user
         .split("\n")
         .map((l) => /^\[[^\]]*\] (.+?) → (.+?)(?: \([^)]*\))?: (.+)$/.exec(l))
-        .filter((m): m is RegExpExecArray => !!m && m[1] !== "utilizator")
+        .filter((m): m is RegExpExecArray => !!m)
         .map((m) => ({
-          who: m[1],
+          who: m[1] === "utilizator" ? "user" : m[1],
           to: m[2] === "utilizator" ? "user" : m[2],
           say: m[3],
         }));
-      return JSON.stringify({ title: "Sesiune", cast: [], facts: [], beats });
+      return JSON.stringify({ title: "Sesiune", cast: [], beats });
     }
     // Strofe cerute (💬 format: "verses"): câte una după fiecare replică
     if (lines.some((l) => l.startsWith("Format: răspunde doar cu JSON"))) {
