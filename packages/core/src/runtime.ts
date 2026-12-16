@@ -306,6 +306,61 @@ export class Runtime {
     return result(status, run);
   }
 
+  /** Variabilele `📌` care diferă de starea inițială (pentru o sesiune salvată). */
+  changedState(): { owner: string; key: string; value: StateValue }[] {
+    const now = new Map([...this.state].map(([o, v]) => [o, new Map(v)]));
+    const journal = [...this.journal];
+    const fired = this.fired;
+    this.reset();
+    const initial = this.state;
+    const changed: { owner: string; key: string; value: StateValue }[] = [];
+    for (const [owner, vars] of now)
+      for (const [key, value] of vars)
+        if (initial.get(owner)?.get(key) !== value)
+          changed.push({ owner, key, value });
+    // înapoi la starea sesiunii
+    this.state.clear();
+    for (const [o, v] of now) this.state.set(o, v);
+    this.journal.push(...journal);
+    this.fired = fired;
+    return changed;
+  }
+
+  /** Pune o variabilă direct, fără să ruleze reguli (la reluarea unei sesiuni). */
+  restoreVar(owner: string, key: string, value: StateValue): void {
+    this.setVar(owner, key, value);
+  }
+
+  /**
+   * După ce starea a fost pusă direct: regulile cu condiție deja adevărată se socotesc
+   * declanșate, ca reluarea unei sesiuni să nu le pornească din nou.
+   */
+  settle(): void {
+    const run = newRun("", "RESTORE", "", []);
+    const rules = [
+      ...[...this.ws.agents.values()].flatMap((agent) =>
+        agent.rules(this.ws).map((rule) => ({
+          rule,
+          self: agent as Agent | null,
+          scope: agent.key,
+        })),
+      ),
+      ...this.sceneRules.map((r) => ({ ...r, self: null })),
+    ];
+    for (const { rule, self, scope } of rules) {
+      const condition = getAttr(rule, "condition");
+      if (
+        rule.emoji !== E.anchor ||
+        condition === undefined ||
+        attrText(rule, "event") !== undefined
+      )
+        continue;
+      if (truthy(this.evaluate(condition, { run, self, scope })))
+        this.fired.add(rule);
+      else this.fired.delete(rule);
+    }
+  }
+
   /** Variabilele unei entități, ca obiect simplu. */
   stateOf(owner: string): Record<string, StateValue> {
     return Object.fromEntries(this.state.get(owner) ?? []);

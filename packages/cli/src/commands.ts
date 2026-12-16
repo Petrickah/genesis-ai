@@ -13,7 +13,11 @@ import {
   frontmatterToEntry,
   indexNote,
   keysOf,
+  listSessions,
+  loadSession,
   parseFrontmatter,
+  saveSession,
+  sessionFile,
   titleOf,
 } from "@genesis/core";
 import { showResult, type Session } from "./repl.ts";
@@ -196,6 +200,64 @@ export const commands: Record<string, Command> = {
         if (j.where !== where) out(chalk.bold(`  ${(where = j.where)}`));
         out(`     ${j.text}`);
       }
+    },
+  },
+
+  session: {
+    usage: "/session [save [nume] | load <nume>]",
+    description:
+      "Salvează sesiunea în sessions/ sau reia una (fără argumente: lista)",
+    async run(session, args) {
+      const [action, ...rest] = args;
+      const name = rest.join(" ").trim() || undefined;
+      if (action === "save") {
+        const file = await saveSession(
+          session.ws,
+          session.runtime,
+          {
+            ...(session.habitat && { habitat: session.habitat.id }),
+            ...(session.agent && { agent: session.agent.key }),
+          },
+          name,
+        );
+        return out(
+          `Sesiune salvată: ${chalk.bold(session.ws.rel(file))} ` +
+            chalk.dim(`(${session.runtime.journal.length} intrări în jurnal)`),
+        );
+      }
+      if (action === "load") {
+        if (!name) return out(chalk.yellow("Folosire: /session load <nume>"));
+        const restored = await loadSession(
+          session.ws,
+          session.runtime,
+          sessionFile(session.ws, name),
+        );
+        const habitat = restored.habitat
+          ? session.ws.habitats.get(restored.habitat)
+          : undefined;
+        if (habitat) session.setHabitat(habitat);
+        const agent = restored.agent
+          ? session.ws.agents.get(restored.agent)
+          : undefined;
+        if (agent) session.agent = agent;
+        for (const p of restored.problems) out(chalk.yellow(`  ⚠ ${p}`));
+        return out(
+          `Sesiune reluată: ${chalk.bold(restored.title)} ` +
+            chalk.dim(
+              `(${session.runtime.journal.length} intrări în jurnal; /journal le arată)`,
+            ),
+        );
+      }
+      if (action)
+        return out(
+          chalk.yellow("Folosire: /session [save [nume] | load <nume>]"),
+        );
+      const names = await listSessions(session.ws);
+      if (!names.length)
+        return out(
+          chalk.dim("  (nicio sesiune salvată; /session save [nume])"),
+        );
+      for (const n of names) out(`  ${n}`);
     },
   },
 

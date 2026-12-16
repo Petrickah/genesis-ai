@@ -228,6 +228,36 @@ la 40, deci a doua mențiune nu mai trezește nimic.
 }
 ```
 
+### Sesiuni salvate
+
+`/session save [nume]` scrie sesiunea în `sessions/<nume>.kn` (fără nume, după dată), iar
+`/session load <nume>` o reia, chiar și într-o altă zi. Fișierul e un program KN generat de
+cod (AST + printer), nu de LLM:
+
+```kn
+📄(paper: "evantaie", saved: "2026-12-16T17:46:26.436Z", habitat: @HAB_MUTANTS, agent: @GEN_AGT_CYPHER) {
+    # Starea 📌 care s-a schimbat față de început
+    📌(target: @NEX_PAP_BBQ, set: "STAGE", value: "NOTICED")
+    # Jurnalul sesiunii, în ordine (RECALL @JOURNAL îl vede din nou)
+    📑(fragment: "Jurnal") {
+        📂(content: "consolă") [ "utilizator → Anran: Ce frumoase sunt evantaiele tale!", "..." ]
+    }
+    # Conversațiile directe: istoricul fiecărui agent
+    📑(fragment: "Conversația cu Anran", agent: @NEX_AGT_ANRAN) {
+        📂(content: "user") [ "Ce frumoase sunt evantaiele tale!" ]
+        📂(content: "assistant") [ "..." ]
+    }
+}
+```
+
+- Se salvează doar starea care diferă de cea inițială, jurnalul, istoricul fiecărui agent și
+  locul consolei (habitatul și agentul activ).
+- La reluare: starea inițială, apoi cele salvate. Regulile cu condiție deja adevărată se
+  socotesc declanșate, deci nu pornesc din nou.
+- `sessions/` nu e legat din `index.kn` (și `/index` nu-l propune): o sesiune se încarcă doar
+  la cerere. Fișierul se poate edita, de exemplu ca agenții să uite ceva din jurnal.
+- Ce nu mai există în workspace (un agent șters) apare ca avertisment; restul se reia.
+
 ### O scenă pornită de conversație
 
 O regulă a scenei poate rula chiar scena, cu `➡️ @ID`. Cu o variabilă `📌` a scenei, povestea

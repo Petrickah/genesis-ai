@@ -41,3 +41,15 @@ export {
   type Entity,
   type GlossaryEntry,
 } from "./workspace.ts";
+export {
+  listSessions,
+  loadSession,
+  restoreSession,
+  saveSession,
+  sessionFile,
+  sessionFileName,
+  sessionProgram,
+  SESSIONS_DIR,
+  type RestoredSession,
+  type SessionPlace,
+} from "./session.ts";

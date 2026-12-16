@@ -15,7 +15,12 @@ import {
   buildPrompt,
   frontmatterToEntry,
   indexNote,
+  listSessions,
+  loadSession,
   loadWorkspace,
+  saveSession,
+  sessionFile,
+  sessionFileName,
   MockProvider,
   parseFrontmatter,
   Runtime,
@@ -413,6 +418,111 @@ describe("un personaj, mai multe nume, roluri în alte scene", () => {
       "Ce știi despre evantaiele Zhuque?",
     );
     assert.equal(rt.stateOf("NEX_PAP_BBQ").STAGE, "QUIET");
+  });
+});
+
+describe("sesiuni salvate în sessions/", () => {
+  it("numele fișierului: din numele dat sau din dată", () => {
+    const now = new Date(2026, 11, 16, 9, 5);
+    assert.equal(
+      sessionFileName("Evantaiele lui Anran!", now),
+      "evantaiele-lui-anran.kn",
+    );
+    assert.equal(sessionFileName(undefined, now), "2026-12-16_0905.kn");
+  });
+
+  it("salvează și reia: stare, jurnal, conversații; povestea continuă", async () => {
+    const dir = copyExamples();
+    const first = await runtime(dir);
+    const anran = first.ws.findAgent("anran")!;
+    await first.rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    await first.rt.input(anran, "Unde ții evantaiele Zhuque?");
+    const file = await saveSession(
+      first.ws,
+      first.rt,
+      { habitat: "HAB_MUTANTS", agent: anran.key },
+      "Evantaiele lui Anran",
+    );
+    assert.equal(file, join(dir, "sessions/evantaiele-lui-anran.kn"));
+    assert.deepEqual(await listSessions(first.ws), ["evantaiele-lui-anran"]);
+
+    // fișierul e KN canonic, generat de printer, și nu se încarcă din index.kn
+    const text = readFileSync(file, "utf8");
+    assert.equal(print(parse(text, file)), text);
+    assert.match(
+      text,
+      /📌\(target: @NEX_AGT_DEADPOOL, set: "GRILL_TEMPERATURE", value: 95\)/,
+    );
+    assert.match(
+      text,
+      /📌\(target: @NEX_PAP_BBQ, set: "STAGE", value: "PLAYED"\)/,
+    );
+    assert.doesNotMatch(text, /set: "PSYCHOLOGICAL_BUFFER"/); // neschimbat
+    assert.ok(
+      !(await first.ws.unlinkedFiles()).some((f) => f.includes("sessions")),
+    );
+
+    // o sesiune nouă (alt proces): workspace proaspăt, apoi /session load
+    const second = await runtime(dir);
+    const restored = await loadSession(
+      second.ws,
+      second.rt,
+      sessionFile(second.ws, "evantaiele-lui-anran"),
+    );
+    assert.deepEqual(restored.problems, []);
+    assert.equal(restored.habitat, "HAB_MUTANTS");
+    assert.equal(restored.agent, "NEX_AGT_ANRAN");
+    assert.equal(second.rt.stateOf("NEX_PAP_BBQ").STAGE, "PLAYED");
+    assert.equal(second.rt.stateOf("NEX_AGT_DEADPOOL").GRILL_TEMPERATURE, 95);
+    assert.equal(second.rt.stateOf("NEX_AGT_DEADPOOL").STATUS, "OK");
+    assert.deepEqual(second.rt.journal, first.rt.journal);
+    const anran2 = second.ws.findAgent("anran")!;
+    assert.deepEqual(anran2.history, anran.history);
+
+    // povestea continuă: procesorul e încă fierbinte, Wuyang intervine
+    const next = await second.rt.input(anran2, "Wade ți-a luat evantaiele?");
+    assert.ok(next.messages.some((m) => m.type === "Intervention"));
+    assert.equal(second.rt.stateOf("NEX_AGT_DEADPOOL").GRILL_TEMPERATURE, 40);
+    // jurnalul vechi ajunge la agenți
+    const data = next.prompts.find((p) => p.agent === "Wuyang")!.messages[0]!
+      .content;
+    assert.match(
+      data,
+      /Anran → Deadpool \(Outrage\): Wade! Evantaiele mele nu sunt de grătar!/,
+    );
+  });
+
+  it("o regulă cu condiție deja adevărată nu pornește din nou la reluare", async () => {
+    const dir = copyExamples();
+    const first = await runtime(dir);
+    // Code Monkey: rutina îl duce la Rob, unde furia crește (regula cu condiție)
+    await first.rt.run(first.ws.entities.get("CORP_PAP_OFFICE")!);
+    await first.rt.reset();
+    first.rt.restoreVar("NEX_AGT_CMKY", "LOCATION", "Meeting with Rob");
+    await saveSession(first.ws, first.rt, {}, "rob");
+    const second = await runtime(dir);
+    await loadSession(second.ws, second.rt, sessionFile(second.ws, "rob"));
+    const r = await second.rt.input(second.ws.findAgent("wuyang")!, "salut");
+    assert.ok(!r.trace.some((t) => t.includes("INTERNAL_RAGE")));
+  });
+
+  it("ce nu mai există în workspace apare ca problemă, restul se reia", async () => {
+    const dir = copyExamples();
+    mkdirSync(join(dir, "sessions"));
+    writeFileSync(
+      join(dir, "sessions/veche.kn"),
+      `📄(paper: "veche", saved: "2026-01-01T00:00:00.000Z") {
+    📌(target: @T_AGT_GONE, set: "X", value: 1)
+    📌(target: @NEX_AGT_DEADPOOL, set: "STATUS", value: "DAMAGED")
+}
+`,
+    );
+    const { ws, rt } = await runtime(dir);
+    const restored = await loadSession(ws, rt, sessionFile(ws, "veche"));
+    assert.equal(restored.problems.length, 1);
+    assert.match(restored.problems[0]!, /@T_AGT_GONE/);
+    // starea pusă direct nu pornește vindecarea (regula se socotește declanșată)
+    assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").STATUS, "DAMAGED");
   });
 });
 

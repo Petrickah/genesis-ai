@@ -266,7 +266,8 @@ export class Workspace {
 
   /**
    * Fișierele .kn și .md din workspace pe care nu le leagă nimic. Nu se uită în
-   * `archive/` (documente păstrate doar ca referință), `ops/`, `node_modules/` și dosarele ascunse.
+   * `archive/` (documente păstrate doar ca referință), `sessions/` (sesiuni salvate, încărcate
+   * cu /session load), `ops/`, `node_modules/` și dosarele ascunse.
    */
   async unlinkedFiles(): Promise<string[]> {
     const entries = await readdir(this.root, {
@@ -277,7 +278,10 @@ export class Workspace {
       .filter((e) => e.isFile() && /\.(kn|md)$/.test(e.name))
       .map((e) => join(e.parentPath, e.name))
       .filter(
-        (p) => !/(^|\/)(node_modules|ops|archive|\.[^/]+)\//.test(this.rel(p)),
+        (p) =>
+          !/(^|\/)(node_modules|ops|archive|sessions|\.[^/]+)\//.test(
+            this.rel(p),
+          ),
       )
       .filter((p) => !this.linked.has(p))
       .sort();
