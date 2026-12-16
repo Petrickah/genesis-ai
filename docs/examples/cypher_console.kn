@@ -4,10 +4,7 @@
 # primei reguli potrivite cu 🔀 și diferența dintre 📂 (text exact) și
 # 📝 (instrucțiuni pentru LLM).
 
-🧠(concept: "Krakoa", id: @KRK_CON_KRAKOA) {
-    🔑[ @Krakoa, @InsulaVie ]
-    📝 [ "Krakoa este o insulă-mutant vie, refugiu și națiune pentru toți mutanții." ]
-}
+# @KRK_CON_KRAKOA vine din habitat-mutants/index.kn
 
 ➡️ 👤(agent: "Cypher", id: @GEN_AGT_CYPHER, model: "openai/gpt-4o-mini") {
     🔑[ @Limbaj, @Traducere, @Sinteză ]

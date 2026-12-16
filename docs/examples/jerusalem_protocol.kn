@@ -1,9 +1,9 @@
 # Jerusalem Protocol — rescris după exemplu_dialoguri.kn (KN-DSL v0.2)
 #
-# Ce arată: un scenariu (🧠) cu date declarative și patru agenți care colaborează
+# Ce arată: un scenariu (📄) cu date declarative și patru agenți care colaborează
 # prin evenimente: 🛰️ canal → 📡 semnal → ⚓️ reacție.
 
-➡️ 🧠(concept: "Jerusalem Protocol", id: @KRK_CON_DIPLOMACY) {
+➡️ 📄(paper: "Jerusalem Protocol", id: @KRK_PAP_DIPLOMACY) {
     # --- IDENTITATE ȘI CANALE ---
     🔑[ @Krakoa, @Jerusalem, @Diplomacy, @CollectiveConsciousness, @Terraforming, @BioInfrastructure, @Sovereignty ]
     📝(type: "Description") [ "Zone speciale interconectate prin Conștiința Colectivă a Krakoa, capabile de terraformare pe orice sol." ]
@@ -107,7 +107,7 @@
             }
             ➡️ 📌(set: "DIPLOMATIC_RESPONSE", value: "We recognize the sovereignty of Krakoa.")
             ➡️ 📡(event: "TREATY_SIGNED", listener: @KRK_LST_NEGOTIATION, target: @KRK_AGT_MAGN)
-            ➡️ 🧬(op: "SIGN_TREATY", target: @KRK_CON_DIPLOMACY, data: @SELF::@DIPLOMATIC_RESPONSE)
+            ➡️ 🧬(op: "SIGN_TREATY", target: @KRK_PAP_DIPLOMACY, data: @SELF::@DIPLOMATIC_RESPONSE)
         }
     }
 

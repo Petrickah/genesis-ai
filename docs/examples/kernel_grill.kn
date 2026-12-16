@@ -3,7 +3,7 @@
 # Ce arată: un template moștenit cu 🔗, un fragment refolosibil chemat cu ➡️ @ID,
 # stare numerică și o reacție cu eveniment + condiție.
 
-➡️ 🧠(concept: "The Great Kernel Grill Disaster", id: @NEX_CON_BBQ) {
+➡️ 📄(paper: "The Great Kernel Grill Disaster", id: @NEX_PAP_BBQ) {
     🛰️(listener: "On Thermal Spike", id: @NEX_LST_THERMAL) [ @NEX_AGT_WUYA ]
 
     🔓(asset: "Solar Flare Fans", id: @NEX_AST_FAN) {
@@ -48,7 +48,7 @@
                 🎭(intent: "MELT", alarm: true)
                 📂(content: "Alert") [ "Wade, procesorul are 95 de grade! Rozmarinul e în kernel!" ]
             }
-            ➡️ 🧬(op: "INITIATE_COOLING", target: @NEX_CON_BBQ)
+            ➡️ 🧬(op: "INITIATE_COOLING", target: @NEX_PAP_BBQ)
         }
     }
 }

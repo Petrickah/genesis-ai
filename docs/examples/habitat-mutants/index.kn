@@ -1,0 +1,21 @@
+# Indexul habitatului „mutants” (KN-DSL v0.2)
+#
+# Ce arată: un 📄 la rădăcina habitatului, care indexează fișierele markdown din notes/.
+# Conținutul stă în .md; aici rămân titlul, cheile (pentru glosar) și un rezumat.
+# Intrări ca acestea le poate adăuga și GenesisAI singur (comanda /index sau op WRITE_NOTE).
+
+📄(paper: "Mutants", id: @HAB_MUTANTS) {
+    🔑[ @Krakoa, @Mutanți, @EraKrakoa ]
+    📝 [ "Habitatul despre era Krakoa: locuri, protocoale și surse." ]
+
+    🧠(concept: "Krakoa", id: @KRK_CON_KRAKOA, file: "notes/krakoa.md") {
+        🔑[ @Krakoa, @InsulaVie ]
+        📝 [ "Insula-mutant vie, devenită refugiu și națiune pentru mutanți." ]
+    }
+
+    📑(fragment: "House of X #1 — conspect", id: @KRK_FRG_HOX01, file: "notes/hox-01.md", source: "House of X #1") {
+        🔑[ @HouseOfX, @Jerusalem, @MiracleDrugs ]
+        📝 [ "Conspectul primului număr: oferta medicamentelor și negocierea suveranității." ]
+        🔗(type: "Mentions") [ @KRK_CON_KRAKOA ]
+    }
+}

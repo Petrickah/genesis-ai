@@ -15,7 +15,7 @@ KN-DSL descrie **cine sunt** agenții și **ce fac**. Pornește de la modelul di
 
 ## 1. Forma unei comenzi
 
-```kn
+```text
 [➡️] EMOJI(cheie: valoare, ...) [ date, ... ] { comenzi copil }
 ```
 
@@ -23,11 +23,11 @@ Toate părțile în afară de emoji sunt opționale:
 
 | Parte          | Rol                                    | Exemplu                                 |
 | -------------- | -------------------------------------- | --------------------------------------- |
-| `➡️`           | marchează un **pas** executabil        | `➡️ 💬(...)`                             |
-| `EMOJI`        | tipul comenzii                         | `👤`, `🧠`, `⚓️`                          |
+| `➡️`           | marchează un **pas** executabil        | `➡️ 💬(...)`                            |
+| `EMOJI`        | tipul comenzii                         | `👤`, `🧠`, `⚓️`                        |
 | `( ... )`      | **atribute** `cheie: valoare`          | `(agent: "Magneto", id: @KRK_AGT_MAGN)` |
 | `[ ... ]`      | **date**: o listă de valori            | `[ "Elegant", "Ferm" ]`                 |
-| `{ ... }`      | **corp**: alte comenzi                 | `{ 🧩(...) ➡️ 💬(...) }`                  |
+| `{ ... }`      | **corp**: alte comenzi                 | `{ 🧩(...) ➡️ 💬(...) }`                |
 
 Reguli:
 
@@ -53,7 +53,7 @@ Listele se scriu **doar cu virgulă**: `[ @A, @B, @C ]`. Forma veche `[ @A::@B::
 „membrul C al membrului B al lui A”.
 
 O referință `@X` care nu e un `id` declarat e un **simbol**, adică o valoare cu nume, egală cu
-șirul `"X"`. Așa `@ACTIVE == "ACTIVE"`. Unele simboluri sunt rezervate (secțiunea 7).
+șirul `"X"`. Așa `@ACTIVE == "ACTIVE"`. Unele simboluri sunt rezervate (secțiunea 8).
 
 ### Expresii (în `condition:`)
 
@@ -81,29 +81,30 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
   Nu rulează.
 - **Cu `➡️`**: comanda e un **pas**. Pașii dintr-un corp rulează în ordine, ca un `sequence`.
 - **`➡️ @ID`** rulează pașii unui fragment `📑` (ca un apel de funcție).
-- **`➡️` în fața unui `👤` sau `🧠`** înseamnă că acel agent sau scenariu pornește când e încărcat.
+- **`➡️` în fața unui `👤` sau `📄`** înseamnă că acel agent sau scenariu pornește când e încărcat.
   Un `👤` fără `➡️` e doar un șablon sau o descriere.
 
 ## 4. Vocabular
 
 ### Nucleul: comenzi pe care runtime-ul le înțelege
 
-| Emoji | Nume        | Atribute principale                    | Ce face                                                                 |
-| ----- | ----------- | -------------------------------------- | ----------------------------------------------------------------------- |
-| 🧠    | concept     | `concept`, `id`                        | o unitate de cunoaștere; ca scenariu, grupează agenți și date           |
-| 👤    | agent       | `agent` / `template`, `id`, `model`    | un agent: identitate + pași + reguli                                    |
-| 📑    | fragment    | `fragment`, `id`, `source`             | un bloc cu nume: date (ex. dintr-o sursă) și/sau pași refolosibili      |
-| 🔑    | chei        | (date: `[ @Termen, ... ]`)             | termenii de glosar ai comenzii-părinte                                  |
-| 📝    | descriere   | `type` (opțional)                      | text despre părinte; într-un `💬`, instrucțiuni pentru LLM              |
-| 📂    | conținut    | `content`                              | text exact; într-un `💬`, chiar cuvintele spuse                         |
-| 📌    | stare       | `set`, `value`                         | o variabilă a părintelui (vezi §3)                                      |
+| Emoji | Nume        | Atribute principale                    | Ce face                                                                           |
+| ----- | ----------- | -------------------------------------- | --------------------------------------------------------------------------------- |
+| 📄    | paper       | `paper`, `id`                          | o foaie albă: namespace pentru orice (concepte, fragmente, agenți); indexul unui habitat |
+| 🧠    | concept     | `concept`, `id`                        | o unitate atomică de cunoaștere                                                   |
+| 👤    | agent       | `agent` / `template`, `id`, `model`    | un agent: identitate + pași + reguli                                              |
+| 📑    | fragment    | `fragment`, `id`, `source`             | un bloc cu nume: date (ex. dintr-o sursă) și/sau pași refolosibili                |
+| 🔑    | chei        | (date: `[ @Termen, ... ]`)             | termenii de glosar ai comenzii-părinte                                            |
+| 📝    | descriere   | `type` (opțional)                      | „hârtie și creion”: text despre părinte; într-un `💬`, instrucțiuni pentru LLM    |
+| 📂    | conținut    | `content`                              | text exact; într-un `💬`, chiar cuvintele spuse                                   |
+| 📌    | stare       | `set`, `value`                         | o variabilă a părintelui (vezi §3)                                                |
 | ⚓️    | ancoră      | `condition`, `event`, `anchor`, `id`   | o **regulă** care rulează corpul la condiție/eveniment, sau un principiu fix (§5) |
-| 🔀    | selecție    | `on`                                   | dintre ancorele din corp rulează **doar prima** care se potrivește      |
-| 🛰️    | canal       | `listener`, `id`, date: abonați        | un canal de evenimente și agenții abonați la el                         |
-| 📡    | semnal      | `event`, `listener`, `target`          | emite un eveniment pe un canal                                          |
-| 💬    | mesaj       | `type`, `to`                           | agentul vorbește; cu `📂` spune textul exact, fără `📂` generează cu LLM  |
-| 🧬    | operație    | `op`, `target`, ...                    | rulează o operație cu nume (vezi §6)                                    |
-| 🔗    | legătură    | `type`, date: referințe                | `type: "Inheritance"` moștenește un template; altfel, o relație         |
+| 🔀    | selecție    | `on`                                   | dintre ancorele din corp rulează **doar prima** care se potrivește                |
+| 🛰️    | canal       | `listener`, `id`, date: abonați        | un canal de evenimente și agenții abonați la el                                   |
+| 📡    | semnal      | `event`, `listener`, `target`          | emite un eveniment pe un canal                                                    |
+| 💬    | mesaj       | `type`, `to`                           | agentul vorbește; cu `📂` spune textul exact, fără `📂` generează cu LLM          |
+| 🧬    | operație    | `op`, `target`, ...                    | „ADN-ul”: rulează o operație cu nume (vezi §7)                                    |
+| 🔗    | legătură    | `type`, date: referințe                | `type: "Inheritance"` moștenește un template; altfel, o relație                   |
 
 ### Fațetele: comenzi descriptive, deschise
 
@@ -125,11 +126,17 @@ Cele din proiectul vechi:
 
 Regula de extindere: **o fațetă nouă nu cere cod. O comandă de nucleu nouă cere cod în runtime.**
 
+### Atributul `file:`
+
+Orice comandă poate primi `file: "cale/spre/fișier.md"`, relativ la fișierul `.kn`. Atunci
+conținutul ei stă în fișierul markdown, iar comanda din `.kn` rămâne o intrare de index:
+titlu, chei și un rezumat (§6).
+
 ## 5. Execuție
 
 1. **Încărcare.** Se citesc toate fișierele `.kn`. Toate `id`-urile, stările inițiale `📌`, canalele `🛰️`
    și regulile `⚓️` se înregistrează.
-2. **Pornire.** Comenzile de top cu `➡️` rulează în ordine. Pentru un `🧠` cu `➡️`, rulează agenții
+2. **Pornire.** Comenzile de top cu `➡️` rulează în ordine. Pentru un `📄` cu `➡️`, rulează agenții
    cu `➡️` din corpul lui. Pentru fiecare agent, rulează pașii `➡️` din corp.
 3. **Pași.** Un pas reușește sau eșuează. Într-un corp, pașii rulează până la primul eșec (`sequence`).
 4. **Reguli `⚓️`.** Sunt mereu active, nu doar când execuția „trece pe lângă” ele:
@@ -141,13 +148,86 @@ Regula de extindere: **o fațetă nouă nu cere cod. O comandă de nucleu nouă 
    - fără niciuna, în afara unui `🔀`: o **ancoră descriptivă**, adică un principiu fix al
      părintelui („legea imuabilă” din designul vechi). Face parte din identitate și nu rulează.
 5. **Selecție `🔀`.** Verifică ancorele din corp în ordine și o rulează doar pe prima potrivită.
-   `on: "INPUT"` leagă selecția de un eveniment.
+   `on: "INPUT"` leagă selecția de un eveniment. Așa se scrie și un „altfel” (mai jos).
 6. **Moștenire `🔗`.** `🔗(type: "Inheritance") [ @TEMPLATE ]` copiază identitatea template-ului în
    agent. Ce declară agentul are prioritate.
 
 `/trace` din consolă arată exact acest drum: ce pas a rulat, ce ancoră s-a declanșat și de ce.
 
-## 6. Consola, LLM-ul și TypeScript
+### Cum arată un „altfel”
+
+În programare, un `else` înseamnă „dacă nu s-a potrivit nimic de mai sus, fă asta”. În KN,
+un `🔀` cu ancore pe rând ține loc de `if / else if / else`. Ultima ancoră, fără condiție, e
+„altfel”:
+
+```kn
+🔀 {
+    ⚓️(condition: @SELF::@HEALTH < 20) {     # dacă e grav rănit
+        ➡️ 🧬(op: "RETREAT")
+    }
+    ⚓️(condition: @SELF::@HEALTH < 60) {     # altfel, dacă e rănit
+        ➡️ 🧬(op: "HEAL")
+    }
+    ⚓️ {                                      # altfel
+        ➡️ 🧬(op: "ATTACK")
+    }
+}
+```
+
+Fără `🔀`, ancorele sunt independente: dacă două se potrivesc, rulează amândouă.
+
+## 6. Workspace, habitate și fișiere markdown
+
+Un workspace e un dosar cu fișiere `.kn` și `.md`. Fișierele `.kn` sunt **harta**: cine există,
+cum se leagă și unde e conținutul. Fișierele `.md` sunt **teritoriul**: textul propriu-zis.
+
+```text
+workspace/
+├─ agents/cypher.kn            # agenți (pot sta în orice .kn)
+└─ habitats/
+   └─ mutants/
+      ├─ index.kn              # 📄 indexul habitatului
+      └─ notes/
+         ├─ krakoa.md
+         └─ hox-01.md
+```
+
+- **Un habitat** e un dosar cu un `index.kn`, al cărui `📄` de top e indexul temei.
+- **Indexul** conține câte o intrare (`🧠`, `📑` …) pentru fiecare fișier `.md`, cu `file:`, chei `🔑`
+  și un rezumat `📝`. Din cheile `🔑` se construiește glosarul habitatului.
+- **Fișierele `.kn` pot sta oriunde** în workspace; GenesisAI le citește pe toate.
+
+Exemplu complet: [`docs/examples/habitat-mutants/`](examples/habitat-mutants/).
+
+### LLM-ul nu scrie și nu citește KN
+
+LLM-ul nu trebuie să știe sintaxa KN, iar asta e regulă, nu doar preferință:
+
+- **Spre LLM** pleacă JSON: identitatea agentului (Identity Matrix) și contextul (§7).
+- **De la LLM** vine JSON validat după o schemă. Codul GenesisAI îl transformă în KN.
+
+Exemplu: un agent creează o notiță nouă cu pasul `➡️ 🧬(op: "WRITE_NOTE", habitat: @HAB_MUTANTS)`.
+
+1. LLM-ul primește cererea și răspunde **doar** cu:
+   ```json
+   {
+     "title": "Porțile Krakoei",
+     "kind": "concept",
+     "keys": ["Portal", "Teleportare"],
+     "summary": "Rețeaua de porți care leagă Krakoa de habitate.",
+     "markdown": "# Porțile Krakoei\n\n..."
+   }
+   ```
+2. Codul verifică JSON-ul după schemă. Dacă nu se potrivește, cere din nou sau renunță.
+3. Codul scrie `notes/portile-krakoei.md` și construiește intrarea de index ca **obiect AST**.
+   Printerul o transformă în text KN, deci sintaxa e corectă prin construcție.
+4. Indexul nou e parsat din nou **înainte** de salvare. Dacă nu e valid, nu se salvează nimic.
+5. Glosarul se actualizează pe loc.
+
+La fel funcționează **reindexarea**: o comandă `/index` găsește fișierele `.md` din habitat care
+nu apar în index și cere LLM-ului doar cheile și rezumatul lor, tot ca JSON.
+
+## 7. Consola, LLM-ul și TypeScript
 
 **Mesajele din consolă.** Fiecare mesaj al utilizatorului emite evenimentul `INPUT`, iar textul lui
 e disponibil ca `@INPUT`. Agentul activ îl primește. Răspunsurile `💬(to: @USER)` apar în consolă.
@@ -180,7 +260,7 @@ ideea de „cod TypeScript interpretabil la execuție” **fără** ca KN să de
 TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e enorm, iar fișierele
 `.kn` ar deveni greu de citit. Așa, KN descrie structura și deciziile, iar TypeScript face calculul.
 
-## 7. Simboluri rezervate
+## 8. Simboluri rezervate
 
 | Simbol     | Sens                                          |
 | ---------- | --------------------------------------------- |
@@ -189,25 +269,34 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 | `@INPUT`   | ultimul mesaj al utilizatorului               |
 | `@GLOBAL`  | toți agenții (ca destinatar `to:`)            |
 
-## 8. Diferențe față de fișierele vechi
+## 9. Diferențe față de fișierele vechi
 
 | Vechi                                                  | v0.2                                          | De ce                                     |
 | ------------------------------------------------------ | --------------------------------------------- | ----------------------------------------- |
 | corp în `[ ... ];` (agent, overwatch, code_monkey)     | corp în `{ ... }`, fără `;`                   | `[ ]` rămâne doar pentru date             |
 | tag-uri `#Fritos`                                      | `🔑[ @Fritos ]`                               | `#` e doar comentariu                     |
 | `[ @A::@B::@C ]` ca listă                              | `[ @A, @B, @C ]`                              | `::` e doar „membru”                      |
-| `🧬(TYPE: "Description")`, `🧬(POWER: ...)`              | `📝(type: "Description")`                     | `🧬` e doar operație                      |
-| `📌` / `📡` fără `➡️` în reguli                           | `➡️ 📌`, `➡️ 📡`                                | un pas se vede din prima                  |
+| `🧬(TYPE: "Description")`, `🧬(POWER: ...)`            | `📝(type: "Description")`                     | `🧬` e doar operație                      |
+| `📌` / `📡` fără `➡️` în reguli                        | `➡️ 📌`, `➡️ 📡`                             | un pas se vede din prima                  |
 | `@TRUE`, `"true"`                                      | `true`                                        | un singur fel de boolean                  |
 | `"95°C"` comparat cu `>`                               | `95`                                          | comparațiile numerice merg pe numere      |
 | `condition: "@A::x == Y"` (șir)                        | `condition: @A::@x == "Y"`                    | expresia se verifică la parsare           |
-| `⚓️(condition: @X::@NEGOTIATION_START == @TRUE)`        | `⚓️(event: "NEGOTIATION_START")`              | evenimentele au formă proprie             |
+| `⚓️(condition: @X::@NEGOTIATION_START == @TRUE)`       | `⚓️(event: "NEGOTIATION_START")`              | evenimentele au formă proprie             |
+| `🧠` ca scenariu care conține agenți și alte concepte   | `📄(paper: ...)`                              | `🧠` rămâne atomic; `📄` e namespace-ul    |
 | `ID` / `id`, `TYPE` / `type` amestecate                | orice, se normalizează la litere mici         | nu mai contează cum scrii                 |
 
-## 9. Întrebări deschise
+## 10. Decizii și întrebări deschise
 
-1. **📝 pentru descrieri.** E emoji-ul potrivit, sau preferi altul?
-2. **White papers.** În v0.2, un white paper e un `🧠` care conține alte `🧠`, sau un `📑` cu `source:`.
-   Vrei un emoji separat (`📄`)?
-3. **Ramura „altfel”.** `🔀` cu un `⚓️` fără condiție la final acoperă cazul. Ajunge, sau vrei un `else` explicit?
-4. **Workspace.** Rămân `agents/` și `habitats/<temă>/`, sau un habitat devine pur și simplu un `🧠` de top?
+Decise:
+
+- `📝` = descriere („hârtie și creion”), `🧬` = doar operație („ADN-ul”).
+- `📄` = foaie albă, un namespace pentru orice; la rădăcina unui habitat, e indexul lui.
+- „Altfel” se scrie cu `🔀` și o ancoră fără condiție la final, fără sintaxă nouă.
+- Workspace = fișiere `.kn` care indexează fișiere `.md`. LLM-ul lucrează doar cu JSON.
+
+Deschise:
+
+1. **Frontmatter în `.md`.** Propunere: fișierul markdown are doar `id: KRK_CON_KRAKOA` în
+   frontmatter, ca să știe ce intrare îl indexează. Cheile și rezumatul stau numai în `.kn`.
+2. **Agenții.** Rămân în `agents/`, comuni pentru tot workspace-ul, sau pot sta și într-un habitat
+   (agenți specializați pe o temă)?
