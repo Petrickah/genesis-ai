@@ -305,14 +305,35 @@ instrucțiunea „Îți amintești ce s-a întâmplat înainte…”. Contează 
 fost de față nu primește amintiri, iar o temă fără termen în glosar nu aduce nimic (de aceea
 Kernel Grill are `🔑[ @Grătar, @Procesor ]`).
 
+### Capitole
+
+O sesiune ținută mult timp ajunge să aibă mai multe subiecte. Ca să nu se amestece, sesiunea are
+**capitole**. Starea (`📌`, adică consecințele) e a sesiunii întregi: evantaiele furate rămân
+furate în orice capitol. Conversația e a capitolului:
+
+- `RECALL @JOURNAL` aduce ultimele intrări din capitolul curent;
+- istoricul conversației cu un agent intră în prompt doar din capitolul curent;
+- amintirile (`Date.memory`) caută în toate capitolele, după relevanță, și spun din ce capitol
+  vin: `[Evantaiele · consolă] utilizator → Anran: …`;
+- rezumatul se scrie pe capitol, la salvare; un agent primește rezumatele capitolelor la care a
+  fost de față (cel curent și cel mult trei de dinainte);
+- `@JOURNAL has` / `~` din condiții vede încă tot jurnalul.
+
+Un capitol nou începe cu `/chapter <titlu>` și, automat, la `/session load`
+(„Reluare 2026-12-16 21:30”; `/chapter <titlu>` îl redenumește cât e încă gol). `/chapter`
+fără titlu listează capitolele. În fișierul sesiunii, fiecare capitol e un
+`📑(fragment: "Jurnal", chapter: "Titlu")` cu rezumatul lui (`📝(type: "Summary")`) și
+intrările; o sesiune mai veche, fără capitole, se reia ca un singur capitol.
+
 ### Din sesiune, o scenă
 
-`/session scene [subiect]` compilează sesiunea curentă într-o scenă din `scenes/`: un libret
-liniar, cu momentele importante, pe care îl poți rula cu `/run`, edita sau transforma în musical.
+`/session scene [capitol|subiect]` compilează capitolul curent (sau ultimul cu ceva în el)
+într-o scenă din `scenes/`: un libret liniar, cu momentele importante, pe care îl poți rula cu
+`/run`, edita sau transforma în musical.
 
-1. Cu un subiect („evantaie”, „grătar”), din jurnal rămâne doar firul lui: intrările care îl
-   pomenesc (în text sau în numele scenei unde s-au întâmplat) și câte două replici în jurul lor.
-   O sesiune ținută mult timp amestecă teme; fără subiect, LLM-ul păstrează firul principal.
+1. Cu titlul unui capitol, scena e acel capitol. Cu un subiect („evantaie”, „grătar”), din tot
+   jurnalul rămâne doar firul lui: intrările care îl pomenesc (în text sau în numele scenei unde
+   s-au întâmplat) și câte două replici în jurul lor.
 2. LLM-ul primește distribuția (agenții de față, cu id-uri, alias-uri și ce li s-a schimbat în
    stare: `ZHUQUE_FANS: "la ea" → "furate de Wade"`), rezumatul și jurnalul, și răspunde cu
    **JSON**: titlu, personaje noi și momentele (replică, inclusiv ale utilizatorului, stare

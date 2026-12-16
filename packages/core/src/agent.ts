@@ -14,7 +14,8 @@ export class Agent {
   /** Fișierul .kn în care e scris. */
   readonly file: string;
   /** Conversația cu utilizatorul (doar mesajele `💬(to: @USER)`). */
-  readonly history: ChatMessage[] = [];
+  /** Conversația directă din consolă, cu capitolul fiecărui mesaj (vezi Runtime.chapters). */
+  readonly history: (ChatMessage & { chapter?: number })[] = [];
 
   constructor(cmd: Command, file: string) {
     this.cmd = cmd;

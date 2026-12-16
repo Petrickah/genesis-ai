@@ -192,23 +192,59 @@ export const commands: Record<string, Command> = {
   journal: {
     usage: "/journal [n]",
     description:
-      "Ce s-a întâmplat în sesiune (ultimele n intrări, implicit 20)",
+      "Ce s-a întâmplat în sesiune (ultimele n intrări, implicit 20), pe capitole",
     async run(session, args) {
-      const { journal } = session.runtime;
+      const { journal, chapters } = session.runtime;
       if (!journal.length) return out(chalk.dim("  (jurnalul e gol)"));
       const n = Number(args[0]) || 20;
       let where = "";
+      let chapter = -1;
       for (const j of journal.slice(-n)) {
+        if ((j.chapter ?? 0) !== chapter) {
+          chapter = j.chapter ?? 0;
+          out(chalk.magenta(`  § ${chapters[chapter]?.title ?? ""}`));
+          where = "";
+        }
         if (j.where !== where) out(chalk.bold(`  ${(where = j.where)}`));
         out(`     ${j.text}`);
       }
     },
   },
 
-  session: {
-    usage: "/session [save [nume] | load <nume> | scene [subiect]]",
+  chapter: {
+    usage: "/chapter [titlu]",
     description:
-      "Salvează sesiunea în sessions/, reia una sau o compilează într-o scenă, doar despre un subiect dacă îl dai (fără argumente: lista)",
+      "Începe un capitol nou în sesiune (fără titlu: capitolele); agenții văd de aproape doar capitolul curent",
+    async run(session, args) {
+      const title = args.join(" ").trim();
+      const rt = session.runtime;
+      if (!title) {
+        rt.chapters.forEach((c, i) => {
+          const current = i === rt.chapter;
+          const count = rt.chapterJournal(i).length;
+          out(
+            `  ${current ? chalk.magenta("§") : " "} ${current ? chalk.bold(c.title) : c.title}` +
+              chalk.dim(
+                ` (${count} intrări${c.summary ? ", cu rezumat" : ""})`,
+              ),
+          );
+        });
+        return;
+      }
+      const before = rt.chapters.length;
+      rt.newChapter(title);
+      out(
+        rt.chapters.length > before
+          ? `Capitol nou: ${chalk.bold(title)}`
+          : `Capitolul curent se numește acum ${chalk.bold(title)}`,
+      );
+    },
+  },
+
+  session: {
+    usage: "/session [save [nume] | load <nume> | scene [capitol|subiect]]",
+    description:
+      "Salvează sesiunea în sessions/, reia una (într-un capitol nou) sau compilează capitolul curent într-o scenă; cu un titlu de capitol sau un subiect, pe acela (fără argumente: lista)",
     async run(session, args) {
       const [action, ...rest] = args;
       const name = rest.join(" ").trim() || undefined;
@@ -234,11 +270,17 @@ export const commands: Record<string, Command> = {
           : undefined;
         if (agent) session.agent = agent;
         for (const p of restored.problems) out(chalk.yellow(`  ⚠ ${p}`));
-        return out(
+        // revenirea într-o sesiune începe un capitol: ce urmează nu se amestecă cu ce a fost
+        const chapter = session.resumeChapter();
+        out(
           `Sesiune reluată: ${chalk.bold(restored.title)} ` +
             chalk.dim(
-              `(${session.runtime.journal.length} intrări în jurnal; /journal le arată)`,
+              `(${session.runtime.journal.length} intrări în jurnal, ${restored.chapters.length} ${restored.chapters.length === 1 ? "capitol" : "capitole"}; /journal le arată)`,
             ),
+        );
+        return out(
+          `Capitol nou: ${chalk.bold(chapter)} ` +
+            chalk.dim("(/chapter <titlu> îl redenumește)"),
         );
       }
       if (action === "scene") {
@@ -265,8 +307,7 @@ export const commands: Record<string, Command> = {
           basename(saved, ".kn"),
         );
         // scena intră în workspace, iar sesiunea continuă de unde era
-        await session.reload();
-        await loadSession(session.ws, session.runtime, saved);
+        for (const p of await session.reload()) out(chalk.yellow(`  ⚠ ${p}`));
         session.saved(basename(saved, ".kn"));
         reportProblems(session);
         return out(
@@ -279,7 +320,7 @@ export const commands: Record<string, Command> = {
       if (action)
         return out(
           chalk.yellow(
-            "Folosire: /session [save [nume] | load <nume> | scene]",
+            "Folosire: /session [save [nume] | load <nume> | scene [capitol|subiect]]",
           ),
         );
       const names = await listSessions(session.ws);
@@ -337,7 +378,7 @@ export const commands: Record<string, Command> = {
           chalk.green(`Adăugat în ${session.ws.rel(indexFile)}:`),
           printNode(entry, "    "),
         );
-        await session.reload();
+        for (const p of await session.reload()) out(chalk.yellow(`  ⚠ ${p}`));
         return;
       }
       const files = await session.ws.unlinkedFiles();
@@ -398,8 +439,9 @@ export const commands: Record<string, Command> = {
         out(chalk.red(errorText(err)));
         out(chalk.yellow("Gramatica veche rămâne activă."));
       }
-      await session.reload();
+      const lost = await session.reload();
       reportProblems(session);
+      for (const p of lost) out(chalk.yellow(`  ⚠ ${p}`));
       out(
         `Reîncărcat: ${session.ws.agents.size} agenți, ${session.ws.habitats.size} habitate, ${session.ws.entities.size} intrări.`,
       );

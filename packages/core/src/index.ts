@@ -11,9 +11,11 @@ export {
   type StateValue,
 } from "./prompt.ts";
 export {
+  FIRST_CHAPTER,
   ops,
   REPLY_EVENT,
   Runtime,
+  type Chapter,
   type JournalEntry,
   type Message,
   type OpContext,
@@ -60,6 +62,7 @@ export {
   parseSceneSpec,
   SCENE_FORMAT,
   sceneProgram,
+  sceneSource,
   selectThread,
   withFacts,
   writeScene,

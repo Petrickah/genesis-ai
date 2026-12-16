@@ -16,7 +16,7 @@ import {
 } from "@genesis/kn-dsl";
 import type { LlmProvider } from "./llm.ts";
 import type { StateValue } from "./prompt.ts";
-import type { JournalEntry, Runtime } from "./runtime.ts";
+import { FIRST_CHAPTER, type JournalEntry, type Runtime } from "./runtime.ts";
 import { attrText, commandsOf, E, type Workspace } from "./workspace.ts";
 
 export const SESSIONS_DIR = "sessions";
@@ -30,6 +30,8 @@ export interface SessionPlace {
 export interface RestoredSession extends SessionPlace {
   title: string;
   summary?: string;
+  /** Titlurile capitolelor, în ordine. */
+  chapters: string[];
   /** Ce nu se mai potrivește cu workspace-ul de acum (agenți sau entități care nu mai există). */
   problems: string[];
 }
@@ -65,13 +67,6 @@ export function sessionProgram(
       : v;
   const body: Node[] = [];
 
-  if (summary)
-    body.push(
-      command("📝", [["type", "Summary"]], [summary], undefined, [
-        "Rezumatul sesiunii (scris de LLM la salvare; îl primesc agenții care au fost de față)",
-      ]),
-    );
-
   const state = rt.changedState();
   state.forEach(({ owner, key, value: v }, i) =>
     body.push(
@@ -89,19 +84,42 @@ export function sessionProgram(
     ),
   );
 
-  if (rt.journal.length)
+  // capitolele: rezumatul și jurnalul fiecăruia; un capitol gol (abia început) nu se scrie
+  const chapters = rt.chapters
+    .map((c, i) => ({
+      title: c.title,
+      summary: i === rt.chapter ? summary : c.summary,
+      entries: rt.chapterJournal(i),
+    }))
+    .filter((c) => c.summary || c.entries.length);
+  chapters.forEach((c, i) =>
     body.push(
       command(
         "📑",
-        [["fragment", "Jurnal"]],
+        [
+          ["fragment", "Jurnal"],
+          ["chapter", c.title],
+        ],
         undefined,
-        groups(rt.journal).map((g) =>
-          command("📂", [["content", g.where]], g.texts),
-        ),
-        ["Jurnalul sesiunii, în ordine (RECALL @JOURNAL îl vede din nou)"],
+        [
+          ...(c.summary
+            ? [command("📝", [["type", "Summary"]], [c.summary])]
+            : []),
+          ...groups(c.entries).map((g) =>
+            command("📂", [["content", g.where]], g.texts),
+          ),
+        ],
+        i === 0
+          ? [
+              "Jurnalul sesiunii, pe capitole, în ordine. Rezumatul unui capitol (scris de LLM",
+              "la salvare) îl primesc agenții care au fost de față; RECALL @JOURNAL vede capitolul curent.",
+            ]
+          : undefined,
       ),
-    );
+    ),
+  );
 
+  const saved = (i: number): string => rt.chapters[i]?.title ?? FIRST_CHAPTER;
   const talks = [...ws.agents.values()].filter((a) => a.history.length);
   talks.forEach((agent, i) =>
     body.push(
@@ -113,7 +131,17 @@ export function sessionProgram(
         ],
         undefined,
         agent.history.map((m) =>
-          command("📂", [["content", m.role]], [m.content]),
+          command(
+            "📂",
+            [
+              ["content", m.role],
+              // capitolul, după indicele printre capitolele scrise
+              ...(m.chapter
+                ? ([["chapter", saved(m.chapter)]] as [string, Value][])
+                : []),
+            ],
+            [m.content],
+          ),
         ),
         i === 0
           ? ["Conversațiile directe: istoricul fiecărui agent"]
@@ -160,10 +188,9 @@ export async function saveSession(
       sessionFileName(undefined, now).replace(/\.kn$/, `-${i}.kn`),
     );
   const title = name?.trim() || sessionFileName(undefined, now).slice(0, -3);
-  await writeFile(
-    file,
-    print(sessionProgram(ws, rt, place, title, now, summary ?? rt.summary)),
-  );
+  // rezumatul nou rămâne al capitolului: la un capitol următor, nu se pierde
+  if (summary) rt.summary = summary;
+  await writeFile(file, print(sessionProgram(ws, rt, place, title, now)));
   return file;
 }
 
@@ -176,7 +203,11 @@ export async function summarizeSession(
   llm: LlmProvider,
   model: string,
 ): Promise<string> {
-  const journal = rt.journal.map((j) => `[${j.where}] ${j.text}`).join("\n");
+  // doar capitolul curent: cele de dinainte își au rezumatul lor
+  const journal = rt
+    .chapterJournal()
+    .map((j) => `[${j.where}] ${j.text}`)
+    .join("\n");
   const text = await llm.complete({
     model,
     temperature: 0.2,
@@ -185,6 +216,7 @@ export async function summarizeSession(
         role: "system",
         content: [
           "Ești cronicarul unei sesiuni de roleplay cu mai multe personaje.",
+          `Rezumi capitolul „${rt.chapters.at(-1)!.title}”.`,
           "Scrie un rezumat scurt, în română, ca listă de 5–10 fapte (câte un rând, fiecare începând cu „- ”):",
           "ce s-a întâmplat, cine a făcut ce, ce s-a schimbat și ce a rămas nerezolvat.",
           "Doar fapte din jurnal, fără interpretări și fără citate lungi.",
@@ -247,10 +279,17 @@ export function restoreSession(
   const known = (id: string) => ws.entities.has(id) || ws.agents.has(id);
   rt.reset();
   for (const agent of ws.agents.values()) agent.history.length = 0;
-  const summary = commandsOf(paper.body ?? []).find(
-    (c) => c.emoji === E.note && attrText(c, "type") === "Summary",
-  )?.data?.[0];
-  rt.summary = typeof summary === "string" ? summary : undefined;
+  const summaryOf = (cmds: Node[]) => {
+    const text = commandsOf(cmds).find(
+      (c) => c.emoji === E.note && attrText(c, "type") === "Summary",
+    )?.data?.[0];
+    return typeof text === "string" ? text : undefined;
+  };
+  // o sesiune de dinainte de capitole: rezumatul stă direct în 📄
+  rt.summary = summaryOf(paper.body ?? []);
+  /** Capitolul, după titlu, pentru istoricul conversațiilor. */
+  const chapterIndex = new Map<string, number>();
+  let chapters = 0;
 
   for (const c of commandsOf(paper.body ?? [])) {
     if (c.emoji === E.state) {
@@ -274,11 +313,22 @@ export function restoreSession(
         (p) => p.emoji === E.content,
       );
       if (agentId === undefined) {
-        // jurnalul
+        // jurnalul: un 📑 pe capitol (sau unul singur, într-o sesiune mai veche)
+        const title = attrText(c, "chapter");
+        if (chapters++ > 0) rt.chapters.push({ title: title ?? FIRST_CHAPTER });
+        else if (title) rt.chapters[0]!.title = title;
+        const summary = summaryOf(c.body ?? []);
+        if (summary) rt.summary = summary;
+        const index = rt.chapter;
+        chapterIndex.set(rt.chapters[index]!.title, index);
         for (const p of parts)
           for (const text of p.data ?? [])
             if (typeof text === "string")
-              rt.journal.push({ where: attrText(p, "content") ?? "", text });
+              rt.journal.push({
+                where: attrText(p, "content") ?? "",
+                text,
+                ...(index && { chapter: index }),
+              });
         continue;
       }
       const agent = ws.agents.get(agentId);
@@ -289,8 +339,13 @@ export function restoreSession(
       for (const p of parts) {
         const role = attrText(p, "content");
         const content = p.data?.find((d) => typeof d === "string");
+        const chapter = chapterIndex.get(attrText(p, "chapter") ?? "") ?? 0;
         if ((role === "user" || role === "assistant") && content !== undefined)
-          agent.history.push({ role, content: String(content) });
+          agent.history.push({
+            role,
+            content: String(content),
+            ...(chapter && { chapter }),
+          });
       }
     }
   }
@@ -301,6 +356,7 @@ export function restoreSession(
   return {
     title: attrText(paper, "paper") ?? "",
     ...(rt.summary && { summary: rt.summary }),
+    chapters: rt.chapters.map((c) => c.title),
     ...(habitat && { habitat }),
     ...(agent && { agent }),
     problems,

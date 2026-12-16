@@ -139,7 +139,23 @@ const DEFAULT_REPLY: Command = {
 export interface JournalEntry {
   where: string;
   text: string;
+  /** Capitolul (indicele în `Runtime.chapters`); lipsă = primul. */
+  chapter?: number;
 }
+
+/**
+ * Un capitol al sesiunii: o conversație despre un lucru. Starea (consecințele) e a
+ * sesiunii întregi; jurnalul apropiat (`RECALL @JOURNAL`), istoricul conversațiilor
+ * și rezumatul sunt ale capitolului. Amintirile caută în toate capitolele.
+ */
+export interface Chapter {
+  title: string;
+  /** Rezumatul capitolului, scris de LLM la salvare. */
+  summary?: string;
+}
+
+/** Titlul primului capitol, cât timp nu i s-a dat altul. */
+export const FIRST_CHAPTER = "Început";
 
 /** Câte intrări păstrează jurnalul și câte aduce implicit `RECALL @JOURNAL`. */
 const JOURNAL_MAX = 200;
@@ -148,6 +164,8 @@ const JOURNAL_RECALL = 6;
 const JOURNAL_TEXT = 280;
 /** Câte amintiri primește un agent, cel mult (Date.memory). */
 const MEMORY_MAX = 8;
+/** Din câte capitole de dinainte primește un agent rezumatul, cel mult. */
+const SUMMARY_CHAPTERS = 3;
 
 /** Starea unei rulări (un mesaj din consolă sau `/run`). */
 interface Run {
@@ -157,6 +175,8 @@ interface Run {
   where: string;
   /** Jurnalul sesiunii (al runtime-ului): fiecare moment ajunge și acolo. */
   journal: JournalEntry[];
+  /** Capitolul în care se scrie. */
+  chapter: number;
   /** Intrările scrise de rularea asta (nu sunt amintiri). */
   written: Set<JournalEntry>;
   /** `RECALL @JOURNAL`: câte intrări din jurnal intră în prompt. */
@@ -213,8 +233,8 @@ export class Runtime {
    * Așa un program află ce s-a întâmplat în altul (`RECALL @JOURNAL`, `@JOURNAL has @X`).
    */
   readonly journal: JournalEntry[] = [];
-  /** Rezumatul sesiunilor de dinainte (dintr-o sesiune reluată): Date.summary. */
-  summary: string | undefined;
+  /** Capitolele sesiunii, în ordine; ultimul e cel curent. */
+  readonly chapters: Chapter[] = [{ title: FIRST_CHAPTER }];
   private fired = new WeakSet<Command>();
   /** Regulile care rulează acum: o regulă nu se trezește din nou cât încă rulează. */
   private readonly active = new Set<Command>();
@@ -246,7 +266,7 @@ export class Runtime {
     this.state.clear();
     if (!opts.keepSession) {
       this.journal.length = 0;
-      this.summary = undefined;
+      this.chapters.splice(0, this.chapters.length, { title: FIRST_CHAPTER });
     }
     this.fired = new WeakSet();
     const ctx: Ctx = {
@@ -273,7 +293,7 @@ export class Runtime {
 
   /** Pornire (§5.2): comenzile de top cu `➡️` din `index.kn`. */
   async start(): Promise<RunResult> {
-    const run = newRun("", "START", "pornire", this.journal);
+    const run = newRun("", "START", "pornire", this.journal, this.chapter);
     const status = await this.steps(this.ws.body, {
       run,
       self: null,
@@ -284,7 +304,7 @@ export class Runtime {
 
   /** Un mesaj din consolă: evenimentul `INPUT`, trimis agentului activ. */
   async input(agent: Agent, text: string): Promise<RunResult> {
-    const run = newRun(text, "INPUT", "consolă", this.journal);
+    const run = newRun(text, "INPUT", "consolă", this.journal, this.chapter);
     run.addressee = agent;
     const ctx: Ctx = { run, self: agent, scope: agent.key };
     record(run, `${USER_NAME} → ${agent.name}: ${clip(text)}`);
@@ -306,9 +326,11 @@ export class Runtime {
       (m) => m.from === agent.name && m.to === USER_NAME,
     );
     if (replies.length) {
-      agent.history.push({ role: "user", content: text });
+      // capitolul, doar după primul (ca la jurnal)
+      const chapter = run.chapter ? { chapter: run.chapter } : {};
+      agent.history.push({ role: "user", content: text, ...chapter });
       for (const m of replies)
-        agent.history.push({ role: "assistant", content: m.text });
+        agent.history.push({ role: "assistant", content: m.text, ...chapter });
     }
     return result(status, run);
   }
@@ -316,7 +338,7 @@ export class Runtime {
   /** Rulează un agent (pașii lui) sau un 📄/📑 (pașii din corp). */
   async run(target: Agent | Entity): Promise<RunResult> {
     const scene = target instanceof Agent ? target.name : titleOf(target.cmd);
-    const run = newRun("", "RUN", scene, this.journal);
+    const run = newRun("", "RUN", scene, this.journal, this.chapter);
     run.scene = scene;
     const ctx: Ctx = { run, self: null, scope: null };
     const status =
@@ -324,6 +346,39 @@ export class Runtime {
         ? await this.runAgent(target, ctx)
         : await this.block(target.cmd, ctx);
     return result(status, run);
+  }
+
+  /** Indicele capitolului curent. */
+  get chapter(): number {
+    return this.chapters.length - 1;
+  }
+
+  /** Rezumatul capitolului curent (de la o salvare de dinainte). */
+  get summary(): string | undefined {
+    return this.chapters.at(-1)!.summary;
+  }
+
+  set summary(text: string | undefined) {
+    const current = this.chapters.at(-1)!;
+    if (text) current.summary = text;
+    else delete current.summary;
+  }
+
+  /**
+   * Începe un capitol nou. Dacă cel curent e încă gol (nimic în jurnal, fără rezumat),
+   * doar îl redenumește. Întoarce capitolul curent.
+   */
+  newChapter(title: string): Chapter {
+    const current = this.chapters.at(-1)!;
+    if (!current.summary && !this.chapterJournal().length)
+      current.title = title;
+    else this.chapters.push({ title });
+    return this.chapters.at(-1)!;
+  }
+
+  /** Intrările din jurnal ale unui capitol (implicit: cel curent). */
+  chapterJournal(chapter = this.chapter): JournalEntry[] {
+    return this.journal.filter((j) => (j.chapter ?? 0) === chapter);
   }
 
   /** Variabilele `📌` care diferă de starea inițială (pentru o sesiune salvată). */
@@ -342,7 +397,7 @@ export class Runtime {
     const now = new Map([...this.state].map(([o, v]) => [o, new Map(v)]));
     const journal = [...this.journal];
     const fired = this.fired;
-    const summary = this.summary;
+    const chapters = this.chapters.map((c) => ({ ...c }));
     this.reset();
     const initial = new Map(
       [...this.state].map(([o, v]) => [o, new Map(v)] as const),
@@ -352,7 +407,7 @@ export class Runtime {
     for (const [o, v] of now) this.state.set(o, v);
     this.journal.push(...journal);
     this.fired = fired;
-    this.summary = summary;
+    this.chapters.splice(0, this.chapters.length, ...chapters);
     return initial;
   }
 
@@ -783,20 +838,22 @@ export class Runtime {
         ...(ctx.run.sceneRecalled && { scene: this.sceneData(ctx.run) }),
         ...(ctx.event && { event: this.eventData(ctx.event) }),
         ...(ctx.run.journalRecalled && {
-          journal: this.journal
-            .slice(-ctx.run.journalRecalled)
-            .map((j) => `[${j.where}] ${j.text}`),
+          journal: this.recalled(ctx).map((j) => `[${j.where}] ${j.text}`),
         }),
         ...((memory) => memory.length && { memory })(this.memories(agent, ctx)),
-        ...(this.summary &&
-          this.wasPresent(agent, ctx) && { summary: this.summary }),
+        ...((summary) => summary && { summary })(this.summaryFor(agent, ctx)),
       });
       // răspunde direct unui mesaj din consolă (nu reacționează la un eveniment)
       const direct = ctx.run.event === "INPUT" && !ctx.event;
       const messages: ChatMessage[] = [
         { role: "system", content: prompt },
         // conversația din consolă contează doar când răspunde unui mesaj din consolă
-        ...(recipient.kind === "user" && direct ? agent.history : []),
+        // doar din capitolul curent; ce s-a vorbit înainte vine prin amintiri
+        ...(recipient.kind === "user" && direct
+          ? agent.history
+              .filter((m) => (m.chapter ?? 0) === ctx.run.chapter)
+              .map(({ role, content }) => ({ role, content }))
+          : []),
         {
           role: "user",
           content: direct
@@ -890,11 +947,7 @@ export class Runtime {
     const present = this.wasPresent(agent, ctx);
     if (!present) return [];
     // ce e deja în Date.journal nu se repetă
-    const recalled = new Set(
-      ctx.run.journalRecalled
-        ? this.journal.slice(-ctx.run.journalRecalled)
-        : [],
-    );
+    const recalled = new Set(ctx.run.journalRecalled ? this.recalled(ctx) : []);
     // relevanța, nu vechimea: întâi intrările care ating mai multe teme din mesaj; o temă
     // care e doar numele unui agent cântărește mai puțin decât un concept (altfel „Wade”
     // ar aduce orice a spus Deadpool); ce a trăit agentul (a vorbit sau i s-a vorbit)
@@ -928,7 +981,48 @@ export class Runtime {
       .sort((a, b) => b.score - a.score || b.index - a.index)
       .slice(0, MEMORY_MAX)
       .sort((a, b) => a.index - b.index)
-      .map(({ j }) => `[${j.where}] ${j.text}`);
+      .map(({ j }) => {
+        // dintr-un alt capitol: agentul știe că e ceva de atunci, nu de acum
+        const other = (j.chapter ?? 0) !== ctx.run.chapter;
+        const title = this.chapters[j.chapter ?? 0]?.title;
+        return `[${other && title ? `${title} · ` : ""}${j.where}] ${j.text}`;
+      });
+  }
+
+  /** `RECALL @JOURNAL`: ultimele intrări din capitolul curent. */
+  private recalled(ctx: Ctx): JournalEntry[] {
+    const n = ctx.run.journalRecalled ?? 0;
+    return n ? this.chapterJournal(ctx.run.chapter).slice(-n) : [];
+  }
+
+  /**
+   * Rezumatele capitolelor la care agentul a fost de față (cel curent și cel mult
+   * SUMMARY_CHAPTERS de dinainte). Un capitol fără intrări rămase în jurnal (ieșite
+   * când s-a umplut) se socotește trăit: nu se mai poate ști.
+   */
+  private summaryFor(agent: Agent, ctx: Ctx): string | undefined {
+    const parts = this.chapters
+      .map((c, i) => ({ c, i }))
+      .filter(({ c, i }) => {
+        if (!c.summary) return false;
+        const entries = this.chapterJournal(i).filter(
+          (j) => !ctx.run.written.has(j),
+        );
+        return (
+          entries.length === 0 || entries.some((j) => this.involves(agent, j))
+        );
+      })
+      .slice(-(SUMMARY_CHAPTERS + 1));
+    if (!parts.length) return undefined;
+    if (parts.length === 1 && parts[0]!.i === ctx.run.chapter)
+      return parts[0]!.c.summary;
+    return parts
+      .map(({ c, i }) =>
+        i === ctx.run.chapter
+          ? `Capitolul acesta („${c.title}”):\n${c.summary}`
+          : `Capitolul „${c.title}”:\n${c.summary}`,
+      )
+      .join("\n\n");
   }
 
   /** O intrare din jurnal în care agentul a vorbit sau i s-a vorbit (sau i s-a schimbat starea). */
@@ -1192,12 +1286,14 @@ function newRun(
   event: string,
   where: string,
   journal: JournalEntry[],
+  chapter = 0,
 ): Run {
   return {
     input,
     event,
     where,
     journal,
+    chapter,
     written: new Set(),
     context: [],
     trace: [],
@@ -1241,7 +1337,11 @@ function beat(run: Run, b: NewBeat): void {
 
 /** O intrare în jurnalul sesiunii (cele vechi ies când se umple). */
 function record(run: Run, text: string): void {
-  const entry = { where: run.where, text };
+  const entry: JournalEntry = {
+    where: run.where,
+    text,
+    ...(run.chapter && { chapter: run.chapter }),
+  };
   run.journal.push(entry);
   run.written.add(entry);
   if (run.journal.length > JOURNAL_MAX)

@@ -3,7 +3,8 @@
 // și scrie KN (AST + printer). Prima formă e liniară: replici (📂) și fapte (📌), în ordine,
 // fără ramuri sau reguli. Faptele de la început și de la final le pune codul, din starea
 // declarată în fișiere și din starea sesiunii; LLM-ul doar așază schimbările pe parcurs.
-// Cu un subiect, scena păstrează doar firul despre el (o sesiune lungă amestecă teme).
+// Implicit, scena e capitolul curent (sau ultimul cu ceva în el). Un subiect care e titlul
+// unui capitol alege capitolul; altfel, din toată sesiunea rămâne doar firul subiectului.
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -113,9 +114,34 @@ function changes(rt: Runtime, agents: string[]): Change[] {
   );
 }
 
+/** Ce intră în scenă: un capitol întreg sau firul unui subiect, cu rezumatul potrivit. */
+export function sceneSource(
+  rt: Runtime,
+  subject?: string,
+): { journal: JournalEntry[]; chapter?: string; summary?: string } {
+  const wanted = normalize(subject ?? "");
+  let index = wanted
+    ? rt.chapters.findIndex((c) => normalize(c.title) === wanted)
+    : rt.chapter;
+  if (wanted && index < 0)
+    index = rt.chapters.findIndex((c) => normalize(c.title).includes(wanted));
+  if (index < 0) return { journal: selectThread(rt.journal, subject) };
+  // capitolul abia început (de exemplu, la reluarea sesiunii): cel dinainte
+  while (!wanted && index > 0 && !rt.chapterJournal(index).length) index--;
+  const chapter = rt.chapters[index]!;
+  return {
+    journal: rt.chapterJournal(index),
+    chapter: chapter.title,
+    ...(chapter.summary && { summary: chapter.summary }),
+  };
+}
+
 /** Cererea pentru LLM: distribuția (cu id-uri și ce s-a schimbat), rezumatul și jurnalul. */
 export function compileRequest(ws: Workspace, rt: Runtime, subject?: string) {
-  const journal = selectThread(rt.journal, subject);
+  const source = sceneSource(rt, subject);
+  const { journal } = source;
+  // un capitol ales după titlu nu mai e „un subiect” de filtrat
+  if (source.chapter) subject = undefined;
   const present = presentIn(ws, journal);
   const changed = changes(
     rt,
@@ -165,9 +191,12 @@ export function compileRequest(ws: Workspace, rt: Runtime, subject?: string) {
       role: "user" as const,
       content: [
         ...(subject ? [`Subiectul: ${subject}`, ""] : []),
+        ...(source.chapter ? [`Capitolul: ${source.chapter}`, ""] : []),
         "Distribuție:",
         ...(cast.length ? cast : ["(nimeni)"]),
-        ...(rt.summary ? ["", "Rezumatul de până acum:", rt.summary] : []),
+        ...(source.summary
+          ? ["", "Rezumatul de până acum:", source.summary]
+          : []),
         "",
         "Jurnalul:",
         ...journal.map((j) => `[${j.where}] ${j.text}`),

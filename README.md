@@ -101,7 +101,8 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `/run <@id>`               | rulează o scenă, un fragment sau un agent                  |
 | `/state`                   | variabilele 📌                                             |
 | `/journal [n]`             | ce s-a întâmplat în sesiune: replici, stări, evenimente    |
-| `/session [save [nume] \| load <nume> \| scene [subiect]]` | salvează sesiunea, reia una sau o compilează într-o scenă (doar firul unui subiect, dacă îl dai) |
+| `/chapter [titlu]`         | începe un capitol nou în sesiune (fără titlu: capitolele)  |
+| `/session [save [nume] \| load <nume> \| scene [capitol\|subiect]]` | salvează sesiunea, reia una (într-un capitol nou) sau compilează capitolul curent într-o scenă |
 | `@agent text`, `Agent, text` | trimite doar acest mesaj altui agent decât cel activ     |
 | `/trace`                   | arată drumul prin behavior tree                            |
 | `/prompt`                  | ce s-a trimis la LLM ultima dată                           |

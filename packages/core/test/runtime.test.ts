@@ -26,6 +26,7 @@ import {
   compileRequest,
   compileSession,
   parseSceneSpec,
+  sceneSource,
   selectThread,
   type Beat,
   writeScene,
@@ -713,9 +714,9 @@ describe("consistență: temperatură, fapte, rezumate", () => {
       asked[0]!.messages[1]!.content,
       /Anran → Deadpool \(Outrage\)/,
     );
-    // rezumatul nou ajunge doar în fișier, nu și în sesiunea curentă
+    // rezumatul nou e al capitolului curent: ajunge în fișier și rămâne în sesiune
     await saveSession(first.ws, first.rt, {}, "rezumat", new Date(), summary);
-    assert.equal(first.rt.summary, undefined);
+    assert.equal(first.rt.summary, summary);
     const text = readFileSync(join(dir, "sessions/rezumat.kn"), "utf8");
     assert.match(text, /📝\(type: "Summary"\)/);
 
@@ -952,6 +953,153 @@ describe("o sesiune compilată într-o scenă", () => {
         { after: 0, lines: ["x"] },
         { after: 2, lines: ["y", "z"] },
         { after: 4, lines: ["w"] },
+      ],
+    );
+  });
+});
+
+describe("capitole: o sesiune lungă nu se amestecă", () => {
+  const data = (r: RunResult, agent: string) =>
+    JSON.parse(
+      r.prompts
+        .find((p) => p.agent === agent)!
+        .messages[0]!.content.split("Date:\n")[1]!,
+    ) as { journal?: string[]; memory?: string[]; summary?: string };
+
+  it("RECALL @JOURNAL și conversația: doar capitolul curent; amintirile din toate", async () => {
+    const { ws, rt } = await runtime();
+    const anran = ws.findAgent("anran")!;
+    const cypher = ws.findAgent("cypher")!;
+    // un capitol încă gol doar se redenumește
+    rt.newChapter("Evantaiele");
+    assert.deepEqual(
+      rt.chapters.map((c) => c.title),
+      ["Evantaiele"],
+    );
+    await rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    await rt.input(cypher, "Ce face Code Monkey la birou?");
+    rt.newChapter("Biroul");
+    assert.equal(rt.chapter, 1);
+
+    const r = await rt.input(cypher, "Bună!");
+    const journal = data(r, "Cypher").journal ?? [];
+    assert.ok(journal.length > 0);
+    assert.ok(!journal.some((l) => /birou|evantaie/i.test(l)));
+    // istoricul cu Cypher din capitolul de dinainte nu intră în conversație
+    assert.equal(r.prompts[0]!.messages.length, 2);
+    assert.equal(rt.chapterJournal(1).length > 0, true);
+    assert.ok(rt.chapterJournal(1).every((j) => j.chapter === 1));
+
+    // amintirea vine din capitolul de dinainte și spune de unde
+    const a = await rt.input(anran, "Mai ții minte evantaiele?");
+    assert.ok(
+      (data(a, "Anran").memory ?? []).some((m) =>
+        m.startsWith("[Evantaiele · consolă] utilizator → Anran: Ce frumoase"),
+      ),
+    );
+    assert.equal(a.prompts[0]!.messages.length, 2);
+  });
+
+  it("rezumatul unui capitol îl primesc cei care au fost de față", async () => {
+    const { ws, rt } = await runtime();
+    const anran = ws.findAgent("anran")!;
+    await rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    rt.summary = "- Anran și-a lăudat evantaiele.";
+    rt.newChapter("Altceva");
+    assert.equal(rt.summary, undefined);
+    const r = await rt.input(anran, "salut");
+    assert.equal(
+      data(r, "Anran").summary,
+      "Capitolul „Început”:\n- Anran și-a lăudat evantaiele.",
+    );
+    const c = await rt.input(ws.findAgent("cypher")!, "salut");
+    assert.equal(data(c, "Cypher").summary, undefined);
+  });
+
+  it("sesiunea salvată ține capitolele; una mai veche se reia ca un singur capitol", async () => {
+    const dir = copyExamples();
+    const first = await runtime(dir);
+    const anran = first.ws.findAgent("anran")!;
+    const cypher = first.ws.findAgent("cypher")!;
+    await first.rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    first.rt.summary = "- unu";
+    first.rt.newChapter("Biroul");
+    await first.rt.input(cypher, "Bună!");
+    const file = await saveSession(
+      first.ws,
+      first.rt,
+      {},
+      "capitole",
+      new Date(),
+      "- doi",
+    );
+    first.rt.newChapter("Gol"); // abia început: nu se scrie
+    await saveSession(first.ws, first.rt, {}, "capitole");
+    const text = readFileSync(file, "utf8");
+    assert.equal(print(parse(text, file)), text);
+    assert.match(text, /📑\(fragment: "Jurnal", chapter: "Început"\)/);
+    assert.match(text, /📑\(fragment: "Jurnal", chapter: "Biroul"\)/);
+    assert.doesNotMatch(text, /Gol/);
+    assert.match(text, /📂\(content: "user", chapter: "Biroul"\)/);
+
+    const second = await runtime(dir);
+    const restored = await loadSession(second.ws, second.rt, file);
+    assert.deepEqual(restored.chapters, ["Început", "Biroul"]);
+    assert.deepEqual(
+      second.rt.chapters.map((c) => c.summary),
+      ["- unu", "- doi"],
+    );
+    assert.deepEqual(second.rt.journal, first.rt.journal);
+    assert.deepEqual(second.ws.findAgent("cypher")!.history, cypher.history);
+    assert.deepEqual(second.ws.findAgent("anran")!.history, anran.history);
+
+    // o sesiune de dinainte de capitole: rezumatul direct în 📄
+    const old = join(dir, "sessions/veche.kn");
+    writeFileSync(
+      old,
+      [
+        '📄(paper: "veche") {',
+        '    📝(type: "Summary") [ "- vechi" ]',
+        '    📑(fragment: "Jurnal") {',
+        '        📂(content: "consolă") [ "utilizator → Anran: salut" ]',
+        "    }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const third = await runtime(dir);
+    const r = await loadSession(third.ws, third.rt, old);
+    assert.deepEqual(r.chapters, ["Început"]);
+    assert.equal(third.rt.summary, "- vechi");
+    assert.deepEqual(third.rt.journal, [
+      { where: "consolă", text: "utilizator → Anran: salut" },
+    ]);
+  });
+
+  it("scena compilată: capitolul curent, unul după titlu sau firul unui subiect", async () => {
+    const { rt } = await runtime();
+    const e = (text: string, chapter?: number) => ({
+      where: "consolă",
+      text,
+      ...(chapter && { chapter }),
+    });
+    rt.journal.push(e("utilizator → Anran: evantaiele tale?"));
+    rt.summary = "- evantaie";
+    rt.newChapter("Biroul");
+    rt.journal.push(e("utilizator → Code Monkey: cum e la birou?", 1));
+    rt.newChapter("Reluare"); // abia început
+    assert.equal(sceneSource(rt).chapter, "Biroul");
+    assert.equal(sceneSource(rt).journal.length, 1);
+    const first = sceneSource(rt, "început");
+    assert.equal(first.chapter, "Început");
+    assert.equal(first.summary, "- evantaie");
+    const thread = sceneSource(rt, "evantaiele");
+    assert.equal(thread.chapter, undefined);
+    assert.deepEqual(
+      thread.journal.map((j) => j.text),
+      [
+        "utilizator → Anran: evantaiele tale?",
+        "utilizator → Code Monkey: cum e la birou?",
       ],
     );
   });

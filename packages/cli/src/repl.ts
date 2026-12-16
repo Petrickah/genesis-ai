@@ -5,7 +5,9 @@ import { commands, reportProblems } from "./commands.ts";
 import {
   loadWorkspace,
   Runtime,
+  restoreSession,
   saveSession,
+  sessionProgram,
   summarizeSession,
   type SessionPlace,
   type Agent,
@@ -59,9 +61,10 @@ export class Session {
     };
   }
 
-  /** Ceva nou în jurnal de la ultima salvare sau reluare. */
+  /** Ceva nou în jurnal de la ultima salvare sau reluare (o sesiune goală nu se salvează). */
   get unsaved(): boolean {
-    return this.runtime.journal.at(-1) !== this.savedAt;
+    const last = this.runtime.journal.at(-1);
+    return last !== undefined && last !== this.savedAt;
   }
 
   /** Marchează sesiunea ca salvată (sau tocmai reluată) sub un nume. */
@@ -73,7 +76,8 @@ export class Session {
   /** Salvează sesiunea, cu un rezumat nou scris de LLM (fără el, dacă LLM-ul nu răspunde). */
   async save(name?: string): Promise<{ file: string; summary?: string }> {
     let summary: string | undefined;
-    if (this.runtime.journal.length)
+    // rezumatul e al capitolului curent: unul abia început n-are ce rezuma
+    if (this.runtime.chapterJournal().length)
       try {
         summary = await summarizeSession(
           this.runtime,
@@ -97,14 +101,40 @@ export class Session {
     return { file, ...(summary && { summary }) };
   }
 
-  async reload(): Promise<void> {
+  /** Un capitol nou la reluarea sesiunii, cu data: îl poți redenumi cu `/chapter`. */
+  resumeChapter(now = new Date()): string {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const title = `Reluare ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    this.runtime.newChapter(title);
+    return this.runtime.chapters.at(-1)!.title;
+  }
+
+  /**
+   * Reîncarcă workspace-ul. Sesiunea (stare, jurnal pe capitole, conversații) trece în
+   * cel nou, ca program KN în memorie, la fel ca la /session load. Întoarce ce nu s-a
+   * putut relua (agenți sau entități care nu mai există).
+   */
+  async reload(): Promise<string[]> {
     const habitat = this.habitat?.id;
     const agent = this.agent?.key;
+    const old = { ws: this.ws, rt: this.runtime };
+    const chapter = old.rt.chapters.at(-1)!.title;
+    const snapshot = old.rt.journal.length
+      ? sessionProgram(old.ws, old.rt, this.place(), "reload", new Date())
+      : undefined;
     this.ws = await loadWorkspace(this.ws.root);
     this.runtime = this.createRuntime();
     this.habitat = (habitat && this.ws.habitats.get(habitat)) || null;
     this.agent = (agent && this.ws.agents.get(agent)) || null;
     this.selectDefaults();
+    const paper = snapshot?.body[0];
+    if (!paper || paper.kind !== "command") return [];
+    const { problems } = restoreSession(this.ws, this.runtime, paper);
+    // un capitol abia început (încă gol) nu e în program: rămâne capitolul curent
+    if (this.runtime.chapters.at(-1)!.title !== chapter)
+      this.runtime.newChapter(chapter);
+    this.savedAt = this.runtime.journal.at(-1);
+    return problems;
   }
 
   private createRuntime(): Runtime {
