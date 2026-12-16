@@ -38,6 +38,18 @@ export class Agent {
     return attrText(this.cmd, "model");
   }
 
+  /** Celelalte nume ale agentului: datele lui `👤(...) [ "Wade Wilson", "Wade" ]`. */
+  get aliases(): string[] {
+    return (this.cmd.data ?? []).filter(
+      (v): v is string => typeof v === "string",
+    );
+  }
+
+  /** Numele și alias-urile. */
+  get names(): string[] {
+    return [this.name, ...this.aliases];
+  }
+
   /** Pașii proprii ai agentului (`➡️ ...` și `➡️ @ID` din corp). */
   steps(ws: Workspace): Node[] {
     return ws.children(this.cmd).filter((n) => n.kind === "call" || n.step);
@@ -71,7 +83,11 @@ export class Agent {
 
   /** Regulile: `⚓️` cu `event:` sau `condition:` și `🔀` cu `on:`. */
   rules(ws: Workspace): Command[] {
-    return this.declarations(ws).filter(isRule);
+    // și regulile din rolurile lui în scene: `👤(actor: @ID) { ⚓️(...) }`
+    const roles = ws
+      .rolesOf(this)
+      .flatMap((r) => commandsOf(ws.children(r)).filter((c) => !c.step));
+    return [...this.declarations(ws), ...roles].filter(isRule);
   }
 
   /** Evenimentele la care reacționează (pentru afișare). */

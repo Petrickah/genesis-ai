@@ -53,7 +53,9 @@ describe("workspace", () => {
     assert.deepEqual(
       [...ws.agents.values()].map((a) => a.name),
       [
+        "Anran",
         "Cypher",
+        "Wuyang",
         "Deadpool",
         "Rob",
         "Receptionist",
@@ -62,8 +64,6 @@ describe("workspace", () => {
         "Stepford Cuckoos",
         "Magneto",
         "Ambassador",
-        "Wade Wilson",
-        "Wuyang",
         "My Team",
         "Enemy D.Va",
         "Kitsune",
@@ -331,6 +331,91 @@ describe("cui îi ajunge un mesaj, fără arbitru", () => {
   });
 });
 
+describe("un personaj, mai multe nume, roluri în alte scene", () => {
+  it("alias-urile: același agent, în consolă și în glosar", async () => {
+    const { ws } = await runtime();
+    const deadpool = ws.findAgent("deadpool")!;
+    assert.deepEqual(deadpool.aliases, ["Wade Wilson", "Wade"]);
+    assert.equal(ws.findAgent("wade"), deadpool);
+    assert.equal(ws.findAgent("Wade Wilson"), deadpool);
+    assert.equal(ws.addressed("Wade, ce faci?")?.agent, deadpool);
+    assert.equal(ws.addressed("@wade ce faci?")?.agent, deadpool);
+    assert.ok(
+      ws.glossary.match("l-am văzut pe Wade").includes("NEX_AGT_DEADPOOL"),
+    );
+  });
+
+  it("👤(actor: @ID) e un rol, nu un agent nou: reguli, stare și fragmente", async () => {
+    const { ws, rt } = await runtime();
+    const deadpool = ws.findAgent("deadpool")!;
+    assert.equal(ws.rolesOf(deadpool).length, 1);
+    assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").GRILL_TEMPERATURE, 60);
+    assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").STATUS, "OK"); // din fișa lui
+    assert.ok(ws.findAgent("wuyang")!.events(ws).includes("COOLING_REQUESTED"));
+    assert.equal(ws.speakerOf("NEX_FRG_GRILL"), deadpool);
+  });
+
+  it("un actor care nu e agent e o problemă de încărcare", async () => {
+    const dir = copyExamples();
+    writeFileSync(
+      join(dir, "scenes/ghost.kn"),
+      `📄(paper: "Ghost", id: @T_PAP_GHOST) {
+    👤(actor: @T_AGT_NOBODY) {
+        ⚓️(event: "X") {
+            ➡️ 📌(set: "Y", value: true)
+        }
+    }
+}
+`,
+    );
+    const { ws } = await runtime(dir);
+    assert.ok(ws.problems.some((p) => p.includes("@T_AGT_NOBODY")));
+  });
+
+  it("vorbind cu Anran despre evantaie, Kernel Grill pornește singur a doua oară", async () => {
+    const { ws, rt } = await runtime();
+    const anran = ws.findAgent("anran")!;
+    const first = await rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    assert.deepEqual(
+      first.messages.map((m) => `${m.from} (${m.type})`),
+      ["Anran (Reply)", "Deadpool (Aside)"],
+    );
+    assert.equal(rt.stateOf("NEX_PAP_BBQ").STAGE, "NOTICED");
+
+    const second = await rt.input(anran, "Unde ții evantaiele Zhuque?");
+    assert.deepEqual(
+      second.messages.map((m) => m.from),
+      ["Anran", "Wuyang", "Anran", "Deadpool"],
+    );
+    assert.ok(second.trace.some((t) => t.includes("🧬 STEAL")));
+    assert.equal(rt.stateOf("NEX_PAP_BBQ").STAGE, "PLAYED");
+    assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").GRILL_TEMPERATURE, 95);
+    assert.ok(
+      rt.journal.some(
+        (j) =>
+          j.where === "The Great Kernel Grill Disaster" &&
+          j.text.startsWith("Anran → Deadpool (Outrage)"),
+      ),
+    );
+
+    // procesorul e fierbinte: următorul răspuns despre evantaie o aduce pe Wuyang
+    const third = await rt.input(anran, "Wade ți-a luat evantaiele?");
+    assert.ok(third.messages.some((m) => m.type === "Intervention"));
+    assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").GRILL_TEMPERATURE, 40);
+    // și scena nu se mai repetă
+    assert.ok(!third.trace.some((t) => t.includes("STEAL")));
+  });
+
+  it("a vorbi cu altcineva despre evantaie nu pornește scena", async () => {
+    const { ws, rt } = await runtime();
+    await rt.input(
+      ws.findAgent("cypher")!,
+      "Ce știi despre evantaiele Zhuque?",
+    );
+    assert.equal(rt.stateOf("NEX_PAP_BBQ").STAGE, "QUIET");
+  });
+});
+
 describe("jurnalul sesiunii: repercusiuni între programe", () => {
   const dataOf = (r: RunResult, agent: string) => {
     const p = r.prompts.find((p) => p.agent === agent)!;
@@ -344,7 +429,7 @@ describe("jurnalul sesiunii: repercusiuni între programe", () => {
     const { ws, rt } = await runtime();
     const deadpool = ws.findAgent("deadpool")!;
     await rt.run(ws.entities.get("NEX_PAP_BBQ")!);
-    assert.equal(rt.stateOf("NEX_AGT_WADE").GRILL_TEMPERATURE, 95);
+    assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").GRILL_TEMPERATURE, 95);
 
     const text =
       "Cum mă, urâtule, să iei evantaiele lui Anran și să faci grătar pe procesor?";
@@ -357,13 +442,13 @@ describe("jurnalul sesiunii: repercusiuni între programe", () => {
     const journal = dataOf(r, "Deadpool").journal!;
     assert.ok(
       journal.includes(
-        "[The Great Kernel Grill Disaster] Wade Wilson: GRILL_TEMPERATURE = 95",
+        "[The Great Kernel Grill Disaster] Deadpool: GRILL_TEMPERATURE = 95",
       ),
     );
     assert.ok(journal.includes(`[consolă] utilizator → Deadpool: ${text}`));
     // Wuyang primește mesajul prin datele evenimentului și răcește procesorul
     assert.equal(dataOf(r, "Wuyang").event!.input, text);
-    assert.equal(rt.stateOf("NEX_AGT_WADE").GRILL_TEMPERATURE, 40);
+    assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").GRILL_TEMPERATURE, 40);
 
     // procesorul e rece: a doua mențiune nu mai trezește scena
     const again = await rt.input(deadpool, "Și evantaiele?");
@@ -475,13 +560,13 @@ describe("runtime: scene", () => {
 
   it("Kernel Grill: fragment chemat cu ➡️ @ID, eveniment + condiție numerică", async () => {
     const { ws, rt } = await runtime();
-    assert.equal(rt.stateOf("NEX_AGT_WADE").GRILL_TEMPERATURE, 60);
+    assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").GRILL_TEMPERATURE, 60);
     const r = await rt.run(ws.entities.get("NEX_PAP_BBQ")!);
     assert.deepEqual(
       r.messages.map((m) => m.from),
-      ["Wuyang", "Wade Wilson"],
+      ["Wuyang", "Anran", "Deadpool"],
     );
-    assert.equal(rt.stateOf("NEX_AGT_WADE").GRILL_TEMPERATURE, 95);
+    assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").GRILL_TEMPERATURE, 95);
     assert.ok(r.trace.some((t) => t.includes("➡️ @NEX_FRG_GRILL")));
   });
 
@@ -499,7 +584,7 @@ describe("runtime: scene", () => {
     const r = await rt.run(ws.entities.get("NEX_PAP_BBQ")!);
     assert.deepEqual(
       r.messages.map((m) => m.from),
-      ["Wade Wilson"],
+      ["Anran", "Deadpool"],
     );
   });
 
@@ -744,15 +829,16 @@ describe("constructorul de prompt", () => {
     const { ws } = await runtime();
     const prompt = buildPrompt({
       ws,
-      agent: ws.findAgent("wade")!,
+      agent: ws.findAgent("wade")!, // un alias al lui Deadpool
       message: { kind: "command", step: true, emoji: "💬" },
       to: { kind: "user" },
       context: [],
       state: {},
     });
-    assert.match(prompt, /Domeniile tale: Merc With A Mouth, Healing Factor\./);
+    assert.match(prompt, /^Ești Deadpool\./);
     assert.match(prompt, /Atitudine: Maximum Effort — Sarcastic/);
-    assert.doesNotMatch(prompt, /Operation BBQ/); // fragment doar cu pași
+    // rolul din Kernel Grill nu face parte din identitate
+    assert.doesNotMatch(prompt, /Operation BBQ|Eavesdrop|GRILL/);
   });
 
   it("o fațetă fără șablon primește forma generică", async () => {

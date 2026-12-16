@@ -1,0 +1,10 @@
+# Wuyang — fișă de personaj (schiță, de completat)
+#
+# Ce arată: o relație 🔗 cu sora lui, Anran (agents/anran.kn). Ce face Wuyang în
+# Kernel Grill e scris acolo, în rolul lui: 👤(actor: @NEX_AGT_WUYA).
+
+➡️ 👤(agent: "Wuyang", id: @NEX_AGT_WUYA) {
+    🧩(stance: "Monitoring") [ "Calm", "Atent" ]
+    🔗(type: "Sibling") [ @NEX_AGT_ANRAN ]
+    📝[ "Fratele lui Anran; are grijă de ea și de evantaiele ei." ]
+}

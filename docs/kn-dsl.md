@@ -93,7 +93,7 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 | ----- | ----------- | -------------------------------------- | --------------------------------------------------------------------------------- |
 | 📄    | paper       | `paper`, `id`                          | o foaie albă: namespace pentru orice (concepte, fragmente, agenți); indexul unui habitat |
 | 🧠    | concept     | `concept`, `id`                        | o unitate atomică de cunoaștere                                                   |
-| 👤    | agent       | `agent` / `template`, `id`, `model`    | un agent: identitate + pași + reguli                                              |
+| 👤    | agent       | `agent` / `template` / `actor`, `id`, `model`, date: alias-uri | un agent: identitate + pași + reguli; cu `actor: @ID`, rolul lui într-o scenă |
 | 📑    | fragment    | `fragment`, `id`, `source`             | un bloc cu nume: date (ex. dintr-o sursă) și/sau pași refolosibili                |
 | 🔑    | chei        | (date: `[ @Termen, ... ]`)             | termenii de glosar ai comenzii-părinte                                            |
 | 📝    | descriere   | `type` (opțional)                      | „hârtie și creion”: text despre părinte; într-un `💬`, instrucțiuni pentru LLM    |
@@ -214,7 +214,7 @@ Istoricul de chat al unui agent are doar ce i s-a spus lui direct. Ce au spus ce
 exemplu, glumele lui Deadpool după Cypher) se află din jurnal.
 
 Un lanț complet, în exemple: `/run @NEX_PAP_BBQ` încinge grătarul (95). Mai târziu,
-utilizatorul îi scrie lui Deadpool despre evantaie. Deadpool răspunde știind de grătar (din
+utilizatorul îi scrie cuiva despre evantaie. Cel întrebat răspunde știind de grătar (din
 jurnal). Regula scenei Kernel Grill aude `REPLY`, vede că mesajul pomenește evantaiele și că
 grătarul e încă fierbinte, și emite `COOLING_REQUESTED`. Wuyang intervine și coboară temperatura
 la 40, deci a doua mențiune nu mai trezește nimic.
@@ -222,11 +222,70 @@ la 40, deci a doua mențiune nu mai trezește nimic.
 ```kn
 ➡️ 📄(paper: "The Great Kernel Grill Disaster", id: @NEX_PAP_BBQ) {
     # regulă a scenei: fără ➡️, în afara agenților
-    ⚓️(event: "REPLY", condition: @EVENT::@INPUT has @NEX_AST_FAN and @NEX_AGT_WADE::@GRILL_TEMPERATURE > 90) {
-        ➡️ 📡(event: "COOLING_REQUESTED", listener: @NEX_LST_THERMAL, input: @EVENT::@INPUT)
+    ⚓️(event: "REPLY", condition: @EVENT::@FROM == @EVENT::@ADDRESSEE and @INPUT has @NEX_AST_FAN and @NEX_AGT_DEADPOOL::@GRILL_TEMPERATURE > 90) {
+        ➡️ 📡(event: "COOLING_REQUESTED", listener: @NEX_LST_THERMAL, input: @INPUT)
     }
 }
 ```
+
+### O scenă pornită de conversație
+
+O regulă a scenei poate rula chiar scena, cu `➡️ @ID`. Cu o variabilă `📌` a scenei, povestea
+se poate desfășura în etape. În Kernel Grill, când vorbești cu Anran despre evantaiele ei,
+prima dată Deadpool doar trage cu urechea. A doua oară, scena pornește singură: Deadpool fură
+evantaiele, Anran se înfurie, iar Wuyang dă alarma.
+
+```kn
+📌(set: "STAGE", value: "QUIET")
+🔀(on: "REPLY") {
+    ⚓️(condition: @EVENT::@FROM == @NEX_AGT_ANRAN and @INPUT has @NEX_AST_FAN and @SELF::@STAGE == "QUIET") {
+        ➡️ 📌(set: "STAGE", value: "NOTICED")
+        ➡️ @NEX_FRG_EAVESDROP        # un aparté al lui Deadpool
+    }
+    ⚓️(condition: @EVENT::@FROM == @NEX_AGT_ANRAN and @INPUT has @NEX_AST_FAN and @SELF::@STAGE == "NOTICED") {
+        ➡️ 📌(set: "STAGE", value: "PLAYED")
+        ➡️ @NEX_PAP_BBQ              # scena întreagă
+    }
+}
+```
+
+Într-o regulă a scenei, `@SELF` e scena, deci `@SELF::@STAGE` e variabila ei.
+
+### Un personaj, mai multe nume, roluri în alte scene
+
+Un agent se definește **într-un singur loc**, în fișa lui de personaj. Celelalte nume ale lui
+sunt datele lui `👤`:
+
+```kn
+➡️ 👤(agent: "Deadpool", id: @NEX_AGT_DEADPOOL) [ "Wade Wilson", "Wade" ] {
+    ...
+}
+```
+
+Alias-urile contează peste tot unde contează numele: în glosar (`@INPUT has @SELF` găsește și
+„Wade”), la `/agent wade` și la adresarea din consolă (`Wade, ...`, `@wade ...`).
+
+Într-o altă scenă, agentul nu se definește din nou. Joacă un **rol**: `👤(actor: @ID)`.
+
+```kn
+➡️ 📄(paper: "The Great Kernel Grill Disaster", id: @NEX_PAP_BBQ) {
+    ➡️ 👤(actor: @NEX_AGT_DEADPOOL) {
+        📌(set: "GRILL_TEMPERATURE", value: 60)   # stare nouă, a lui Deadpool
+        📑(fragment: "Operation BBQ", id: @NEX_FRG_GRILL) { ... }
+        ➡️ @NEX_FRG_GRILL                         # pașii lui în scena asta
+    }
+    👤(actor: @NEX_AGT_WUYA) {                    # fără ➡️: doar reacționează
+        ⚓️(event: "THERMAL_SPIKE_DETECTED") { ... }
+    }
+}
+```
+
+- Pașii rolului rulează când rulează scena, cu `@SELF` = agentul.
+- Regulile, starea `📌` și fragmentele rolului sunt ale agentului, dar nu intră în identitatea
+  lui. Promptul vine doar din fișa de personaj.
+- Un fragment din corpul sau din rolul unui agent vorbește cu vocea lui, oricine l-ar chema
+  (de exemplu, o regulă a scenei care cheamă apartéul lui Deadpool).
+- Un `actor:` care nu numește un agent apare la încărcare ca problemă.
 
 ### Cum arată un „altfel”
 

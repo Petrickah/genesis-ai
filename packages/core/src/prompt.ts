@@ -158,8 +158,20 @@ const IDENTITY: Record<string, Template> = {
   },
   [E.concept]: (c, ws) => knowledge(c, ws),
   [E.fragment]: (c, ws) => knowledge(c, ws),
-  [E.link]: (c) =>
-    `Legătură${attrText(c, "type") ? ` (${attrText(c, "type")})` : ""}: ${list(c.data)}.`,
+  // referințele devin nume: „Legătură (Sibling): Wuyang.”, nu id-ul
+  [E.link]: (c, ws) =>
+    `Legătură${attrText(c, "type") ? ` (${attrText(c, "type")})` : ""}: ${(
+      c.data ?? []
+    )
+      .map((v) => {
+        if (!isRef(v)) return show(v);
+        const id = v.ref.at(-1)!;
+        const entity = ws.entities.get(id);
+        return (
+          ws.agents.get(id)?.name ?? (entity ? titleOf(entity.cmd) : show(v))
+        );
+      })
+      .join(", ")}.`,
   // nu țin de identitate: stare, canale, mesaje (doar ca pași)
   [E.state]: () => null,
   [E.channel]: () => null,

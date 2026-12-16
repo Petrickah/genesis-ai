@@ -234,6 +234,12 @@ export class Runtime {
       self: null,
       scope: null,
     };
+    // starea inițială din rolurile agenților în scene
+    for (const agent of this.ws.agents.values())
+      for (const role of this.ws.rolesOf(agent))
+        for (const c of commandsOf(this.ws.children(role)))
+          if (!c.step && c.emoji === E.state)
+            this.assign(c, { ...ctx, self: agent, scope: agent.key });
     for (const entity of this.ws.entities.values()) {
       const agent = this.ws.agentOf(entity.cmd);
       const decls = agent
@@ -325,6 +331,15 @@ export class Runtime {
     }
     switch (cmd.emoji) {
       case E.agent: {
+        const actor = this.ws.actorOf(cmd);
+        if (actor) {
+          // un rol: agentul definit în altă parte joacă în scena asta
+          const role: Ctx = { ...ctx, self: actor, scope: actor.key };
+          this.log(role, `👤 ${actor.name} (rol)`);
+          return this.nested(role, () =>
+            this.steps(this.ws.children(cmd), role),
+          );
+        }
         const agent = this.ws.agentOf(cmd);
         if (!agent) {
           this.log(ctx, `👤 ${titleOf(cmd)}: e un template, nu rulează`);
@@ -397,9 +412,21 @@ export class Runtime {
     const agent = this.ws.agentOf(entity.cmd);
     if (agent) return this.runAgent(agent, ctx);
     this.log(ctx, `➡️ @${id}`);
-    return this.nested(ctx, () =>
-      this.steps(this.ws.children(entity.cmd), ctx),
-    );
+    // un fragment din corpul (sau rolul) unui agent vorbește cu vocea lui, de oriunde e chemat
+    const speaker = this.ws.speakerOf(id);
+    const inner: Ctx = speaker
+      ? { ...ctx, self: speaker, scope: speaker.key }
+      : ctx;
+    // o scenă chemată din altă parte (de ex. din conversație) apare în jurnal cu numele ei
+    const where = ctx.run.where;
+    if (entity.cmd.emoji === E.paper) ctx.run.where = titleOf(entity.cmd);
+    try {
+      return await this.nested(inner, () =>
+        this.steps(this.ws.children(entity.cmd), inner),
+      );
+    } finally {
+      ctx.run.where = where;
+    }
   }
 
   /** `📌(set: "X", value: ...)`: schimbă o variabilă (implicit a entității curente). */
@@ -505,7 +532,15 @@ export class Runtime {
 
   /** O regulă: `⚓️` (condiția decide) sau `🔀` (prima ancoră potrivită). */
   private async react(rule: Command, ctx: Ctx): Promise<Status> {
-    if (rule.emoji === E.select) return this.select(rule, ctx);
+    if (rule.emoji === E.select) {
+      if (this.active.has(rule)) return "success";
+      this.active.add(rule);
+      try {
+        return await this.select(rule, ctx);
+      } finally {
+        this.active.delete(rule);
+      }
+    }
     const condition = getAttr(rule, "condition");
     const who = ctx.self
       ? `${ctx.self.name} · `

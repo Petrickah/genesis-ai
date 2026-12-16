@@ -119,6 +119,12 @@ export class Workspace {
   >();
   private readonly habitatRoots = new WeakSet<Command>();
   private readonly agentsByCmd = new WeakMap<Command, Agent>();
+  /** Rolurile `👤(actor: @ID)`, după cheia agentului. */
+  private readonly roles = new Map<string, Command[]>();
+  private readonly actorsByCmd = new WeakMap<Command, string>();
+  private readonly pendingActors: [Command, string][] = [];
+  /** Agentul în al cărui corp (sau rol) e declarată o entitate: cine vorbește în fragmentele ei. */
+  private readonly speakers = new Map<string, string>();
   private readonly habitatEntities: Entity[] = [];
 
   private constructor(root: string) {
@@ -133,13 +139,23 @@ export class Workspace {
       return ws;
     }
     ws.body = await ws.loadFile(index, []);
-    ws.register(ws.body, null);
+    ws.register(ws.body, null, null);
+    for (const [cmd, key] of ws.pendingActors) {
+      if (!ws.agents.has(key))
+        ws.problems.push(
+          `${ws.rel(ws.fileOf(cmd))}:${cmd.span?.line}: 👤(actor: @${key}) nu e un agent`,
+        );
+    }
     for (const entity of ws.habitatEntities)
       ws.habitats.set(entity.id, new Habitat(ws, entity));
     ws.glossary = new Glossary(
       [...ws.entities.values()].map((e) => ({
         id: e.id,
-        labels: [titleOf(e.cmd), ...keysOf(e.cmd)],
+        labels: [
+          titleOf(e.cmd),
+          ...keysOf(e.cmd),
+          ...(ws.agentOf(e.cmd)?.aliases ?? []),
+        ],
       })),
     );
     return ws;
@@ -160,13 +176,41 @@ export class Workspace {
     return this.agentsByCmd.get(cmd);
   }
 
+  /** Agentul pe care îl joacă un rol `👤(actor: @ID)`. */
+  actorOf(cmd: Command): Agent | undefined {
+    const key = this.actorsByCmd.get(cmd);
+    return key === undefined ? undefined : this.agents.get(key);
+  }
+
+  /** Rolurile unui agent în scene (`👤(actor: @ID) { ... }`), în ordinea din fișiere. */
+  rolesOf(agent: Agent): Command[] {
+    return this.roles.get(agent.key) ?? [];
+  }
+
+  /** Agentul care „deține” o entitate (un fragment din corpul sau din rolul lui). */
+  speakerOf(id: string): Agent | undefined {
+    const key = this.speakers.get(id);
+    return key === undefined ? undefined : this.agents.get(key);
+  }
+
   rel(path: string): string {
     return relative(this.root, path) || ".";
   }
 
   /** Caută un agent după id (`@X` sau `X`) ori după nume (fără majuscule, prefix). */
   findAgent(query: string): Agent | undefined {
-    return findByName(this.agents, query, (a) => a.name);
+    const n = normalize(query.replace(/^@/, ""));
+    const byAlias = [...this.agents.values()].find((a) =>
+      a.aliases.some((alias) => normalize(alias) === n),
+    );
+    const found = findByName(this.agents, query, (a) => a.name);
+    // un alias exact bate un prefix de nume („wade” → Deadpool, nu „Wade Wilson Base”)
+    return found &&
+      (!byAlias ||
+        normalize(found.name) === n ||
+        found.key === query.replace(/^@/, ""))
+      ? found
+      : (byAlias ?? found);
   }
 
   /**
@@ -183,8 +227,8 @@ export class Workspace {
     const named = /^([^,:]{2,40})[,:]\s*\S/u.exec(line);
     if (!named) return undefined;
     const n = normalize(named[1]!);
-    const agent = [...this.agents.values()].find(
-      (a) => normalize(a.name) === n,
+    const agent = [...this.agents.values()].find((a) =>
+      a.names.some((name) => normalize(name) === n),
     );
     return agent && { agent, text: line };
   }
@@ -320,7 +364,12 @@ export class Workspace {
     }
   }
 
-  private register(nodes: Node[], parent: Entity | null): void {
+  /** `speaker`: cheia agentului în al cărui corp (sau rol) ne aflăm. */
+  private register(
+    nodes: Node[],
+    parent: Entity | null,
+    speaker: string | null,
+  ): void {
     for (const cmd of commandsOf(nodes)) {
       const id = getId(cmd);
       let scope = parent;
@@ -343,16 +392,27 @@ export class Workspace {
             }),
           };
           this.entities.set(id, scope);
+          if (speaker) this.speakers.set(id, speaker);
         }
       }
+      let inside = speaker;
       if (cmd.emoji === E.agent && attrText(cmd, "agent") !== undefined) {
         const agent = new Agent(cmd, this.fileOf(cmd));
         this.agents.set(agent.key, agent);
         this.agentsByCmd.set(cmd, agent);
+        inside = agent.key;
+      }
+      const actor = cmd.emoji === E.agent ? getAttr(cmd, "actor") : undefined;
+      if (actor !== undefined && isRef(actor)) {
+        const key = actor.ref.at(-1)!;
+        this.actorsByCmd.set(cmd, key);
+        this.roles.set(key, [...(this.roles.get(key) ?? []), cmd]);
+        this.pendingActors.push([cmd, key]);
+        inside = key;
       }
       if (this.habitatRoots.has(cmd) && scope?.cmd === cmd)
         this.habitatEntities.push(scope);
-      this.register(this.children(cmd), scope);
+      this.register(this.children(cmd), scope, inside);
     }
   }
 }

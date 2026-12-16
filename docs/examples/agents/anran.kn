@@ -1,0 +1,19 @@
+# Anran — fișă de personaj (schiță, de completat)
+#
+# Ce arată: o resursă care aparține personajului (evantaiele Zhuque) și o relație 🔗
+# cu fratele ei, Wuyang (agents/wuyang.kn). Dacă vorbești cu ea despre evantaie,
+# scena Kernel Grill (scenes/kernel_grill.kn) pornește singură, a doua oară.
+
+➡️ 👤(agent: "Anran", id: @NEX_AGT_ANRAN) {
+    🧩(stance: "Protectoare") [ "Caldă", "Mândră", "Iute la mânie" ]
+    🔗(type: "Sibling") [ @NEX_AGT_WUYA ]
+    📝[ "Sora lui Wuyang." ]
+
+    🔓(asset: "Zhuque Fans", id: @NEX_AST_FAN) {
+        🔑[ @Evantai, @ThermalArtifact, @FireElement ]
+        📝[
+            "Evantaiele Zhuque ale lui Anran: un artefact care stârnește fluxuri de aer mistic.",
+            "Pot răci sau ațâța flăcările; în mâini greșite sunt periculoase."
+        ]
+    }
+}
