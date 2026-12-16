@@ -24,6 +24,8 @@ export interface SceneData {
   title: string;
   beats: Beat[];
   cast: { name: string; identity: string[] }[];
+  /** Fațetele `🎵` ale personajelor: refrene, punți, motive muzicale. */
+  music?: { by: string; part?: string; lines: string[] }[];
 }
 
 /** O strofă, cântată după momentul `after` (0 = înainte de primul). */

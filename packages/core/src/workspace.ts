@@ -35,6 +35,7 @@ export const E = {
   op: "🧬",
   link: "🔗",
   tone: "🎭",
+  music: "🎵",
 } as const;
 
 /** O comandă cu `id`: poate fi referită cu `@ID` de oriunde din workspace. */

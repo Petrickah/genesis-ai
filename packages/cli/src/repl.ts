@@ -115,6 +115,13 @@ function showMusical(m: Message, result: RunResult): void {
       console.log(
         chalk.dim(`  ${b.from} → ${b.to}: `) + first.join(chalk.dim(" / ")),
       );
+    } else if (b.kind === "state") {
+      // didascalii: ce se schimbă în scenă, ca strofele să aibă de ce să se agațe
+      console.log(
+        chalk.dim.italic(`  · ${b.owner}: ${b.key} = ${String(b.value)}`),
+      );
+    } else if (b.kind === "event") {
+      console.log(chalk.dim.italic(`  · 📡 ${b.event}`));
     }
     sing(b.n);
   }

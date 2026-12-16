@@ -5,6 +5,7 @@ export * from "./scene.ts";
 export {
   buildPrompt,
   identityLines,
+  voiceLines,
   type PromptInput,
   type Recipient,
   type StateValue,

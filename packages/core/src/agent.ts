@@ -51,6 +51,24 @@ export class Agent {
     return declarationsOf(this.cmd, ws, new Set());
   }
 
+  /** Agentul și template-urile din care moștenește (în ordine, fără repetări). */
+  sources(ws: Workspace): Command[] {
+    const seen: Command[] = [];
+    const visit = (cmd: Command) => {
+      if (seen.includes(cmd)) return;
+      seen.push(cmd);
+      for (const link of commandsOf(ws.children(cmd)).filter(isInheritance))
+        for (const ref of link.data ?? []) {
+          const template = isRef(ref)
+            ? ws.entities.get(ref.ref[0]!)
+            : undefined;
+          if (template) visit(template.cmd);
+        }
+    };
+    visit(this.cmd);
+    return seen;
+  }
+
   /** Regulile: `⚓️` cu `event:` sau `condition:` și `🔀` cu `on:`. */
   rules(ws: Workspace): Command[] {
     return this.declarations(ws).filter(isRule);

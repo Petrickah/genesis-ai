@@ -340,6 +340,10 @@ LLM-ul. Așa poți scrie scene fixe, ca în benzile desenate, și răspunsuri ge
 **Constructorul de prompt.** Între program și LLM stă un constructor de prompt, care adună:
 - **identitatea** agentului: toate declarațiile lui fără `➡️` (fațete, 🔑, 📝, ancore descriptive),
   inclusiv cele moștenite cu `🔗` (Identity Matrix din designul vechi);
+- **cum vorbește**: replicile fixe `📂` din mesajele `💬` ale agentului (și ale template-urilor
+  moștenite), ca exemple de stil (few-shot), cel mult 5. Agentul le „aude” chiar și din ramurile
+  care n-au rulat încă. Un `📂` din afara unui `💬` (de exemplu, o rutină într-un `📑`) e
+  cunoaștere, nu replică;
 - **contextul** adus de `🧬(op: "RECALL", ...)` și starea `📌`;
 - **mesajul curent**: destinatarul `to:`, tonul din `🎭` și instrucțiunile din `📝`;
 - conversația de până atunci.
@@ -390,9 +394,11 @@ primi ca date, fără să vadă KN:
 
 - `RECALL @SCENE` pune în blocul de date libretul: `scene.beats` (momentele, numerotate) și
   `scene.cast`, adică identitatea personajelor care au vorbit, la persoana a treia. Așa ajung
-  la LLM și „versurile ascunse” din fațete, de exemplu `🎵(part: "Refrain") [ ... ]`.
+  la LLM și „versurile ascunse” din fațete. Fațetele `🎵(part: "Refrain") [ ... ]` au secțiunea
+  lor, `scene.music`, ca un refren să nu se piardă printre trăsături.
 - `format: "verses"` cere un răspuns JSON: `[{"after": n, "lines": ["vers", ...]}]`. Consola
-  împletește strofele cu replicile fixe, care rămân neschimbate. Dacă răspunsul nu respectă
+  împletește strofele cu replicile fixe, care rămân neschimbate, iar schimbările de stare și
+  evenimentele apar ca didascalii. Dacă răspunsul nu respectă
   formatul, se afișează ca text, iar `/trace` arată de ce.
 - Exemplul complet e `scenes/code_monkey.kn`, cu regula din `agents/cypher.kn`.
 

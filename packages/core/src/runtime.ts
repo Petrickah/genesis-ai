@@ -578,16 +578,30 @@ export class Runtime {
 
   /** Scena de până acum, pentru prompt: momentele și identitatea personajelor. */
   private sceneData(run: Run): SceneData {
+    const cast = [...run.cast]
+      .map((key) => this.ws.agents.get(key))
+      .filter((a): a is Agent => !!a);
+    // 🎵 are secțiunea lui: un refren pierdut printre trăsături nu mai e refren
+    const music = cast.flatMap((a) =>
+      a
+        .declarations(this.ws)
+        .filter((c) => c.emoji === E.music)
+        .map((c) => ({
+          by: a.name,
+          ...(attrText(c, "part") && { part: attrText(c, "part") }),
+          lines: (c.data ?? []).map((v) => show(v)),
+        })),
+    );
     return {
       title: run.scene ?? run.event,
       beats: run.beats,
-      cast: [...run.cast]
-        .map((key) => this.ws.agents.get(key))
-        .filter((a): a is Agent => !!a)
-        .map((a) => ({
-          name: a.name,
-          identity: identityLines(this.ws, a, true),
-        })),
+      cast: cast.map((a) => ({
+        name: a.name,
+        identity: identityLines(this.ws, a, true).filter(
+          (l) => !l.startsWith("Muzică"),
+        ),
+      })),
+      ...(music.length && { music }),
     };
   }
 

@@ -40,8 +40,9 @@
             🎭(intent: "LYRICAL")
             📝[
                 "Transformă scena într-un musical: strofe scurte, cântate după momentele importante.",
-                "Replicile rămân neschimbate; versurile le completează și păstrează ritmul.",
-                "Folosește identitatea personajelor (Date.scene.cast), inclusiv refrenul, dacă există.",
+                "Replicile se aud deja între strofe: nu le repeta și nu le cita; versurile vin între ele.",
+                "Folosește identitatea personajelor (Date.scene.cast) ca material pentru versuri.",
+                "Dacă Date.scene.music are un refren, el revine între strofe, neschimbat.",
                 "Scrie versurile în limba replicilor."
             ]
         }

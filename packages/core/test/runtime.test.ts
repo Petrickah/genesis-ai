@@ -20,6 +20,7 @@ import {
   parseFrontmatter,
   Runtime,
   parseVerses,
+  voiceLines,
   withIdOnly,
   type RunResult,
   type SceneData,
@@ -374,7 +375,15 @@ describe("musical: Cypher transformă scena", () => {
       ["Code Monkey", "Receptionist"], // fără Cypher
     );
     const monkey = scene.cast[0]!.identity;
-    assert.ok(monkey.includes("Muzică (Refrain): Code Monkey like you a lot."));
+    // refrenul are secțiunea lui, nu stă printre trăsături
+    assert.ok(!monkey.some((l) => l.startsWith("Muzică")));
+    assert.deepEqual(scene.music, [
+      {
+        by: "Code Monkey",
+        part: "Refrain",
+        lines: ["Code Monkey like you a lot."],
+      },
+    ]);
     assert.ok(monkey.some((l) => l.startsWith("Domenii:")));
     assert.ok(
       scene.beats.some(
@@ -461,6 +470,8 @@ describe("constructorul de prompt", () => {
         "Domeniile tale: Magnetism, Diplomat, Intimidation.",
         "Important: Înlocuitor pentru Xavier, prezență intimidantă.",
         "Atitudine: Pragmatic — Elegant, Ferm.",
+        "Cum vorbești (exemple de replici, pentru stil; nu le repeta):",
+        "- „Charles won't be joining us today, he is otherwise engaged... I admit, I'm a poor substitute, but hopefully I'll manage.”",
       ].join("\n"),
     );
     assert.equal(
@@ -506,6 +517,41 @@ describe("constructorul de prompt", () => {
       /Știi despre „The Cradle”: Spațiu de gestație și replicare\./,
     );
     assert.match(prompt, /Acum te adresezi tuturor\./);
+  });
+});
+
+describe("replicile 📂 ca exemple de stil (few-shot)", () => {
+  it("vin din mesajele agentului, inclusiv din reguli și ramuri", async () => {
+    const { ws } = await runtime();
+    assert.deepEqual(voiceLines(ws, ws.findAgent("code monkey")!), [
+      "Poate vrei să scrii singur nenorocita aia de pagină de login!",
+      "Puloverul tău arată bine. Vrei să-ți cumpăr un suc? Îți aduc pahar, îți aduc gheață.",
+      "Code Monkey think maybe someday, somehow...",
+      "Code Monkey like you a lot.", // din ramura care nu a rulat: tot e stilul lui
+    ]);
+    // 📂 din afara unui 💬 (rutina din 📑 Daily Cycle) e cunoaștere, nu replică
+    assert.ok(
+      !voiceLines(ws, ws.findAgent("code monkey")!).some((l) =>
+        l.includes("08:00"),
+      ),
+    );
+    assert.deepEqual(voiceLines(ws, ws.findAgent("cypher")!), []);
+  });
+
+  it("intră în prompt după identitate, ca exemple, nu ca text de repetat", async () => {
+    const { ws } = await runtime();
+    const prompt = buildPrompt({
+      ws,
+      agent: ws.findAgent("deadpool")!,
+      message: { kind: "command", step: true, emoji: "💬" },
+      to: { kind: "user" },
+      context: [],
+      state: {},
+    });
+    assert.match(
+      prompt,
+      /Cum vorbești \(exemple de replici, pentru stil; nu le repeta\):\n- „Arhitectule, nu te uita la bug-uri!/,
+    );
   });
 });
 

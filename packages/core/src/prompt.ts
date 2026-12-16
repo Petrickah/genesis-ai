@@ -1,7 +1,13 @@
 // Constructorul de prompt (docs/kn-dsl.md §7, varianta B): un text descriptiv,
 // construit determinist din șabloane, cu un bloc de date la final.
 // Comentariile, pașii ➡️ și pozițiile din fișier nu intră niciodată în prompt.
-import { getAttr, isRef, type Command, type Value } from "@genesis/kn-dsl";
+import {
+  getAttr,
+  isRef,
+  type Command,
+  type Node,
+  type Value,
+} from "@genesis/kn-dsl";
 import { displayEmoji } from "@genesis/kn-dsl";
 import { isRule, type Agent } from "./agent.ts";
 import { VERSES_FORMAT, type SceneData } from "./scene.ts";
@@ -64,8 +70,41 @@ export function identityLines(
     );
 }
 
+/** Câte replici-exemplu intră în prompt. */
+const MAX_VOICE = 5;
+
+/**
+ * Cum vorbește agentul: replicile fixe (`📂`) din mesajele lui `💬` și ale
+ * template-urilor moștenite. În prompt sunt exemple de stil (few-shot), nu text de repetat.
+ */
+export function voiceLines(ws: Workspace, agent: Agent): string[] {
+  const lines: string[] = [];
+  const visit = (nodes: readonly Node[], inMessage: boolean) => {
+    for (const c of commandsOf(nodes)) {
+      if (inMessage && c.emoji === E.content) {
+        const said = (c.data ?? [])
+          .map((v) => plain(v))
+          .join(" ")
+          .trim();
+        if (said && !lines.includes(said)) lines.push(said);
+      }
+      // nu coborî în alți agenți (👤 declarați în corp)
+      if (c.emoji === E.agent && c !== agent.cmd) continue;
+      visit(ws.children(c), inMessage || c.emoji === E.message);
+    }
+  };
+  for (const source of agent.sources(ws)) visit(ws.children(source), false);
+  return lines.slice(0, MAX_VOICE);
+}
+
 export function buildPrompt(p: PromptInput): string {
   const identity = identityLines(p.ws, p.agent);
+  const voice = voiceLines(p.ws, p.agent);
+  if (voice.length)
+    identity.push(
+      "Cum vorbești (exemple de replici, pentru stil; nu le repeta):",
+      ...voice.map((v) => `- „${v}”`),
+    );
 
   const message = [recipientLine(p.to), ...messageLines(p.message)];
 
