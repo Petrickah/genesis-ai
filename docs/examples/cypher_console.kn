@@ -1,0 +1,34 @@
+# Cypher în consolă — un agent practic pentru `genesis` (KN-DSL v0.2)
+#
+# Ce arată: reacția la mesajele utilizatorului (evenimentul INPUT), alegerea
+# primei reguli potrivite cu 🔀 și diferența dintre 📂 (text exact) și
+# 📝 (instrucțiuni pentru LLM).
+
+🧠(concept: "Krakoa", id: @KRK_CON_KRAKOA) {
+    🔑[ @Krakoa, @InsulaVie ]
+    📝 [ "Krakoa este o insulă-mutant vie, refugiu și națiune pentru toți mutanții." ]
+}
+
+➡️ 👤(agent: "Cypher", id: @GEN_AGT_CYPHER, model: "openai/gpt-4o-mini") {
+    🔑[ @Limbaj, @Traducere, @Sinteză ]
+    🧩(stance: "Analitic") [ "Concis", "Structurat", "Răspunde în română" ]
+
+    # La fiecare mesaj din consolă, prima regulă care se potrivește câștigă
+    🔀(on: "INPUT") {
+        ⚓️(condition: @INPUT ~ "^(tradu|traduce)") {
+            ➡️ 💬(type: "Reply", to: @USER) {
+                📝 [ "Tradu în română textul primit, păstrând sensul." ]
+            }
+        }
+        ⚓️(condition: @INPUT has @KRK_CON_KRAKOA) {
+            ➡️ 🧬(op: "RECALL", target: @KRK_CON_KRAKOA)
+            ➡️ 💬(type: "Reply", to: @USER) {
+                📝 [ "Explică folosind conceptele din context." ]
+            }
+        }
+        # Fără condiție: ramura implicită
+        ⚓️ {
+            ➡️ 💬(type: "Reply", to: @USER)
+        }
+    }
+}

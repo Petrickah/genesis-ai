@@ -1,0 +1,116 @@
+# Jerusalem Protocol — rescris după exemplu_dialoguri.kn (KN-DSL v0.2)
+#
+# Ce arată: un scenariu (🧠) cu date declarative și patru agenți care colaborează
+# prin evenimente: 🛰️ canal → 📡 semnal → ⚓️ reacție.
+
+➡️ 🧠(concept: "Jerusalem Protocol", id: @KRK_CON_DIPLOMACY) {
+    # --- IDENTITATE ȘI CANALE ---
+    🔑[ @Krakoa, @Jerusalem, @Diplomacy, @CollectiveConsciousness, @Terraforming, @BioInfrastructure, @Sovereignty ]
+    📝(type: "Description") [ "Zone speciale interconectate prin Conștiința Colectivă a Krakoa, capabile de terraformare pe orice sol." ]
+    ⚖️(intent: "Policy") [ "Extinderea suveranității mutante prin infrastructură biologică." ]
+
+    🛰️(listener: "On Meeting", id: @KRK_LST_MEETING) [ @KRK_AGT_MAGN, @KRK_AGT_AMBS, @KRK_AGT_CUCK ]
+    🛰️(listener: "On Negotiation", id: @KRK_LST_NEGOTIATION) [ @KRK_AGT_MAGN, @KRK_AGT_AMBS, @KRK_AGT_CUCK ]
+
+    📌(set: "STATUS", value: "ACTIVE")
+
+    # --- ENTITĂȚI ȘI ACTIVE ---
+    📍(node: "Jerusalem Habitat", id: @KRK_NOD_JERU) {
+        🔑[ @Israel, @JerusalemHabitat, @DiplomaticPoint, @NeutralGround, @Negotiation ]
+        🌍(coordinates: @Israel::@Jerusalem) [ "Punct de contact diplomatic.", "Teren neutru pentru negocieri între Krakoa și delegațiile umane." ]
+    }
+
+    📑(fragment: "The Flower Drugs Offer", id: @KRK_FRG_DRUG, source: "House of X #1") {
+        🔑[ @LifeExtension, @MentalHealth, @Antibiotic, @Leverage, @MiracleDrugs ]
+        📌(set: "STATUS", value: "ACTIVE")
+        📂(content: "Medicaments") [
+            "1. Prelungirea vieții umane cu 5 ani.",
+            "2. Prevenirea bolilor minții.",
+            "3. Antibiotic adaptiv suprem.",
+            "Oferite doar națiunilor care recunosc suveranitatea Krakoa."
+        ]
+
+        ⚓️(anchor: "Sovereignty Negotiation", id: @KRK_ANC_DIPL) {
+            🔑[ @Diplomacy, @PoliticalRecognition, @BioTechTrade, @Amnesty ]
+            📝(type: "Core") [ "Recunoaștere politică contra tehnologie biologică." ]
+        }
+
+        🔓(asset: "Krakoan Flowers", id: @KRK_AST_FLWR) {
+            🔑[ @PharmaAsset, @BotanicalTech, @Infrastructure ]
+            🩺(type: "Function") [ "Unități de terraformare și producție farmacologică." ]
+        }
+    }
+
+    # --- ACTORI: KRAKOA ---
+    ➡️ 👤(agent: "Professor X", id: @KRK_AGT_PRFX) {
+        🔑[ @Telepathy, @Cerebro, @Founder, @Visionary ]
+        🧩(stance: "Authority") [ "Speranță", "Seriozitate", "Control" ]
+
+        🧠(concept: "The Cradle", id: @KRK_CON_CRDL) {
+            🔑[ @Gestation, @MutantBirth, @NeuroMonitoring ]
+            📝 [ "Spațiu de gestație și replicare." ]
+        }
+
+        ➡️ 🧬(op: "MONITOR_BIRTH", target: @KRK_CON_CRDL)
+        ➡️ 💬(type: "Telepathic_Broadcast", to: @GLOBAL) {
+            🎭(intent: "STERN", blaze: true)
+            📂(content: "Manifesto") [ "To me, my X-Men." ]
+        }
+        ➡️ 📡(event: "MEETING_INITIATED", listener: @KRK_LST_MEETING)
+    }
+
+    ➡️ 👤(agent: "Stepford Cuckoos", id: @KRK_AGT_CUCK) {
+        🔑[ @HiveMind, @Telepathy, @Logistics ]
+        🧩(stance: "Staff") [ "Politicos", "Distant" ]
+
+        ⚓️(event: "MEETING_INITIATED") {
+            ➡️ 💬(type: "Call", to: @KRK_AGT_AMBS) {
+                🎭(intent: "JEST", sneak: true)
+                📂(content: "Message") [
+                    "We're sorry to have kept you waiting. Please, come inside.",
+                    "I'm Esme. This is Sophie... I'm thinking of taking another name."
+                ]
+            }
+            ➡️ 📡(event: "NEGOTIATION_START", listener: @KRK_LST_NEGOTIATION)
+        }
+    }
+
+    ➡️ 👤(agent: "Magneto", id: @KRK_AGT_MAGN) {
+        🔑[ @Magnetism, @Diplomat, @Intimidation ]
+        ☢️(critical: "High") [ "Înlocuitor pentru Xavier, prezență intimidantă." ]
+        🧩(stance: "Pragmatic") [ "Elegant", "Ferm" ]
+
+        ⚓️(event: "NEGOTIATION_START") {
+            ➡️ 💬(type: "Call", to: @KRK_AGT_AMBS) {
+                🎭(intent: "STERN")
+                📂(content: "Diplomatic Opening") [
+                    "Charles won't be joining us today, he is otherwise engaged...",
+                    "I admit, I'm a poor substitute, but hopefully I'll manage."
+                ]
+            }
+            # Magneto pune oferta pe masă
+            ➡️ 📌(set: "DIPLOMATIC_LEVERAGE", value: @KRK_FRG_DRUG)
+        }
+    }
+
+    # --- ACTORI: OMENIREA ---
+    ➡️ 👤(agent: "Ambassador", id: @KRK_AGT_AMBS) {
+        🔑[ @Humanity, @Diplomat, @Skepticism, @Pragmatism ]
+        ☢️(critical: "High") [ "Reprezentantul Umanității negociază în fața unei puteri copleșitoare." ]
+        🧩(stance: "Skeptic") [ "Aprehensiv", "Pragmatic" ]
+
+        # Reacție la ofertă: se declanșează când starea lui Magneto se schimbă
+        ⚓️(condition: @KRK_AGT_MAGN::@DIPLOMATIC_LEVERAGE == @KRK_FRG_DRUG) {
+            ➡️ 💬(type: "Internal_Monologue", to: @SELF) {
+                🎭(intent: "ALARM")
+                📂(content: "Analysis") [ "It's not a war if they've already won." ]
+            }
+            ➡️ 📌(set: "DIPLOMATIC_RESPONSE", value: "We recognize the sovereignty of Krakoa.")
+            ➡️ 📡(event: "TREATY_SIGNED", listener: @KRK_LST_NEGOTIATION, target: @KRK_AGT_MAGN)
+            ➡️ 🧬(op: "SIGN_TREATY", target: @KRK_CON_DIPLOMACY, data: @SELF::@DIPLOMATIC_RESPONSE)
+        }
+    }
+
+    # --- RELAȚII ---
+    🔗(type: "Political_Bond") [ @KRK_AGT_MAGN, @KRK_AGT_AMBS ]
+}

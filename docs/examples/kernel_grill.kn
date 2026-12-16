@@ -1,0 +1,54 @@
+# The Great Kernel Grill Disaster — rescris după exemplu_dialoguri.kn și exemplu_agent.kn
+#
+# Ce arată: un template moștenit cu 🔗, un fragment refolosibil chemat cu ➡️ @ID,
+# stare numerică și o reacție cu eveniment + condiție.
+
+➡️ 🧠(concept: "The Great Kernel Grill Disaster", id: @NEX_CON_BBQ) {
+    🛰️(listener: "On Thermal Spike", id: @NEX_LST_THERMAL) [ @NEX_AGT_WUYA ]
+
+    🔓(asset: "Solar Flare Fans", id: @NEX_AST_FAN) {
+        🔑[ @ThermalArtifact, @FireElement, @HighValue ]
+        📝 [
+            "Artefact capabil să genereze fluxuri de aer mistic.",
+            "Poate răci sau atiza flăcările grătarului."
+        ]
+    }
+
+    # Template: fără ➡️, deci nu rulează singur; doar se moștenește
+    👤(template: "Wade Wilson Base", id: @NEX_TPL_WADE) {
+        🔑[ @MercWithAMouth, @HealingFactor ]
+        🧩(stance: "Maximum Effort") [ "Sarcastic", "Optimist", "Iresponsabil" ]
+    }
+
+    ➡️ 👤(agent: "Wade Wilson", id: @NEX_AGT_WADE) {
+        🔗(type: "Inheritance") [ @NEX_TPL_WADE ]
+        📌(set: "GRILL_TEMPERATURE", value: 60)
+
+        # Fragment: un grup de pași cu nume, rulat doar când e chemat
+        📑(fragment: "Operation BBQ", id: @NEX_FRG_GRILL) {
+            ➡️ 🧬(op: "WAVE_FAN", power: "MAX", target: @NEX_AST_FAN)
+            ➡️ 📌(set: "GRILL_TEMPERATURE", value: 95)
+            ➡️ 📡(event: "THERMAL_SPIKE_DETECTED", listener: @NEX_LST_THERMAL)
+            ➡️ 🧬(op: "GRILL_MEAT", type: "Mici")
+        }
+
+        ➡️ @NEX_FRG_GRILL
+        ➡️ 💬(type: "Call", to: @USER) {
+            🎭(intent: "JUSTIFICATION", humor: true)
+            📂(content: "Message") [ "E doar overclocking culinar, boss!" ]
+        }
+    }
+
+    ➡️ 👤(agent: "Wuyang", id: @NEX_AGT_WUYA) {
+        🧩(stance: "Monitoring") [ "Calmă", "Atentă" ]
+
+        # Se trezește doar la semnal, și doar dacă temperatura chiar e mare
+        ⚓️(event: "THERMAL_SPIKE_DETECTED", condition: @NEX_AGT_WADE::@GRILL_TEMPERATURE > 90) {
+            ➡️ 💬(type: "Return", to: @NEX_AGT_WADE) {
+                🎭(intent: "MELT", alarm: true)
+                📂(content: "Alert") [ "Wade, procesorul are 95 de grade! Rozmarinul e în kernel!" ]
+            }
+            ➡️ 🧬(op: "INITIATE_COOLING", target: @NEX_CON_BBQ)
+        }
+    }
+}
