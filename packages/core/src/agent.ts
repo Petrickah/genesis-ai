@@ -4,8 +4,8 @@ import {
   type BehaviorNode,
 } from "@genesis/kn-dsl";
 import { tick, type Blackboard, type Status } from "./behavior.ts";
-import type { Habitat } from "./habitat.ts";
-import type { ChatMessage, LlmProvider } from "./llm/index.ts";
+import type { Habitat } from "./workspace.ts";
+import type { ChatMessage, LlmProvider } from "./llm.ts";
 
 export interface AgentRunOptions {
   habitat: Habitat | null;

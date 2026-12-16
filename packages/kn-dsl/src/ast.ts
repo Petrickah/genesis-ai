@@ -1,4 +1,10 @@
-import type { RefKind, Span } from "./keywords.ts";
+/** Poziția unui element în fișierul sursă (1-based; coloana în code point-uri). */
+export interface Span {
+  line: number;
+  col: number;
+}
+
+export type RefKind = "concept" | "paper" | "agent";
 
 // ── Valori ────────────────────────────────────────────────────────────────
 

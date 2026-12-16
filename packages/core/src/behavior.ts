@@ -7,9 +7,8 @@ import {
   type ConditionNode,
   type PaperDecl,
 } from "@genesis/kn-dsl";
-import type { Habitat } from "./habitat.ts";
-import { normalize } from "./glossary.ts";
-import type { ChatMessage, LlmProvider } from "./llm/index.ts";
+import { normalize, type Habitat } from "./workspace.ts";
+import type { ChatMessage, LlmProvider } from "./llm.ts";
 
 export type Status = "success" | "failure";
 

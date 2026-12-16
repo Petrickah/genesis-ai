@@ -8,7 +8,7 @@ import {
   parse,
   printProgram,
 } from "@genesis/kn-dsl";
-import type { Session } from "./session.ts";
+import type { Session } from "./repl.ts";
 
 export interface Command {
   usage: string;

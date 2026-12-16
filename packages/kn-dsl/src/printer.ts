@@ -5,7 +5,21 @@ import type {
   Program,
   Value,
 } from "./ast.ts";
-import { KEYWORD_EMOJI } from "./keywords.ts";
+
+/**
+ * Emoji-ul canonic al fiecărui cuvânt cheie, folosit la afișare (`/parse`, trace).
+ * Sintaxa propriu-zisă e definită în grammar/kn.peggy.
+ */
+export const KEYWORD_EMOJI: Readonly<Record<string, string>> = {
+  concept: "💡",
+  paper: "📄",
+  agent: "🧬",
+  persona: "📜",
+  select: "🔀",
+  sequence: "➡️",
+  when: "❓",
+  do: "⚡",
+};
 
 /** Afișează un program ca arbore lizibil (folosit de comanda `/parse`). */
 export function printProgram(program: Program): string {

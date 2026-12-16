@@ -5,14 +5,27 @@ import { fileURLToPath } from "node:url";
 import chalk from "chalk";
 import { createProvider, isWorkspace } from "@genesis/core";
 import pkg from "../package.json" with { type: "json" };
-import { banner } from "./banner.ts";
-import { startRepl } from "./repl.ts";
-import { Session } from "./session.ts";
+import { Session, startRepl } from "./repl.ts";
 
 const EXAMPLE = fileURLToPath(
   new URL("../../../examples/krakoa", import.meta.url),
 );
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+
+const LOGO = String.raw`
+   ___                   _        _   ___
+  / __|___ _ _  ___ _ __(_)___   /_\ |_ _|
+ | (_ / -_) ' \/ -_|_-<| (_-<  / _ \ | |
+  \___\___|_||_\___/__/|_/__/ /_/ \_\___|
+`;
+
+function banner(version: string): string {
+  return [
+    chalk.green(LOGO),
+    chalk.dim(`  v${version} · Krakoa Nexus · scrie /help pentru comenzi`),
+    "",
+  ].join("\n");
+}
 
 async function main(argv: string[]): Promise<void> {
   const root = process.cwd();

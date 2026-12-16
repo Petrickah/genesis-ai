@@ -8,7 +8,7 @@
 //   1. o regulă de cuvânt cheie în secțiunea „Cuvinte cheie” (RepeatKw);
 //   2. o regulă de nod care construiește obiectul AST (Repeat);
 //   3. o alternativă în `Node`;
-//   4. tipul în src/ast.ts și emoji-ul în src/keywords.ts (pentru afișare);
+//   4. tipul în src/ast.ts și emoji-ul în src/printer.ts (pentru afișare);
 //   5. execuția în packages/core/src/behavior.ts.
 // O acțiune nouă (⚡ summarize ...) nu cere nimic aici: doar un handler în core.
 // ─────────────────────────────────────────────────────────────────────────────
