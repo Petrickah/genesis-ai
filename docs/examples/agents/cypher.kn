@@ -3,6 +3,8 @@
 # Ce arată: reacția la mesajele utilizatorului (evenimentul INPUT), alegerea
 # primei reguli potrivite cu 🔀 și RECALL pe glosar: Cypher aduce în context
 # intrările din habitatul activ (@HABITAT) pe care mesajul le menționează.
+# La finalul unei scene (SCENE_END), Cypher o transformă în musical: primește
+# libretul (@SCENE) și răspunde cu strofe, pe care consola le împletește cu replicile.
 
 ➡️ 👤(agent: "Cypher", id: @GEN_AGT_CYPHER, model: "openai/gpt-4o-mini") {
     🔑[ @Limbaj, @Traducere, @Sinteză ]
@@ -28,6 +30,20 @@
         # Fără condiție: ramura implicită
         ⚓️ {
             ➡️ 💬(type: "Reply", to: @USER)
+        }
+    }
+
+    # O scenă s-a terminat: libretul devine musical
+    ⚓️(event: "SCENE_END") {
+        ➡️ 🧬(op: "RECALL", target: @SCENE)
+        ➡️ 💬(type: "Musical", to: @USER, format: "verses") {
+            🎭(intent: "LYRICAL")
+            📝[
+                "Transformă scena într-un musical: strofe scurte, cântate după momentele importante.",
+                "Replicile rămân neschimbate; versurile le completează și păstrează ritmul.",
+                "Folosește identitatea personajelor (Date.scene.cast), inclusiv refrenul, dacă există.",
+                "Scrie versurile în limba replicilor."
+            ]
         }
     }
 }

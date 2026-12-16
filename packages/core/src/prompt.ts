@@ -4,6 +4,7 @@
 import { getAttr, isRef, type Command, type Value } from "@genesis/kn-dsl";
 import { displayEmoji } from "@genesis/kn-dsl";
 import { isRule, type Agent } from "./agent.ts";
+import { VERSES_FORMAT, type SceneData } from "./scene.ts";
 import {
   attrText,
   commandsOf,
@@ -34,16 +35,37 @@ export interface PromptInput {
   context: Entity[];
   /** Starea `📌` a agentului. */
   state: Record<string, StateValue>;
+  /** Scena de până acum, dacă a fost adusă cu `RECALL @SCENE`. */
+  scene?: SceneData;
 }
 
 /** Cât text dintr-un .md intră în blocul de date. */
 const MAX_CONTENT = 4000;
 
+/**
+ * Identitatea unui agent, rând cu rând (fără „Ești X.”). Cu `cast`, la persoana
+ * a treia: pentru distribuția unei scene, descrisă altui agent.
+ */
+export function identityLines(
+  ws: Workspace,
+  agent: Agent,
+  cast = false,
+): string[] {
+  return agent
+    .declarations(ws)
+    .map((c) => identityLine(c, ws))
+    .filter((l): l is string => !!l)
+    .map((l) =>
+      cast
+        ? l
+            .replace(/^Domeniile tale:/, "Domenii:")
+            .replace(/^Știi despre/, "Știe despre")
+        : l,
+    );
+}
+
 export function buildPrompt(p: PromptInput): string {
-  const identity = p.agent
-    .declarations(p.ws)
-    .map((c) => identityLine(c, p.ws))
-    .filter((l): l is string => !!l);
+  const identity = identityLines(p.ws, p.agent);
 
   const message = [recipientLine(p.to), ...messageLines(p.message)];
 
@@ -55,6 +77,7 @@ export function buildPrompt(p: PromptInput): string {
       text: entityText(e),
     }));
   if (Object.keys(p.state).length) data.state = p.state;
+  if (p.scene) data.scene = p.scene;
 
   const sections = [
     [`Ești ${p.agent.name}.`, ...identity].join("\n"),
@@ -72,9 +95,13 @@ type Template = (cmd: Command, ws: Workspace) => string | null;
 const IDENTITY: Record<string, Template> = {
   [E.keys]: (c) => `Domeniile tale: ${list(c.data)}.`,
   "🧩": (c) =>
-    `Atitudine: ${attrText(c, "stance") ?? "—"}${c.data?.length ? ` — ${list(c.data)}` : ""}.`,
+    sentence(
+      `Atitudine: ${attrText(c, "stance") ?? "—"}${c.data?.length ? ` — ${phrases(c.data)}` : ""}`,
+    ),
   "☢": (c) => `Important: ${sentence(text(c.data))}`,
   "⚖": (c) => `Principiu: ${sentence(text(c.data))}`,
+  "🎵": (c) =>
+    `Muzică${attrText(c, "part") ? ` (${attrText(c, "part")})` : ""}: ${sentence(text(c.data))}`,
   [E.note]: (c) =>
     `${attrText(c, "type") ?? "Descriere"}: ${sentence(text(c.data))}`,
   [E.anchor]: (c) => {
@@ -162,6 +189,8 @@ function messageLines(message: Command): string[] {
       lines.push(...(c.data ?? []).map((d) => `Instrucțiune: ${plain(d)}`));
     else lines.push(generic(c));
   }
+  // la final: modelele respectă mai bine ultima cerință
+  if (attrText(message, "format") === "verses") lines.push(VERSES_FORMAT);
   return lines;
 }
 
@@ -181,6 +210,14 @@ function tone(cmd: Command): string {
 /** O valoare în text: referințele devin cuvinte (`@HealingFactor` → „Healing Factor”). */
 function plain(v: Value): string {
   return isRef(v) ? humanize(v.ref.at(-1)!) : String(v);
+}
+
+/** Cuvinte despărțite prin virgulă; propozițiile (cu punct) rămân propoziții. */
+function phrases(data: Value[]): string {
+  const items = data.map(plain);
+  return items.some((i) => /[.!?…]$/.test(i))
+    ? items.map(sentence).join(" ")
+    : items.join(", ");
 }
 
 function list(data: Value[] | undefined): string {

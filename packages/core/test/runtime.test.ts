@@ -19,8 +19,10 @@ import {
   MockProvider,
   parseFrontmatter,
   Runtime,
+  parseVerses,
   withIdOnly,
   type RunResult,
+  type SceneData,
 } from "../src/index.ts";
 
 // Workspace-ul de exemple din specificație
@@ -270,7 +272,7 @@ describe("runtime: scenele rescrise din fișierele vechi", () => {
 
   it("Code Monkey: rutină, regulă cu condiție, eveniment, „altfel” ca pas", async () => {
     const { r, rt } = await play("CORP_PAP_OFFICE");
-    assert.deepEqual(lines(r), [
+    assert.deepEqual(lines(r).slice(0, 4), [
       "Code Monkey → sine: Poate vrei să scrii singur nenorocita aia de pagină de login!",
       "Code Monkey → Receptionist: Puloverul tău arată bine.",
       "Receptionist → Code Monkey: No thank you, soda makes you fat.",
@@ -294,7 +296,10 @@ describe("runtime: scenele rescrise din fișierele vechi", () => {
     );
     const { ws, rt } = await runtime(dir);
     const r = await rt.run(ws.entities.get("CORP_PAP_OFFICE")!);
-    assert.equal(r.messages.at(-1)!.text, "Code Monkey like you a lot.");
+    assert.equal(
+      r.messages.find((m) => m.type === "Confession")?.text,
+      "Code Monkey like you a lot.",
+    );
   });
 
   it("Deadpool: moștenire din alt fișier, regula se re-armează", async () => {
@@ -325,6 +330,90 @@ describe("runtime: scenele rescrise din fișierele vechi", () => {
       "Kitsune → My Team: D.Va is grounded! Advance now!",
     ]);
     assert.equal(rt.stateOf("OWA_AGT_DOMINA").STATUS, "Pushing");
+  });
+});
+
+describe("musical: Cypher transformă scena", () => {
+  it("SCENE_END → RECALL @SCENE → strofe împletite cu replicile", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.run(ws.entities.get("CORP_PAP_OFFICE")!);
+    assert.equal(r.scene, "Corporate Purgatory");
+    const musical = r.messages.at(-1)!;
+    assert.equal(musical.from, "Cypher");
+    assert.equal(musical.type, "Musical");
+    // mock-ul cântă după fiecare replică (momentele 4, 6, 8, 9)
+    assert.deepEqual(
+      musical.verses?.map((v) => v.after),
+      r.beats
+        .filter((b) => b.kind === "line" && b.from !== "Cypher")
+        .map((b) => b.n),
+    );
+    assert.deepEqual(
+      r.beats.filter((b) => b.kind === "event").map((b) => b.n),
+      [7, 10],
+    );
+  });
+
+  it("promptul: libretul, distribuția la persoana a treia, refrenul, formatul", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.run(ws.entities.get("CORP_PAP_OFFICE")!);
+    const [system, user] = [
+      r.prompts[0]!.messages[0]!.content,
+      r.prompts[0]!.messages.at(-1)!.content,
+    ];
+    assert.match(system, /Instrucțiune: Transformă scena într-un musical/);
+    assert.match(
+      system.split("Date:")[0]!,
+      /\nFormat: răspunde doar cu JSON.*\n\n$/,
+    );
+    const { scene } = JSON.parse(system.split("Date:\n")[1]!) as {
+      scene: SceneData;
+    };
+    assert.deepEqual(
+      scene.cast.map((c) => c.name),
+      ["Code Monkey", "Receptionist"], // fără Cypher
+    );
+    const monkey = scene.cast[0]!.identity;
+    assert.ok(monkey.includes("Muzică (Refrain): Code Monkey like you a lot."));
+    assert.ok(monkey.some((l) => l.startsWith("Domenii:")));
+    assert.ok(
+      scene.beats.some(
+        (b) => b.kind === "line" && b.tone === "AFFECTION, awkward",
+      ),
+    );
+    assert.equal(user, "(Eveniment: SCENE_END.) Scrie mesajul.");
+  });
+
+  it("un răspuns fără strofe valide rămâne text", async () => {
+    const ws = await loadWorkspace(EXAMPLES);
+    const rt = new Runtime(ws, {
+      llm: { name: "poet", complete: async () => "La la la, fără JSON" },
+      defaultModel: "test",
+    });
+    const r = await rt.run(ws.entities.get("CORP_PAP_OFFICE")!);
+    const musical = r.messages.at(-1)!;
+    assert.equal(musical.verses, undefined);
+    assert.equal(musical.text, "La la la, fără JSON");
+    assert.ok(r.trace.some((t) => t.includes("nu are formatul de strofe")));
+  });
+
+  it("parseVerses: JSON simplu, bloc ```json, versuri ca text; refuză restul", () => {
+    assert.deepEqual(parseVerses('[{"after": 2, "lines": ["a", "b"]}]'), [
+      { after: 2, lines: ["a", "b"] },
+    ]);
+    assert.deepEqual(
+      parseVerses('Iată:\n```json\n[{"after": 1, "lines": "x\\ny"}]\n```'),
+      [{ after: 1, lines: ["x", "y"] }],
+    );
+    assert.deepEqual(
+      parseVerses(
+        '[{"after": 9, "lines": []}, {"after": 0, "lines": ["intro"]}]',
+      )!.map((v) => v.after),
+      [0, 9],
+    );
+    assert.equal(parseVerses("nu"), null);
+    assert.equal(parseVerses('{"after": 1}'), null);
+    assert.equal(parseVerses('[{"after": "1", "lines": []}]'), null);
   });
 });
 

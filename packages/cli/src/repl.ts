@@ -7,6 +7,7 @@ import {
   type Agent,
   type Habitat,
   type LlmProvider,
+  type Message,
   type PromptRecord,
   type RunResult,
   type Workspace,
@@ -84,6 +85,10 @@ export function showResult(session: Session, result: RunResult): void {
   if (session.showTrace && result.trace.length)
     console.log(chalk.dim(result.trace.join("\n")));
   for (const m of result.messages) {
+    if (m.verses) {
+      showMusical(m, result);
+      continue;
+    }
     const type = m.type && m.type !== "Reply" ? chalk.dim(` (${m.type})`) : "";
     const llm = m.generated ? "" : chalk.dim(" 📂");
     console.log(
@@ -91,6 +96,28 @@ export function showResult(session: Session, result: RunResult): void {
     );
   }
   if (result.messages.length) console.log();
+}
+
+/** Un musical: replicile scenei (fixe) împletite cu strofele generate. */
+function showMusical(m: Message, result: RunResult): void {
+  const title = result.scene ? ` · ${result.scene}` : "";
+  console.log(
+    `\n🎵 ${chalk.bold(m.from)}${chalk.dim(` (${m.type ?? "Musical"})${title}`)}`,
+  );
+  const sing = (after: number) => {
+    for (const v of m.verses!.filter((v) => v.after === after))
+      console.log(chalk.magenta(v.lines.map((l) => `    ♪ ${l}`).join("\n")));
+  };
+  sing(0);
+  for (const b of result.beats) {
+    if (b.kind === "line" && b.text !== m.text) {
+      const first = b.text.split("\n");
+      console.log(
+        chalk.dim(`  ${b.from} → ${b.to}: `) + first.join(chalk.dim(" / ")),
+      );
+    }
+    sing(b.n);
+  }
 }
 
 function prompt(session: Session): string {

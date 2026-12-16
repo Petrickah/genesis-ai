@@ -1,8 +1,10 @@
 export { Agent, isRule } from "./agent.ts";
 export * from "./frontmatter.ts";
 export * from "./llm.ts";
+export * from "./scene.ts";
 export {
   buildPrompt,
+  identityLines,
   type PromptInput,
   type Recipient,
   type StateValue,

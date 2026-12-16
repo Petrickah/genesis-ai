@@ -74,6 +74,13 @@ export class OpenRouterProvider implements LlmProvider {
  * LLM fals, determinist: rezumă ce ar fi primit modelul. Folosit automat
  * când lipsește OPENROUTER_API_KEY și în teste.
  */
+interface MockData {
+  context?: unknown[];
+  scene?: {
+    beats: { n: number; kind: string; from?: string; text?: string }[];
+  };
+}
+
 export class MockProvider implements LlmProvider {
   readonly name = "mock";
 
@@ -82,15 +89,25 @@ export class MockProvider implements LlmProvider {
     const lines = system.split("\n");
     const user = messages.findLast((m) => m.role === "user")?.content ?? "";
     const data = lines[lines.indexOf("Date:") + 1];
-    let context = 0;
+    let parsed: MockData = {};
     if (lines.includes("Date:") && data) {
       try {
-        context =
-          (JSON.parse(data) as { context?: unknown[] }).context?.length ?? 0;
+        parsed = JSON.parse(data) as MockData;
       } catch {
         // blocul de date nu e JSON: nu contează pentru mock
       }
     }
+    // Strofe cerute (💬 format: "verses"): câte una după fiecare replică
+    if (lines.some((l) => l.startsWith("Format: răspunde doar cu JSON"))) {
+      const verses = (parsed.scene?.beats ?? [])
+        .filter((b) => b.kind === "line")
+        .map((b) => ({
+          after: b.n,
+          lines: [`(${b.from} cântă: ${(b.text ?? "").split("\n")[0]})`],
+        }));
+      return JSON.stringify(verses);
+    }
+    const context = parsed.context?.length ?? 0;
     return [
       `[mock · ${model}] ${lines[0] ?? ""}`,
       ...lines

@@ -371,6 +371,31 @@ Date:
 arată drumul prin arbore. Când un agent iese din personaj, vezi imediat dacă vina e a promptului
 sau a modelului.
 
+**Scena ca libret: musicalul.** Runtime-ul notează momentele unei rulări: replicile (cine,
+cui, tonul din `🎭`, textul), schimbările de stare `📌` și evenimentele `📡`. Un agent le poate
+primi ca date, fără să vadă KN:
+
+```kn
+# ultimul pas al scenei
+➡️ 📡(event: "SCENE_END")
+
+# în agentul care scrie musicalul (Cypher)
+⚓️(event: "SCENE_END") {
+    ➡️ 🧬(op: "RECALL", target: @SCENE)
+    ➡️ 💬(type: "Musical", to: @USER, format: "verses") {
+        📝[ "Transformă scena într-un musical." ]
+    }
+}
+```
+
+- `RECALL @SCENE` pune în blocul de date libretul: `scene.beats` (momentele, numerotate) și
+  `scene.cast`, adică identitatea personajelor care au vorbit, la persoana a treia. Așa ajung
+  la LLM și „versurile ascunse” din fațete, de exemplu `🎵(part: "Refrain") [ ... ]`.
+- `format: "verses"` cere un răspuns JSON: `[{"after": n, "lines": ["vers", ...]}]`. Consola
+  împletește strofele cu replicile fixe, care rămân neschimbate. Dacă răspunsul nu respectă
+  formatul, se afișează ca text, iar `/trace` arată de ce.
+- Exemplul complet e `scenes/code_monkey.kn`, cu regula din `agents/cypher.kn`.
+
 **Operații `🧬` și TypeScript.** O operație caută un handler după `op`:
 - cele de bază vin cu GenesisAI: `RECALL`, iar altele se adaugă pe parcurs;
 - `RECALL` aduce intrări în contextul mesajelor următoare, în două forme:
@@ -405,6 +430,7 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 | `@INPUT`   | ultimul mesaj al utilizatorului               |
 | `@GLOBAL`  | toți agenții (ca destinatar `to:`)            |
 | `@HABITAT` | habitatul activ din consolă (`/habitat`)      |
+| `@SCENE`   | momentele rulării curente (pentru `RECALL`)   |
 
 ## 9. Diferențe față de fișierele vechi
 

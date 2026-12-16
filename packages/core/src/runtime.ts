@@ -18,7 +18,13 @@ import {
 } from "@genesis/kn-dsl";
 import { Agent } from "./agent.ts";
 import type { ChatMessage, LlmProvider } from "./llm.ts";
-import { buildPrompt, type Recipient, type StateValue } from "./prompt.ts";
+import {
+  buildPrompt,
+  identityLines,
+  type Recipient,
+  type StateValue,
+} from "./prompt.ts";
+import { parseVerses, type Beat, type SceneData, type Verse } from "./scene.ts";
 import {
   attrText,
   commandsOf,
@@ -40,6 +46,8 @@ export interface Message {
   text: string;
   /** Generat de LLM (fără `📂`). */
   generated: boolean;
+  /** Strofele, pentru un `💬(format: "verses")` cu răspuns valid. */
+  verses?: Verse[];
 }
 
 /** Ce s-a trimis la LLM pentru un mesaj (pentru `/prompt`). */
@@ -54,6 +62,10 @@ export interface RunResult {
   messages: Message[];
   trace: string[];
   prompts: PromptRecord[];
+  /** Momentele scenei, în ordine (libretul; vezi scene.ts). */
+  beats: Beat[];
+  /** Titlul a ce a rulat `/run`. */
+  scene?: string;
 }
 
 /** Ce primește o operație `🧬` scrisă în TypeScript (`ops/<nume>.ts`). */
@@ -121,6 +133,14 @@ interface Run {
   messages: Message[];
   prompts: PromptRecord[];
   depth: number;
+  beats: Beat[];
+  /** Cheile agenților care au vorbit sau cărora li s-a vorbit. */
+  cast: Set<string>;
+  scene?: string;
+  /** `🧬(op: "RECALL", target: @SCENE)`: transcrierea intră în prompt. */
+  sceneRecalled: boolean;
+  /** Ultimul eveniment emis (îl vede LLM-ul ca motiv al mesajului). */
+  lastEvent?: string;
 }
 
 /** Unde se află execuția: agentul (`@SELF`) și entitatea ale cărei variabile le schimbă `📌`. */
@@ -214,6 +234,7 @@ export class Runtime {
   /** Rulează un agent (pașii lui) sau un 📄/📑 (pașii din corp). */
   async run(target: Agent | Entity): Promise<RunResult> {
     const run = newRun("", "RUN");
+    run.scene = target instanceof Agent ? target.name : titleOf(target.cmd);
     const ctx: Ctx = { run, self: null, scope: null };
     const status =
       target instanceof Agent
@@ -260,7 +281,7 @@ export class Runtime {
       case E.state: {
         const change = this.assign(cmd, ctx);
         if (!change) return "failure";
-        this.log(ctx, `📌 ${change}`);
+        this.changed(ctx, change.owner, change.key, change.value);
         await this.checkConditions(ctx.run);
         return "success";
       }
@@ -316,13 +337,36 @@ export class Runtime {
   }
 
   /** `📌(set: "X", value: ...)`: schimbă o variabilă (implicit a entității curente). */
-  private assign(cmd: Command, ctx: Ctx): string | null {
+  private assign(
+    cmd: Command,
+    ctx: Ctx,
+  ): { owner: string; key: string; value: StateValue } | null {
     const key = attrText(cmd, "set");
     const value = this.evaluate(getAttr(cmd, "value") ?? true, ctx) ?? "";
     const owner = refId(getAttr(cmd, "target")) ?? ctx.scope;
     if (!owner || !key) return null;
     this.setVar(owner, key, value);
-    return `${owner}::${key} = ${JSON.stringify(value)}`;
+    return { owner, key, value };
+  }
+
+  /** Înregistrează o schimbare de stare: în trace și ca moment al scenei. */
+  private changed(
+    ctx: Ctx,
+    owner: string,
+    key: string,
+    value: StateValue,
+    indent = "",
+  ): void {
+    this.log(ctx, `${indent}📌 ${owner}::${key} = ${JSON.stringify(value)}`);
+    beat(ctx.run, { kind: "state", owner: this.nameOf(owner), key, value });
+  }
+
+  /** Numele unui agent sau titlul unei entități, după cheie. */
+  private nameOf(key: string): string {
+    const entity = this.ws.entities.get(key);
+    return (
+      this.ws.agents.get(key)?.name ?? (entity ? titleOf(entity.cmd) : key)
+    );
   }
 
   private setVar(owner: string, key: string, value: StateValue): void {
@@ -346,6 +390,8 @@ export class Runtime {
       ctx,
       `📡 ${event}${listener ? ` → @${listener}` : ""} (${recipients.length === 1 ? "1 abonat" : `${recipients.length} abonați`})`,
     );
+    beat(ctx.run, { kind: "event", event });
+    ctx.run.lastEvent = event;
     await this.nested(ctx, async () => {
       for (const agent of recipients) {
         for (const rule of agent.rules(this.ws)) {
@@ -461,6 +507,7 @@ export class Runtime {
     );
 
     let text: string;
+    let verses: Verse[] | undefined;
     if (content) {
       text = (content.data ?? []).map((v) => show(v)).join("\n");
       this.log(ctx, `💬 ${from} → ${to} (📂 text fix)`);
@@ -477,21 +524,33 @@ export class Runtime {
         to: recipient,
         context: ctx.run.context,
         state: this.stateOf(agent.key),
+        ...(ctx.run.sceneRecalled && { scene: this.sceneData(ctx.run) }),
       });
       const messages: ChatMessage[] = [
         { role: "system", content: prompt },
-        ...(recipient.kind === "user" ? agent.history : []),
+        // conversația din consolă contează doar când răspunde unui mesaj din consolă
+        ...(recipient.kind === "user" && ctx.run.event === "INPUT"
+          ? agent.history
+          : []),
         {
           role: "user",
           content:
             ctx.run.event === "INPUT"
               ? ctx.run.input
-              : `(Scena continuă: ${ctx.run.event}.) Scrie mesajul.`,
+              : `(Eveniment: ${ctx.run.lastEvent ?? ctx.run.event}.) Scrie mesajul.`,
         },
       ];
       this.log(ctx, `💬 ${from} → ${to} (LLM · ${model})`);
       ctx.run.prompts.push({ agent: from, model, messages });
       text = await this.llm.complete({ model, messages });
+      if (attrText(cmd, "format") === "verses") {
+        verses = parseVerses(text) ?? undefined;
+        if (!verses)
+          this.log(
+            ctx,
+            `⚠ răspunsul nu are formatul de strofe: îl afișez ca text`,
+          );
+      }
     }
     ctx.run.messages.push({
       from,
@@ -499,8 +558,37 @@ export class Runtime {
       ...(type && { type }),
       text,
       generated: !content,
+      ...(verses && { verses }),
+    });
+    // în distribuție intră după ce au vorbit: cine scrie musicalul nu se vede pe sine
+    if (agent) ctx.run.cast.add(agent.key);
+    const toId = refId(getAttr(cmd, "to"));
+    if (toId && this.ws.agents.has(toId)) ctx.run.cast.add(toId);
+    const tone = toneOf(cmd);
+    beat(ctx.run, {
+      kind: "line",
+      from,
+      to,
+      ...(type && { type }),
+      ...(tone && { tone }),
+      text,
     });
     return "success";
+  }
+
+  /** Scena de până acum, pentru prompt: momentele și identitatea personajelor. */
+  private sceneData(run: Run): SceneData {
+    return {
+      title: run.scene ?? run.event,
+      beats: run.beats,
+      cast: [...run.cast]
+        .map((key) => this.ws.agents.get(key))
+        .filter((a): a is Agent => !!a)
+        .map((a) => ({
+          name: a.name,
+          identity: identityLines(this.ws, a, true),
+        })),
+    };
   }
 
   private recipient(to: Expr | undefined, ctx: Ctx): Recipient {
@@ -549,10 +637,14 @@ export class Runtime {
         const o = owner ?? ctx.scope;
         if (!o) return;
         this.setVar(o, key, value);
-        this.log(ctx, `  📌 ${o}::${key} = ${JSON.stringify(value)}`);
+        this.changed(ctx, o, key, value, "  ");
         await this.checkConditions(ctx.run);
       },
       recall: (id) => {
+        if (id.replace(/^@/, "") === "SCENE") {
+          ctx.run.sceneRecalled = true;
+          return true;
+        }
         const entity = this.ws.entities.get(id.replace(/^@/, ""));
         if (!entity) return false;
         if (!ctx.run.context.includes(entity)) ctx.run.context.push(entity);
@@ -694,6 +786,9 @@ function newRun(input: string, event: string): Run {
     messages: [],
     prompts: [],
     depth: 0,
+    beats: [],
+    cast: new Set(),
+    sceneRecalled: false,
   };
 }
 
@@ -703,7 +798,35 @@ function result(status: Status, run: Run): RunResult {
     messages: run.messages,
     trace: run.trace,
     prompts: run.prompts,
+    beats: run.beats,
+    ...(run.scene && { scene: run.scene }),
   };
+}
+
+type NewBeat = Beat extends infer B
+  ? B extends Beat
+    ? Omit<B, "n">
+    : never
+  : never;
+
+function beat(run: Run, b: NewBeat): void {
+  run.beats.push({ ...b, n: run.beats.length + 1 } as Beat);
+}
+
+/** `🎭(intent: "AFFECTION", awkward: true)` → „AFFECTION, awkward”. */
+function toneOf(cmd: Command): string | undefined {
+  const tone = commandsOf(cmd.body ?? []).find((c) => c.emoji === E.tone);
+  if (!tone) return undefined;
+  return (tone.attrs ?? [])
+    .filter((a) => a.value !== false)
+    .map((a) =>
+      a.value === true
+        ? a.key
+        : typeof a.value !== "object" || isRef(a.value)
+          ? show(a.value)
+          : "…",
+    )
+    .join(", ");
 }
 
 /** Evenimentul unei reguli: `⚓️(event: ...)` sau `🔀(on: ...)`. */
