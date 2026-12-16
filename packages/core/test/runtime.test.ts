@@ -208,7 +208,7 @@ describe("evenimente între agenți: Deadpool ascultă", () => {
     assert.equal(event.input, "Ce este insula vie?");
     assert.equal(
       r.prompts[1]!.messages.at(-1)!.content,
-      "(Eveniment: REPLY.) Scrie mesajul.",
+      "(Eveniment: REPLY; utilizatorul i-a scris lui Cypher: „Ce este insula vie?”.) Scrie mesajul.",
     );
     // REPLY nu e un moment al scenei
     assert.ok(!r.beats.some((b) => b.kind === "event"));
@@ -272,6 +272,62 @@ describe("evenimente între agenți: Deadpool ascultă", () => {
     assert.deepEqual(ws.problems, []);
     await rt.run(ws.entities.get("T_PAP_ECHO")!);
     assert.equal(rt.stateOf("T_AGT_PONG").HEARD, "salut");
+  });
+});
+
+describe("cui îi ajunge un mesaj, fără arbitru", () => {
+  it("consola: @nume și „Nume, ...” trimit doar acel mesaj altui agent", async () => {
+    const { ws } = await runtime();
+    assert.deepEqual(
+      ((a) => a && { agent: a.agent.name, text: a.text })(
+        ws.addressed("@deadpool ești urât"),
+      ),
+      { agent: "Deadpool", text: "ești urât" },
+    );
+    assert.equal(ws.addressed("Deadpool, ce faci?")?.agent.name, "Deadpool");
+    assert.equal(
+      ws.addressed("Deadpool, ce faci?")?.text,
+      "Deadpool, ce faci?",
+    );
+    assert.equal(ws.addressed("wuyang: e cald?")?.agent.name, "Wuyang");
+    assert.equal(ws.addressed("Salut, ce faci?"), undefined);
+    assert.equal(ws.addressed("@nimeni salut"), undefined);
+  });
+
+  it("scris lui Cypher, dar despre Deadpool: Deadpool răspunde ca destinatar", async () => {
+    const { ws, rt } = await runtime();
+    const text = "Cypher, urâtul ăla de Deadpool iar face prostii?";
+    const r = await rt.input(ws.findAgent("cypher")!, text);
+    assert.deepEqual(
+      r.messages.map((m) => `${m.from} (${m.type})`),
+      ["Cypher (Reply)", "Deadpool (Reply)"],
+    );
+    assert.ok(r.trace.some((t) => t.includes("🧬 REGENERATE")));
+    const data = JSON.parse(
+      r.prompts[1]!.messages[0]!.content.split("Date:\n")[1]!,
+    ) as { event: Record<string, unknown> };
+    assert.equal(data.event.addressee, "Cypher");
+    assert.equal(data.event.input, text);
+  });
+
+  it("pomenit fără jignire: răspunde, fără să fie rănit", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.input(ws.findAgent("cypher")!, "Ce mai face Deadpool?");
+    assert.deepEqual(
+      r.messages.map((m) => `${m.from} (${m.type})`),
+      ["Cypher (Reply)", "Deadpool (Reply)"],
+    );
+    assert.ok(!r.trace.some((t) => t.includes("REGENERATE")));
+    assert.match(r.prompts[1]!.messages[0]!.content, /vorbea despre tine/);
+  });
+
+  it("scris direct lui Deadpool: un singur răspuns, nu și reacția la REPLY", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.input(ws.findAgent("deadpool")!, "Deadpool, ești urât!");
+    assert.deepEqual(
+      r.messages.map((m) => m.from),
+      ["Deadpool"],
+    );
   });
 });
 

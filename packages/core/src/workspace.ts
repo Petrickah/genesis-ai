@@ -169,6 +169,26 @@ export class Workspace {
     return findByName(this.agents, query, (a) => a.name);
   }
 
+  /**
+   * Un mesaj din consolă adresat unui agent anume, fără `/agent`:
+   * `@deadpool text` (doar textul ajunge la agent) sau `Deadpool, text` / `Deadpool: text`
+   * (numele întreg; mesajul rămâne cum e scris).
+   */
+  addressed(line: string): { agent: Agent; text: string } | undefined {
+    const at = /^@(\S+)\s+(\S[\s\S]*)$/u.exec(line);
+    if (at) {
+      const agent = this.findAgent(at[1]!);
+      return agent && { agent, text: at[2]! };
+    }
+    const named = /^([^,:]{2,40})[,:]\s*\S/u.exec(line);
+    if (!named) return undefined;
+    const n = normalize(named[1]!);
+    const agent = [...this.agents.values()].find(
+      (a) => normalize(a.name) === n,
+    );
+    return agent && { agent, text: line };
+  }
+
   findHabitat(query: string): Habitat | undefined {
     return findByName(this.habitats, query, (h) => h.name);
   }

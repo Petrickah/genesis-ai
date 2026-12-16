@@ -67,7 +67,8 @@
                 🎭(intent: "RELIEF", alarm: true)
                 📝[
                     "Utilizatorul tocmai a pomenit evantaiele (Date.event.input), iar grătarul lui Wade e încă fierbinte.",
-                    "Răspunde-i scurt, ținând cont de ce s-a întâmplat (Date.journal), și spune că răcești procesorul."
+                    "Răspunde-i scurt, ținând cont de ce s-a întâmplat (Date.journal), și spune că răcești procesorul.",
+                    "Vorbește-i utilizatorului, nu lui Wade; despre Wade vorbești la persoana a treia."
                 ]
             }
             ➡️ 🧬(op: "INITIATE_COOLING", target: @NEX_PAP_BBQ)

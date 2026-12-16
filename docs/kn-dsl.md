@@ -173,7 +173,7 @@ conversație. Când nu ascultă nimeni, `REPLY` nu apare nici în trace, nici î
 
 | Eveniment | Date                                                                 |
 | --------- | -------------------------------------------------------------------- |
-| `REPLY`   | `FROM` (cine a vorbit), `TEXT`, `TYPE` (tipul `💬`), `INPUT` (întrebarea din consolă) |
+| `REPLY`   | `FROM` (cine a vorbit), `TEXT`, `TYPE` (tipul `💬`), `INPUT` (mesajul din consolă), `ADDRESSEE` (cui i-a fost scris) |
 | `📡`      | atributele lui, în afară de `event` și `listener`: `📡(event: "PING", target: @X)` → `@EVENT::@TARGET` |
 
 Datele intră și în blocul de date al promptului (`Date.event`), deci LLM-ul știe la ce reacționează:
@@ -188,6 +188,14 @@ Datele intră și în blocul de date al promptului (`Date.event`), deci LLM-ul �
     }
 }
 ```
+
+Un agent își poate auzi numele: cu `@EVENT::@FROM == @EVENT::@ADDRESSEE` (răspunde chiar cel
+căruia i s-a scris) și `@INPUT has @SELF` (mesajul îl pomenește), intervine ca și cum i s-ar fi
+scris lui. Nu e nevoie de un arbitru care să împartă mesajele: fiecare agent decide, prin regulile
+lui, ce îl privește. Vezi `🔀(on: "REPLY")` la Deadpool, în `scenes/absurd_overdrive.kn`.
+
+Un mesaj scris de o reacție (fără să i se fi scris agentului) primește, în locul mesajului
+utilizatorului, `(Eveniment: REPLY; utilizatorul i-a scris lui Cypher: „...”.) Scrie mesajul.`
 
 Agentul care vorbește nu-și aude propriul `REPLY`, iar adâncimea reacțiilor are o limită, deci
 două personaje care își răspund unul altuia nu blochează consola.
@@ -395,6 +403,8 @@ direct forma JSON/YAML completă a comenzii, de mai sus.
 
 **Mesajele din consolă.** Fiecare mesaj al utilizatorului emite evenimentul `INPUT`, iar textul lui
 e disponibil ca `@INPUT`. Agentul activ îl primește. Răspunsurile `💬(to: @USER)` apar în consolă.
+Un singur mesaj poate merge altui agent, fără `/agent`: `@deadpool text` (ajunge doar textul) sau
+`Deadpool, text` / `Deadpool: text` (numele întreg; mesajul ajunge cum e scris).
 Un agent fără nicio regulă pentru `INPUT` răspunde direct, cu un `💬` generat de LLM.
 Programul unui agent nu rulează la fiecare mesaj: rulează doar regulile lui pentru `INPUT` (și
 cele trezite de evenimente, ca `REPLY`), iar starea `📌` se păstrează de la un mesaj la altul.

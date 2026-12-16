@@ -210,14 +210,18 @@ async function handle(session: Session, line: string): Promise<"exit" | void> {
     }
   }
 
-  const agent = session.agent;
+  // „@deadpool ...” sau „Deadpool, ...”: doar acest mesaj merge la alt agent
+  const addressed = session.ws.addressed(line);
+  const agent = addressed?.agent ?? session.agent;
   if (!agent)
     return void console.log(
       chalk.yellow("Niciun agent activ. Adaugă un 👤(agent: ...) în index."),
     );
+  if (addressed && addressed.agent !== session.agent)
+    console.log(chalk.dim(`  → ${agent.name}`));
 
   try {
-    const result = await session.runtime.input(agent, line);
+    const result = await session.runtime.input(agent, addressed?.text ?? line);
     showResult(session, result);
     if (!result.messages.length)
       console.log(

@@ -150,6 +150,8 @@ interface Run {
   journal: JournalEntry[];
   /** `RECALL @JOURNAL`: câte intrări din jurnal intră în prompt. */
   journalRecalled?: number;
+  /** Agentul căruia i-a scris utilizatorul (la `INPUT`). */
+  addressee?: Agent;
   context: Entity[];
   trace: string[];
   messages: Message[];
@@ -257,6 +259,7 @@ export class Runtime {
   /** Un mesaj din consolă: evenimentul `INPUT`, trimis agentului activ. */
   async input(agent: Agent, text: string): Promise<RunResult> {
     const run = newRun(text, "INPUT", "consolă", this.journal);
+    run.addressee = agent;
     const ctx: Ctx = { run, self: agent, scope: agent.key };
     record(run, `${USER_NAME} → ${agent.name}: ${clip(text)}`);
     const rules = agent.rules(this.ws).filter((r) => eventOf(r) === "INPUT");
@@ -651,7 +654,12 @@ export class Runtime {
           role: "user",
           content: direct
             ? ctx.run.input
-            : `(Eveniment: ${ctx.run.lastEvent ?? ctx.run.event}.) Scrie mesajul.`,
+            : `(Eveniment: ${ctx.run.lastEvent ?? ctx.run.event}${
+                // o reacție în timpul unui mesaj din consolă: agentul vede și mesajul
+                ctx.run.addressee
+                  ? `; utilizatorul i-a scris lui ${ctx.run.addressee.name}: „${ctx.run.input}”`
+                  : ""
+              }.) Scrie mesajul.`,
         },
       ];
       this.log(ctx, `💬 ${from} → ${to} (LLM · ${model})`);
@@ -697,8 +705,11 @@ export class Runtime {
           FROM: agent.key,
           TEXT: text,
           ...(type && { TYPE: type }),
-          // la ce a răspuns: întrebarea din consolă, dacă e una
-          ...(ctx.run.event === "INPUT" && { INPUT: ctx.run.input }),
+          // la ce a răspuns: întrebarea din consolă și cui i-a fost scrisă
+          ...(ctx.run.addressee && {
+            INPUT: ctx.run.input,
+            ADDRESSEE: ctx.run.addressee.key,
+          }),
         },
         agent,
       );
@@ -714,7 +725,9 @@ export class Runtime {
     return Object.fromEntries(
       Object.entries(event).map(([k, v]) => [
         k.toLowerCase(),
-        k === "FROM" && typeof v === "string" ? this.nameOf(v) : v,
+        (k === "FROM" || k === "ADDRESSEE") && typeof v === "string"
+          ? this.nameOf(v)
+          : v,
       ]),
     );
   }

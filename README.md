@@ -101,6 +101,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `/run <@id>`               | rulează o scenă, un fragment sau un agent                  |
 | `/state`                   | variabilele 📌                                             |
 | `/journal [n]`             | ce s-a întâmplat în sesiune: replici, stări, evenimente    |
+| `@agent text`, `Agent, text` | trimite doar acest mesaj altui agent decât cel activ     |
 | `/trace`                   | arată drumul prin behavior tree                            |
 | `/prompt`                  | ce s-a trimis la LLM ultima dată                           |
 | `/index [add <fișier.md>]` | fișierele nelegate; indexează un .md după frontmatter      |

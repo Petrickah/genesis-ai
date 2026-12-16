@@ -35,19 +35,24 @@
             ➡️ 📌(set: "STATUS", value: "OK")
         }
 
-        # Mesaje din consolă, când Deadpool e agentul activ
+        # Răspunsul la o jignire: rănit, vindecat pe loc, apoi teatral
+        📑(fragment: "Wounded Pride", id: @NEX_FRG_WOUNDED) {
+            ➡️ 📌(set: "STATUS", value: "DAMAGED")
+            ➡️ 🧬(op: "RECALL", target: @JOURNAL)
+            ➡️ 💬(type: "Reply", to: @USER) {
+                🎭(intent: "THEATRICAL", wounded: true)
+                📝[
+                    "Ai fost jignit și factorul de vindecare te-a refăcut pe loc (vezi Date.state).",
+                    "Povestește asta teatral, scurt, apoi răspunde-i la ce a spus.",
+                    "Date.journal e ce s-a întâmplat recent în sesiune; „Wade Wilson” de acolo ești tot tu."
+                ]
+            }
+        }
+
+        # Mesaje din consolă, când i se scrie lui (agentul activ, @deadpool ... sau Deadpool, ...)
         🔀(on: "INPUT") {
             ⚓️(condition: @INPUT ~ "prost|urât|plictisitor|enervant") {
-                ➡️ 📌(set: "STATUS", value: "DAMAGED")
-                ➡️ 🧬(op: "RECALL", target: @JOURNAL)
-                ➡️ 💬(type: "Reply", to: @USER) {
-                    🎭(intent: "THEATRICAL", wounded: true)
-                    📝[
-                        "Ai fost jignit și factorul de vindecare te-a refăcut pe loc (vezi Date.state).",
-                        "Povestește asta teatral, scurt, apoi răspunde-i la ce a spus.",
-                        "Date.journal e ce s-a întâmplat recent în sesiune; „Wade Wilson” de acolo ești tot tu."
-                    ]
-                }
+                ➡️ @NEX_FRG_WOUNDED
             }
             ⚓️ {
                 ➡️ 🧬(op: "RECALL", target: @JOURNAL)
@@ -59,15 +64,36 @@
             }
         }
 
-        # Cypher i-a răspuns utilizatorului: Deadpool nu se poate abține
-        ⚓️(event: "REPLY", condition: @EVENT::@FROM == @GEN_AGT_CYPHER and @EVENT::@TYPE == "Reply") {
-            ➡️ 🧬(op: "RECALL", target: @JOURNAL, limit: 6)
-            ➡️ 💬(type: "Heckle", to: @USER) {
-                🎭(intent: "JEST", breakwall: true)
-                📝[
-                    "Cypher tocmai i-a răspuns utilizatorului (Date.event.text).",
-                    "Intervino cu o singură glumă scurtă pe seama răspunsului lui, adresată utilizatorului."
-                ]
+        # Ce le răspund alții utilizatorului (REPLY); prima ramură potrivită câștigă
+        🔀(on: "REPLY") {
+            # Utilizatorul i-a scris altcuiva, dar despre el: Deadpool își aude numele
+            # (și, vanitos cum e, orice „urât” crede că e despre el)
+            ⚓️(condition: @EVENT::@FROM == @EVENT::@ADDRESSEE and (@INPUT has @SELF or @INPUT ~ "urât|wade")) {
+                ➡️ 🔀 {
+                    ⚓️(condition: @INPUT ~ "prost|urât|plictisitor|enervant") {
+                        ➡️ @NEX_FRG_WOUNDED
+                    }
+                    ⚓️ {
+                        ➡️ 🧬(op: "RECALL", target: @JOURNAL)
+                        ➡️ 💬(type: "Reply", to: @USER) {
+                            📝[
+                                "Utilizatorul i-a scris lui Date.event.addressee, dar vorbea despre tine (Date.event.input).",
+                                "Răspunde-i tu, ca și cum ți-ar fi scris ție."
+                            ]
+                        }
+                    }
+                }
+            }
+            # Cypher i-a răspuns utilizatorului: Deadpool nu se poate abține
+            ⚓️(condition: @EVENT::@FROM == @GEN_AGT_CYPHER and @EVENT::@TYPE == "Reply") {
+                ➡️ 🧬(op: "RECALL", target: @JOURNAL, limit: 6)
+                ➡️ 💬(type: "Heckle", to: @USER) {
+                    🎭(intent: "JEST", breakwall: true)
+                    📝[
+                        "Cypher tocmai i-a răspuns utilizatorului (Date.event.text).",
+                        "Intervino cu o singură glumă scurtă pe seama răspunsului lui, adresată utilizatorului."
+                    ]
+                }
             }
         }
 
