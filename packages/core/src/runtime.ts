@@ -54,6 +54,7 @@ export interface Message {
 export interface PromptRecord {
   agent: string;
   model: string;
+  temperature?: number;
   messages: ChatMessage[];
 }
 
@@ -206,6 +207,8 @@ export class Runtime {
    * Așa un program află ce s-a întâmplat în altul (`RECALL @JOURNAL`, `@JOURNAL has @X`).
    */
   readonly journal: JournalEntry[] = [];
+  /** Rezumatul sesiunilor de dinainte (dintr-o sesiune reluată): Date.summary. */
+  summary: string | undefined;
   private fired = new WeakSet<Command>();
   /** Regulile care rulează acum: o regulă nu se trezește din nou cât încă rulează. */
   private readonly active = new Set<Command>();
@@ -232,6 +235,7 @@ export class Runtime {
   reset(): void {
     this.state.clear();
     this.journal.length = 0;
+    this.summary = undefined;
     this.fired = new WeakSet();
     const ctx: Ctx = {
       run: newRun("", "RESET", "", []),
@@ -742,7 +746,16 @@ export class Runtime {
         message: cmd,
         to: recipient,
         context: ctx.run.context,
-        state: this.stateOf(agent.key),
+        // o variabilă care ține un id (de ex. HOLDING = @NEX_AST_FAN) ajunge cu numele lui
+        state: Object.fromEntries(
+          Object.entries(this.stateOf(agent.key)).map(([k, v]) => [
+            k,
+            typeof v === "string" &&
+            (this.ws.entities.has(v) || this.ws.agents.has(v))
+              ? this.nameOf(v)
+              : v,
+          ]),
+        ),
         ...(ctx.run.sceneRecalled && { scene: this.sceneData(ctx.run) }),
         ...(ctx.event && { event: this.eventData(ctx.event) }),
         ...(ctx.run.journalRecalled && {
@@ -751,6 +764,8 @@ export class Runtime {
             .map((j) => `[${j.where}] ${j.text}`),
         }),
         ...((memory) => memory.length && { memory })(this.memories(agent, ctx)),
+        ...(this.summary &&
+          this.wasPresent(agent, ctx) && { summary: this.summary }),
       });
       // răspunde direct unui mesaj din consolă (nu reacționează la un eveniment)
       const direct = ctx.run.event === "INPUT" && !ctx.event;
@@ -770,9 +785,20 @@ export class Runtime {
               }.) Scrie mesajul.`,
         },
       ];
-      this.log(ctx, `💬 ${from} → ${to} (LLM · ${model})`);
-      ctx.run.prompts.push({ agent: from, model, messages });
-      text = await this.llm.complete({ model, messages });
+      const temperature = agent.temperature;
+      const t = temperature === undefined ? "" : ` · t=${temperature}`;
+      this.log(ctx, `💬 ${from} → ${to} (LLM · ${model}${t})`);
+      ctx.run.prompts.push({
+        agent: from,
+        model,
+        ...(temperature !== undefined && { temperature }),
+        messages,
+      });
+      text = await this.llm.complete({
+        model,
+        messages,
+        ...(temperature !== undefined && { temperature }),
+      });
       if (attrText(cmd, "format") === "verses") {
         verses = parseVerses(text) ?? undefined;
         if (!verses)
@@ -835,17 +861,8 @@ export class Runtime {
     if (!ctx.run.input) return [];
     const topics = new Set(this.ws.glossary.match(ctx.run.input));
     if (!topics.size) return [];
-    const names = agent.names;
-    const involves = (j: JournalEntry) =>
-      names.some(
-        (n) =>
-          j.text.startsWith(`${n} `) ||
-          j.text.startsWith(`${n}:`) ||
-          j.text.includes(`→ ${n}`),
-      );
-    const present = this.journal.some(
-      (j) => !ctx.run.written.has(j) && involves(j),
-    );
+    const involves = (j: JournalEntry) => this.involves(agent, j);
+    const present = this.wasPresent(agent, ctx);
     if (!present) return [];
     // ce e deja în Date.journal nu se repetă
     const recalled = new Set(
@@ -887,6 +904,23 @@ export class Runtime {
       .slice(0, MEMORY_MAX)
       .sort((a, b) => a.index - b.index)
       .map(({ j }) => `[${j.where}] ${j.text}`);
+  }
+
+  /** O intrare din jurnal în care agentul a vorbit sau i s-a vorbit (sau i s-a schimbat starea). */
+  private involves(agent: Agent, j: JournalEntry): boolean {
+    return agent.names.some(
+      (n) =>
+        j.text.startsWith(`${n} `) ||
+        j.text.startsWith(`${n}:`) ||
+        j.text.includes(`→ ${n}`),
+    );
+  }
+
+  /** A fost de față înainte de rularea asta (apare în jurnal)? */
+  private wasPresent(agent: Agent, ctx: Ctx): boolean {
+    return this.journal.some(
+      (j) => !ctx.run.written.has(j) && this.involves(agent, j),
+    );
   }
 
   /** Evenimentul pentru LLM: chei mici, iar `from` devine numele agentului. */

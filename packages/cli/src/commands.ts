@@ -16,7 +16,6 @@ import {
   listSessions,
   loadSession,
   parseFrontmatter,
-  saveSession,
   sessionFile,
   titleOf,
 } from "@genesis/core";
@@ -211,13 +210,8 @@ export const commands: Record<string, Command> = {
       const [action, ...rest] = args;
       const name = rest.join(" ").trim() || undefined;
       if (action === "save") {
-        const file = await saveSession(
-          session.ws,
-          session.runtime,
-          session.place(),
-          name ?? session.sessionName,
-        );
-        session.saved(basename(file, ".kn"));
+        const { file, summary } = await session.save(name);
+        if (summary) out(chalk.dim(summary.replace(/^/gm, "  ")));
         return out(
           `Sesiune salvată: ${chalk.bold(session.ws.rel(file))} ` +
             chalk.dim(`(${session.runtime.journal.length} intrări în jurnal)`),
@@ -273,7 +267,11 @@ export const commands: Record<string, Command> = {
       if (!session.lastPrompts.length)
         return out(chalk.dim("  (niciun apel la LLM până acum)"));
       for (const p of session.lastPrompts) {
-        out(chalk.cyan(`── 👤 ${p.agent} · ${p.model}`));
+        out(
+          chalk.cyan(
+            `── 👤 ${p.agent} · ${p.model}${p.temperature === undefined ? "" : ` · t=${p.temperature}`}`,
+          ),
+        );
         for (const m of p.messages)
           out(chalk.dim(`[${m.role}]`), m.content, "");
       }

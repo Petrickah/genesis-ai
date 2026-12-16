@@ -49,6 +49,7 @@ export {
   sessionFile,
   sessionFileName,
   sessionProgram,
+  summarizeSession,
   SESSIONS_DIR,
   type RestoredSession,
   type SessionPlace,

@@ -49,6 +49,8 @@ export interface PromptInput {
   journal?: string[];
   /** Amintiri: intrări mai vechi din jurnal despre ce pomenește mesajul (automat). */
   memory?: string[];
+  /** Rezumatul sesiunilor de dinainte, pentru un agent care a fost de față. */
+  summary?: string;
 }
 
 /** Cât text dintr-un .md intră în blocul de date. */
@@ -122,6 +124,17 @@ export function buildPrompt(p: PromptInput): string {
   // amintirile înaintea instrucțiunilor: formatul de răspuns (strofe) rămâne ultimul
   const message = [
     recipientLine(p.to),
+    // faptele (📌) sunt adevărul jocului: consistența în roleplay vine de aici
+    ...(Object.keys(p.state).length
+      ? [
+          "Starea ta (Date.state) e adevărată acum: ține cont de ea și nu o contrazice.",
+        ]
+      : []),
+    ...(p.summary
+      ? [
+          "Pe scurt, ce s-a întâmplat înainte (Date.summary): ține cont de asta.",
+        ]
+      : []),
     ...(p.memory?.length
       ? [
           "Îți amintești ce s-a întâmplat înainte despre ce se vorbește acum (Date.memory); folosește-te de asta dacă e relevant.",
@@ -138,6 +151,7 @@ export function buildPrompt(p: PromptInput): string {
       text: entityText(e),
     }));
   if (p.journal?.length) data.journal = p.journal;
+  if (p.summary) data.summary = p.summary;
   if (p.memory?.length) data.memory = p.memory;
   if (Object.keys(p.state).length) data.state = p.state;
   if (p.event) data.event = p.event;

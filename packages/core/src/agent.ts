@@ -38,6 +38,15 @@ export class Agent {
     return attrText(this.cmd, "model");
   }
 
+  /**
+   * `temperature: 0.2`: cât de liber răspunde modelul (0 = același răspuns, 1+ = variat).
+   * Lipsă = valoarea implicită a provider-ului.
+   */
+  get temperature(): number | undefined {
+    const t = getAttr(this.cmd, "temperature");
+    return typeof t === "number" ? t : undefined;
+  }
+
   /** Celelalte nume ale agentului: datele lui `👤(...) [ "Wade Wilson", "Wade" ]`. */
   get aliases(): string[] {
     return (this.cmd.data ?? []).filter(

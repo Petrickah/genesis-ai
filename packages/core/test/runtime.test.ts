@@ -21,6 +21,8 @@ import {
   saveSession,
   sessionFile,
   sessionFileName,
+  summarizeSession,
+  type CompletionRequest,
   MockProvider,
   parseFrontmatter,
   Runtime,
@@ -635,6 +637,105 @@ describe("sesiuni salvate în sessions/", () => {
     assert.match(restored.problems[0]!, /@T_AGT_GONE/);
     // starea pusă direct nu pornește vindecarea (regula se socotește declanșată)
     assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").STATUS, "DAMAGED");
+  });
+});
+
+describe("consistență: temperatură, fapte, rezumate", () => {
+  it("temperature: pe agent ajunge la LLM și în /prompt", async () => {
+    const dir = copyExamples();
+    const file = join(dir, "agents/wuyang.kn");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8").replace(
+        "id: @NEX_AGT_WUYA)",
+        "id: @NEX_AGT_WUYA, temperature: 0.2)",
+      ),
+    );
+    const ws = await loadWorkspace(dir);
+    const seen: CompletionRequest[] = [];
+    const rt = new Runtime(ws, {
+      llm: {
+        name: "spion",
+        complete: async (req) => (seen.push(req), "ok"),
+      },
+      defaultModel: "test",
+    });
+    const r = await rt.input(ws.findAgent("wuyang")!, "salut");
+    assert.equal(seen[0]!.temperature, 0.2);
+    assert.equal(r.prompts[0]!.temperature, 0.2);
+    assert.ok(r.trace.some((t) => t.includes("t=0.2")));
+    // fără atribut: provider-ul își alege valoarea
+    await rt.input(ws.findAgent("anran")!, "salut");
+    assert.equal(seen[1]!.temperature, undefined);
+  });
+
+  it("faptele ca stare: furtul schimbă ce știu Anran și Deadpool", async () => {
+    const { ws, rt } = await runtime();
+    const anran = ws.findAgent("anran")!;
+    assert.equal(rt.stateOf("NEX_AGT_ANRAN").ZHUQUE_FANS, "la ea");
+    await rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    await rt.input(anran, "Unde ții evantaiele Zhuque?"); // furtul
+    const r = await rt.input(anran, "Ce mai faci?");
+    const prompt = r.prompts[0]!.messages[0]!.content;
+    assert.match(prompt, /Starea ta \(Date\.state\) e adevărată acum/);
+    assert.match(prompt, /"ZHUQUE_FANS":"furate de Wade"/);
+    const d = await rt.input(ws.findAgent("deadpool")!, "Ce ai în mână?");
+    // un id în stare ajunge în prompt cu numele lui
+    assert.match(d.prompts[0]!.messages[0]!.content, /"HOLDING":"Zhuque Fans"/);
+  });
+
+  it("rezumatul: scris la salvare, primit la reluare de cine a fost de față", async () => {
+    const dir = copyExamples();
+    const first = await runtime(dir);
+    const anran = first.ws.findAgent("anran")!;
+    await first.rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    await first.rt.input(anran, "Unde ții evantaiele Zhuque?");
+    const asked: CompletionRequest[] = [];
+    const summary = await summarizeSession(
+      first.rt,
+      {
+        name: "cronicar",
+        complete: async (req) => (
+          asked.push(req),
+          "- Wade i-a furat lui Anran evantaiele Zhuque.\n- Procesorul a ajuns la 95 de grade."
+        ),
+      },
+      "test",
+    );
+    assert.match(
+      asked[0]!.messages[1]!.content,
+      /Anran → Deadpool \(Outrage\)/,
+    );
+    // rezumatul nou ajunge doar în fișier, nu și în sesiunea curentă
+    await saveSession(first.ws, first.rt, {}, "rezumat", new Date(), summary);
+    assert.equal(first.rt.summary, undefined);
+    const text = readFileSync(join(dir, "sessions/rezumat.kn"), "utf8");
+    assert.match(text, /📝\(type: "Summary"\)/);
+
+    const second = await runtime(dir);
+    const restored = await loadSession(
+      second.ws,
+      second.rt,
+      sessionFile(second.ws, "rezumat"),
+    );
+    assert.equal(restored.summary, summary);
+    const r = await second.rt.input(second.ws.findAgent("anran")!, "Bună!");
+    assert.match(
+      r.prompts[0]!.messages[0]!.content,
+      /Pe scurt, ce s-a întâmplat înainte/,
+    );
+    assert.match(r.prompts[0]!.messages[0]!.content, /furat lui Anran/);
+    // Cypher n-a fost de față: fără rezumat
+    const c = await second.rt.input(second.ws.findAgent("cypher")!, "Bună!");
+    assert.doesNotMatch(c.prompts[0]!.messages[0]!.content, /"summary"/);
+    // la o nouă salvare, rezumatul vechi intră în cererea pentru cel nou
+    const again: CompletionRequest[] = [];
+    await summarizeSession(
+      second.rt,
+      { name: "c", complete: async (req) => (again.push(req), "- ok") },
+      "test",
+    );
+    assert.match(again[0]!.messages[1]!.content, /^Rezumatul de până acum:/);
   });
 });
 

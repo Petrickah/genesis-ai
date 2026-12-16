@@ -93,7 +93,7 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 | ----- | ----------- | -------------------------------------- | --------------------------------------------------------------------------------- |
 | 📄    | paper       | `paper`, `id`                          | o foaie albă: namespace pentru orice (concepte, fragmente, agenți); indexul unui habitat |
 | 🧠    | concept     | `concept`, `id`                        | o unitate atomică de cunoaștere                                                   |
-| 👤    | agent       | `agent` / `template` / `actor`, `id`, `model`, date: alias-uri | un agent: identitate + pași + reguli; cu `actor: @ID`, rolul lui într-o scenă |
+| 👤    | agent       | `agent` / `template` / `actor`, `id`, `model`, `temperature`, date: alias-uri | un agent: identitate + pași + reguli; cu `actor: @ID`, rolul lui într-o scenă |
 | 📑    | fragment    | `fragment`, `id`, `source`             | un bloc cu nume: date (ex. dintr-o sursă) și/sau pași refolosibili                |
 | 🔑    | chei        | (date: `[ @Termen, ... ]`)             | termenii de glosar ai comenzii-părinte                                            |
 | 📝    | descriere   | `type` (opțional)                      | „hârtie și creion”: text despre părinte; într-un `💬`, instrucțiuni pentru LLM    |
@@ -228,6 +228,26 @@ la 40, deci a doua mențiune nu mai trezește nimic.
 }
 ```
 
+### Consistență: fapte și temperatură
+
+Pentru roleplay, ce trebuie să rămână adevărat se scrie ca **stare**, nu doar ca descriere. Un
+`📌` al agentului ajunge mereu în prompt (`Date.state`), exact, cu instrucțiunea „Starea ta e
+adevărată acum: ține cont de ea și nu o contrazice”. O variabilă care ține un id
+(`HOLDING = @NEX_AST_FAN`) ajunge cu numele lui („Zhuque Fans”).
+
+```kn
+👤(agent: "Anran", id: @NEX_AGT_ANRAN) {
+    📌(set: "ZHUQUE_FANS", value: "la ea")
+}
+# în Kernel Grill, la furt:
+➡️ 📌(target: @NEX_AGT_ANRAN, set: "ZHUQUE_FANS", value: "furate de Wade")
+➡️ 📌(set: "HOLDING", value: @NEX_AST_FAN)
+```
+
+`temperature:` pe un agent spune cât de liber răspunde modelul: `0.2` pentru un personaj care
+trebuie să rămână constant, `0.9` pentru unul imprevizibil. Fără atribut, se folosește valoarea
+implicită (0.4 la OpenRouter). Apare în trace și în `/prompt` (`t=0.2`).
+
 ### Sesiuni salvate
 
 `/session save [nume]` scrie sesiunea în `sessions/<nume>.kn` (fără nume, după dată), iar
@@ -260,6 +280,12 @@ cod (AST + printer), nu de LLM:
 - La ieșire (`/exit`, Ctrl+C, Ctrl+D), dacă s-a întâmplat ceva de la ultima salvare, sesiunea
   se salvează singură: sub numele ei, dacă a fost salvată sau reluată, altfel după dată (fără
   să suprascrie o altă sesiune din același minut).
+
+**Rezumate.** La salvare (și la cea automată, de la ieșire), LLM-ul scrie un rezumat al sesiunii:
+5–10 fapte, ca text simplu, din rezumatul de dinainte (dacă sesiunea a fost reluată) și din
+jurnal. Codul îl pune în fișier ca `📝(type: "Summary") [ "..." ]`. La reluare, agenții care au
+fost de față îl primesc ca `Date.summary` („Pe scurt, ce s-a întâmplat înainte…”). Rezumatul
+crește de la o sesiune la alta, deci nu se pierde ce a ieșit din jurnal.
 
 **Amintiri.** Un agent care a fost de față (apare în jurnal, ca vorbitor sau destinatar) își
 amintește automat ce s-a întâmplat înainte despre ce pomenește mesajul din consolă. Termenii din

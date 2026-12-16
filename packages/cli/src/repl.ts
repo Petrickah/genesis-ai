@@ -6,6 +6,7 @@ import {
   loadWorkspace,
   Runtime,
   saveSession,
+  summarizeSession,
   type SessionPlace,
   type Agent,
   type Beat,
@@ -67,6 +68,33 @@ export class Session {
   saved(name: string): void {
     this.sessionName = name;
     this.savedAt = this.runtime.journal.at(-1);
+  }
+
+  /** Salvează sesiunea, cu un rezumat nou scris de LLM (fără el, dacă LLM-ul nu răspunde). */
+  async save(name?: string): Promise<{ file: string; summary?: string }> {
+    let summary: string | undefined;
+    if (this.runtime.journal.length)
+      try {
+        summary = await summarizeSession(
+          this.runtime,
+          this.llm,
+          this.defaultModel,
+        );
+      } catch (err) {
+        console.log(
+          chalk.yellow(`  ⚠ rezumatul nu s-a putut scrie: ${errorText(err)}`),
+        );
+      }
+    const file = await saveSession(
+      this.ws,
+      this.runtime,
+      this.place(),
+      name ?? this.sessionName,
+      new Date(),
+      summary,
+    );
+    this.saved(basename(file, ".kn"));
+    return { file, ...(summary && { summary }) };
   }
 
   async reload(): Promise<void> {
@@ -227,12 +255,7 @@ export async function startRepl(session: Session): Promise<void> {
 async function autosave(session: Session): Promise<void> {
   if (!session.unsaved) return;
   try {
-    const file = await saveSession(
-      session.ws,
-      session.runtime,
-      session.place(),
-      session.sessionName,
-    );
+    const { file } = await session.save();
     console.log(
       chalk.dim(
         `Sesiunea s-a salvat în ${session.ws.rel(file)} (o reiei cu /session load ${basename(file, ".kn")}).`,

@@ -8,6 +8,8 @@
     🧩(stance: "Protectoare") [ "Caldă", "Mândră", "Iute la mânie" ]
     🔗(type: "Sibling") [ @NEX_AGT_WUYA ]
     📝[ "Sora lui Wuyang." ]
+    # Un fapt, nu doar o descriere: scena Kernel Grill îl schimbă, iar promptul îl spune mereu
+    📌(set: "ZHUQUE_FANS", value: "la ea")
 
     🔓(asset: "Zhuque Fans", id: @NEX_AST_FAN) {
         🔑[ @Evantai, @ThermalArtifact, @FireElement ]

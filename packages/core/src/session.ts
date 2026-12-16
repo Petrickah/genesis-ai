@@ -14,6 +14,7 @@ import {
   type Program,
   type Value,
 } from "@genesis/kn-dsl";
+import type { LlmProvider } from "./llm.ts";
 import type { StateValue } from "./prompt.ts";
 import type { JournalEntry, Runtime } from "./runtime.ts";
 import { attrText, commandsOf, E, type Workspace } from "./workspace.ts";
@@ -28,6 +29,7 @@ export interface SessionPlace {
 
 export interface RestoredSession extends SessionPlace {
   title: string;
+  summary?: string;
   /** Ce nu se mai potrivește cu workspace-ul de acum (agenți sau entități care nu mai există). */
   problems: string[];
 }
@@ -52,6 +54,8 @@ export function sessionProgram(
   place: SessionPlace,
   title: string,
   now: Date,
+  /** Rezumatul nou (de la summarizeSession); lipsă = cel cu care a fost reluată sesiunea. */
+  summary = rt.summary,
 ): Program {
   const ref = (id: string): Value =>
     ws.entities.has(id) || ws.agents.has(id) ? { ref: [id] } : id;
@@ -60,6 +64,13 @@ export function sessionProgram(
       ? { ref: [v] }
       : v;
   const body: Node[] = [];
+
+  if (summary)
+    body.push(
+      command("📝", [["type", "Summary"]], [summary], undefined, [
+        "Rezumatul sesiunii (scris de LLM la salvare; îl primesc agenții care au fost de față)",
+      ]),
+    );
 
   const state = rt.changedState();
   state.forEach(({ owner, key, value: v }, i) =>
@@ -137,6 +148,7 @@ export async function saveSession(
   place: SessionPlace,
   name?: string,
   now = new Date(),
+  summary?: string,
 ): Promise<string> {
   const dir = join(ws.root, SESSIONS_DIR);
   await mkdir(dir, { recursive: true });
@@ -148,8 +160,47 @@ export async function saveSession(
       sessionFileName(undefined, now).replace(/\.kn$/, `-${i}.kn`),
     );
   const title = name?.trim() || sessionFileName(undefined, now).slice(0, -3);
-  await writeFile(file, print(sessionProgram(ws, rt, place, title, now)));
+  await writeFile(
+    file,
+    print(sessionProgram(ws, rt, place, title, now, summary ?? rt.summary)),
+  );
   return file;
+}
+
+/**
+ * Rezumatul sesiunii, scris de LLM: text simplu (nu KN), din rezumatul de dinainte
+ * (dacă sesiunea a fost reluată) și jurnal. Codul îl pune în fișier ca `📝(type: "Summary")`.
+ */
+export async function summarizeSession(
+  rt: Runtime,
+  llm: LlmProvider,
+  model: string,
+): Promise<string> {
+  const journal = rt.journal.map((j) => `[${j.where}] ${j.text}`).join("\n");
+  const text = await llm.complete({
+    model,
+    temperature: 0.2,
+    messages: [
+      {
+        role: "system",
+        content: [
+          "Ești cronicarul unei sesiuni de roleplay cu mai multe personaje.",
+          "Scrie un rezumat scurt, în română, ca listă de 5–10 fapte (câte un rând, fiecare începând cu „- ”):",
+          "ce s-a întâmplat, cine a făcut ce, ce s-a schimbat și ce a rămas nerezolvat.",
+          "Doar fapte din jurnal, fără interpretări și fără citate lungi.",
+        ].join("\n"),
+      },
+      {
+        role: "user",
+        content: [
+          ...(rt.summary ? ["Rezumatul de până acum:", rt.summary, ""] : []),
+          "Jurnalul:",
+          journal || "(gol)",
+        ].join("\n"),
+      },
+    ],
+  });
+  return text.trim();
 }
 
 /** Sesiunile salvate, cele mai noi primele. */
@@ -196,6 +247,10 @@ export function restoreSession(
   const known = (id: string) => ws.entities.has(id) || ws.agents.has(id);
   rt.reset();
   for (const agent of ws.agents.values()) agent.history.length = 0;
+  const summary = commandsOf(paper.body ?? []).find(
+    (c) => c.emoji === E.note && attrText(c, "type") === "Summary",
+  )?.data?.[0];
+  rt.summary = typeof summary === "string" ? summary : undefined;
 
   for (const c of commandsOf(paper.body ?? [])) {
     if (c.emoji === E.state) {
@@ -245,6 +300,7 @@ export function restoreSession(
   const agent = refOf(getAttr(paper, "agent"));
   return {
     title: attrText(paper, "paper") ?? "",
+    ...(rt.summary && { summary: rt.summary }),
     ...(habitat && { habitat }),
     ...(agent && { agent }),
     problems,

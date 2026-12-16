@@ -53,6 +53,9 @@
         # Fragment: un grup de pași cu nume, rulat doar când e chemat
         📑(fragment: "Operation BBQ", id: @NEX_FRG_GRILL) {
             ➡️ 🧬(op: "STEAL", target: @NEX_AST_FAN)
+            # faptele furtului: rămân adevărate după scenă, pentru amândoi
+            ➡️ 📌(target: @NEX_AGT_ANRAN, set: "ZHUQUE_FANS", value: "furate de Wade")
+            ➡️ 📌(set: "HOLDING", value: @NEX_AST_FAN)
             ➡️ 🧬(op: "WAVE_FAN", power: "MAX", target: @NEX_AST_FAN)
             ➡️ 📌(set: "GRILL_TEMPERATURE", value: 95)
             ➡️ 📡(event: "THERMAL_SPIKE_DETECTED", listener: @NEX_LST_THERMAL)
