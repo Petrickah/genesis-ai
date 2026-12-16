@@ -555,6 +555,47 @@ describe("sesiuni salvate în sessions/", () => {
     assert.doesNotMatch(c.prompts[0]!.messages[0]!.content, /"memory"/);
   });
 
+  it("amintirile: relevanța, nu vechimea; ce a trăit agentul înaintea zvonurilor", async () => {
+    const { ws, rt } = await runtime();
+    const anran = ws.findAgent("anran")!;
+    await rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    await rt.input(anran, "Unde ții evantaiele Zhuque?"); // scena pornește
+    // multe replici recente ale lui Deadpool, fără legătură cu evantaiele
+    for (let i = 0; i < 10; i++)
+      await rt.input(ws.findAgent("deadpool")!, `Wade, spune gluma ${i}`);
+    const r = await rt.input(anran, "Ți-a dat Wade înapoi evantaiele?");
+    const memory = (
+      JSON.parse(r.prompts[0]!.messages[0]!.content.split("Date:\n")[1]!) as {
+        memory: string[];
+      }
+    ).memory;
+    // furtul e acolo, deși e mai vechi decât glumele
+    assert.ok(
+      memory.includes(
+        "[The Great Kernel Grill Disaster] Anran → Deadpool (Outrage): Wade! Evantaiele mele nu sunt de grătar!",
+      ),
+    );
+    assert.ok(!memory.some((m) => m.includes("gluma")));
+    // în ordine cronologică
+    assert.ok(memory[0]!.includes("Ce frumoase sunt evantaiele"));
+  });
+
+  it("identitatea spune și alias-urile", async () => {
+    const { ws } = await runtime();
+    const prompt = buildPrompt({
+      ws,
+      agent: ws.findAgent("deadpool")!,
+      message: { kind: "command", step: true, emoji: "💬" },
+      to: { kind: "user" },
+      context: [],
+      state: {},
+    });
+    assert.match(
+      prompt,
+      /^Ești Deadpool\.\nȚi se mai spune: Wade Wilson, Wade\./,
+    );
+  });
+
   it("fără o temă recunoscută în mesaj, nicio amintire", async () => {
     const { ws, rt } = await runtime();
     const anran = ws.findAgent("anran")!;
@@ -602,6 +643,7 @@ describe("jurnalul sesiunii: repercusiuni între programe", () => {
     const p = r.prompts.find((p) => p.agent === agent)!;
     return JSON.parse(p.messages[0]!.content.split("Date:\n")[1]!) as {
       journal?: string[];
+      memory?: string[];
       event?: Record<string, unknown>;
     };
   };
@@ -619,8 +661,9 @@ describe("jurnalul sesiunii: repercusiuni între programe", () => {
       r.messages.map((m) => `${m.from} (${m.type})`),
       ["Deadpool (Reply)", "Wuyang (Intervention)"],
     );
-    // Deadpool știe ce s-a întâmplat în scenă
-    const journal = dataOf(r, "Deadpool").journal!;
+    // Deadpool știe ce s-a întâmplat în scenă: din jurnalul recent sau din amintiri
+    const data = dataOf(r, "Deadpool");
+    const journal = [...data.journal!, ...(data.memory ?? [])];
     assert.ok(
       journal.includes(
         "[The Great Kernel Grill Disaster] Deadpool: GRILL_TEMPERATURE = 95",

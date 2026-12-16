@@ -206,7 +206,7 @@ Fiecare replică, schimbare de stare și eveniment, din consolă sau dintr-o sce
 intră într-un **jurnal al sesiunii** (`/journal` în consolă), cu locul unde s-a întâmplat. Starea
 `📌` se păstrează și ea între rulări. Un program află ce s-a întâmplat în altul în două feluri:
 
-- `🧬(op: "RECALL", target: @JOURNAL, limit: 10)` pune ultimele intrări în blocul de date
+- `🧬(op: "RECALL", target: @JOURNAL, limit: 10)` pune ultimele intrări (implicit 6) în blocul de date
   (`Date.journal`), ca LLM-ul să le lege între ele;
 - `@JOURNAL has @ID` și `@JOURNAL ~ "regex"` întreabă, într-o condiție, dacă s-a vorbit despre ceva.
 
@@ -264,8 +264,17 @@ cod (AST + printer), nu de LLM:
 **Amintiri.** Un agent care a fost de față (apare în jurnal, ca vorbitor sau destinatar) își
 amintește automat ce s-a întâmplat înainte despre ce pomenește mesajul din consolă. Termenii din
 glosar găsiți în mesaj (inclusiv titlurile scenelor, cheile `🔑` și alias-urile agenților) aleg
-din jurnal cel mult 8 intrări mai vechi, care ajung în `Date.memory`, cu instrucțiunea
-„Îți amintești ce s-a întâmplat înainte…”. Merge și fără `RECALL @JOURNAL`, și mai ales după
+din jurnal cel mult 8 intrări mai vechi, care ajung în `Date.memory`, în ordine cronologică, cu
+instrucțiunea „Îți amintești ce s-a întâmplat înainte…”. Contează relevanța, nu vechimea:
+
+- întâi intrările care ating mai multe teme din mesaj;
+- un concept (evantaiele, grătarul) cântărește mai mult decât numele unui agent; dacă mesajul
+  pomenește un concept, o potrivire doar pe nume nu intră deloc (altfel „Wade” ar aduce tot ce
+  a spus Deadpool);
+- ce a trăit agentul (a vorbit sau i s-a vorbit) bate ce a auzit despre alții;
+- o replică bate o schimbare de stare.
+
+`RECALL @JOURNAL` aduce, separat, ultimele 6 intrări: ce s-a întâmplat chiar acum. Merge și fără `RECALL @JOURNAL`, și mai ales după
 `/session load`: „Mai e cald procesorul?” îi aduce lui Wuyang aminte de grătar. Un agent care n-a
 fost de față nu primește amintiri, iar o temă fără termen în glosar nu aduce nimic (de aceea
 Kernel Grill are `🔑[ @Grătar, @Procesor ]`).
@@ -305,7 +314,8 @@ sunt datele lui `👤`:
 ```
 
 Alias-urile contează peste tot unde contează numele: în glosar (`@INPUT has @SELF` găsește și
-„Wade”), la `/agent wade` și la adresarea din consolă (`Wade, ...`, `@wade ...`).
+„Wade”), la `/agent wade`, la adresarea din consolă (`Wade, ...`, `@wade ...`) și în prompt
+(„Ți se mai spune: Wade Wilson, Wade.”), ca agentul să știe că „Wade” e chiar el.
 
 Într-o altă scenă, agentul nu se definește din nou. Joacă un **rol**: `👤(actor: @ID)`.
 

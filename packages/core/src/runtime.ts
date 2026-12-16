@@ -136,7 +136,7 @@ export interface JournalEntry {
 
 /** Câte intrări păstrează jurnalul și câte aduce implicit `RECALL @JOURNAL`. */
 const JOURNAL_MAX = 200;
-const JOURNAL_RECALL = 10;
+const JOURNAL_RECALL = 6;
 /** Cât dintr-o replică intră în jurnal. */
 const JOURNAL_TEXT = 280;
 /** Câte amintiri primește un agent, cel mult (Date.memory). */
@@ -836,15 +836,15 @@ export class Runtime {
     const topics = new Set(this.ws.glossary.match(ctx.run.input));
     if (!topics.size) return [];
     const names = agent.names;
+    const involves = (j: JournalEntry) =>
+      names.some(
+        (n) =>
+          j.text.startsWith(`${n} `) ||
+          j.text.startsWith(`${n}:`) ||
+          j.text.includes(`→ ${n}`),
+      );
     const present = this.journal.some(
-      (j) =>
-        !ctx.run.written.has(j) &&
-        names.some(
-          (n) =>
-            j.text.startsWith(`${n} `) ||
-            j.text.startsWith(`${n}:`) ||
-            j.text.includes(`→ ${n}`),
-        ),
+      (j) => !ctx.run.written.has(j) && involves(j),
     );
     if (!present) return [];
     // ce e deja în Date.journal nu se repetă
@@ -853,17 +853,40 @@ export class Runtime {
         ? this.journal.slice(-ctx.run.journalRecalled)
         : [],
     );
-    return this.journal
+    // relevanța, nu vechimea: întâi intrările care ating mai multe teme din mesaj; o temă
+    // care e doar numele unui agent cântărește mai puțin decât un concept (altfel „Wade”
+    // ar aduce orice a spus Deadpool); ce a trăit agentul (a vorbit sau i s-a vorbit)
+    // bate ce a auzit; o replică bate o schimbare de stare
+    const aboutConcept = [...topics].some((id) => !this.ws.agents.has(id));
+    const scored = this.journal
+      .map((j, index) => {
+        if (ctx.run.written.has(j) || recalled.has(j)) return null;
+        const hits = this.ws.glossary
+          .match(`${j.where} ${j.text}`)
+          .filter((id) => topics.has(id));
+        if (!hits.length) return null;
+        const concepts = hits.filter((id) => !this.ws.agents.has(id)).length;
+        // mesajul pomenește un concept: o potrivire doar pe numele cuiva e zgomot
+        if (aboutConcept && !concepts) return null;
+        const line = / → /.test(j.text) ? 1 : 0;
+        return {
+          j,
+          index,
+          score:
+            concepts * 4 +
+            (hits.length - concepts) * 2 +
+            (involves(j) ? 3 : 0) +
+            line,
+        };
+      })
       .filter(
-        (j) =>
-          !ctx.run.written.has(j) &&
-          !recalled.has(j) &&
-          this.ws.glossary
-            .match(`${j.where} ${j.text}`)
-            .some((id) => topics.has(id)),
-      )
-      .slice(-MEMORY_MAX)
-      .map((j) => `[${j.where}] ${j.text}`);
+        (x): x is { j: JournalEntry; index: number; score: number } => !!x,
+      );
+    return scored
+      .sort((a, b) => b.score - a.score || b.index - a.index)
+      .slice(0, MEMORY_MAX)
+      .sort((a, b) => a.index - b.index)
+      .map(({ j }) => `[${j.where}] ${j.text}`);
   }
 
   /** Evenimentul pentru LLM: chei mici, iar `from` devine numele agentului. */

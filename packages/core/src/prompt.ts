@@ -63,17 +63,24 @@ export function identityLines(
   agent: Agent,
   cast = false,
 ): string[] {
-  return agent
-    .declarations(ws)
-    .map((c) => identityLine(c, ws))
-    .filter((l): l is string => !!l)
-    .map((l) =>
-      cast
-        ? l
-            .replace(/^Domeniile tale:/, "Domenii:")
-            .replace(/^Știi despre/, "Știe despre")
-        : l,
-    );
+  // alias-urile: altfel, „Wade” din mesaj pare altcineva decât „Deadpool”
+  const names = agent.aliases.length
+    ? [`${cast ? "I se" : "Ți se"} mai spune: ${agent.aliases.join(", ")}.`]
+    : [];
+  return [
+    ...names,
+    ...agent
+      .declarations(ws)
+      .map((c) => identityLine(c, ws))
+      .filter((l): l is string => !!l)
+      .map((l) =>
+        cast
+          ? l
+              .replace(/^Domeniile tale:/, "Domenii:")
+              .replace(/^Știi despre/, "Știe despre")
+          : l,
+      ),
+  ];
 }
 
 /** Câte replici-exemplu intră în prompt. */
