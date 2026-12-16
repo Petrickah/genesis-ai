@@ -5,6 +5,7 @@ import {
   loadWorkspace,
   Runtime,
   type Agent,
+  type Beat,
   type Habitat,
   type LlmProvider,
   type Message,
@@ -84,18 +85,36 @@ export function showResult(session: Session, result: RunResult): void {
     : session.lastPrompts;
   if (session.showTrace && result.trace.length)
     console.log(chalk.dim(result.trace.join("\n")));
-  for (const m of result.messages) {
-    if (m.verses) {
-      showMusical(m, result);
-      continue;
-    }
-    const type = m.type && m.type !== "Reply" ? chalk.dim(` (${m.type})`) : "";
-    const llm = m.generated ? "" : chalk.dim(" 📂");
-    console.log(
-      `\n👤 ${chalk.bold(m.from)} ${chalk.dim("→")} ${m.to}${type}${llm}\n${m.text}`,
-    );
+  // fiecare mesaj are momentul lui în scenă, în aceeași ordine: între ele apar
+  // didascaliile (stări schimbate, evenimente), ca să se vadă ce a rulat programul
+  let i = 0;
+  for (const b of result.beats) {
+    if (b.kind === "line") {
+      const m = result.messages[i++];
+      if (m) showMessage(m, result);
+    } else showDirection(b);
   }
-  if (result.messages.length) console.log();
+  for (const m of result.messages.slice(i)) showMessage(m, result);
+  if (result.messages.length || result.beats.length) console.log();
+}
+
+function showMessage(m: Message, result: RunResult): void {
+  if (m.verses) return showMusical(m, result);
+  const type = m.type && m.type !== "Reply" ? chalk.dim(` (${m.type})`) : "";
+  const llm = m.generated ? "" : chalk.dim(" 📂");
+  console.log(
+    `\n👤 ${chalk.bold(m.from)} ${chalk.dim("→")} ${m.to}${type}${llm}\n${m.text}`,
+  );
+}
+
+/** O didascalie: ce s-a schimbat în scenă între două replici. */
+function showDirection(b: Beat): void {
+  if (b.kind === "state")
+    console.log(
+      chalk.dim.italic(`  · ${b.owner}: ${b.key} = ${String(b.value)}`),
+    );
+  else if (b.kind === "event")
+    console.log(chalk.dim.italic(`  · 📡 ${b.event}`));
 }
 
 /** Un musical: replicile scenei (fixe) împletite cu strofele generate. */
@@ -115,13 +134,9 @@ function showMusical(m: Message, result: RunResult): void {
       console.log(
         chalk.dim(`  ${b.from} → ${b.to}: `) + first.join(chalk.dim(" / ")),
       );
-    } else if (b.kind === "state") {
+    } else if (b.kind !== "line") {
       // didascalii: ce se schimbă în scenă, ca strofele să aibă de ce să se agațe
-      console.log(
-        chalk.dim.italic(`  · ${b.owner}: ${b.key} = ${String(b.value)}`),
-      );
-    } else if (b.kind === "event") {
-      console.log(chalk.dim.italic(`  · 📡 ${b.event}`));
+      showDirection(b);
     }
     sing(b.n);
   }

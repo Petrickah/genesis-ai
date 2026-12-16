@@ -43,6 +43,8 @@ export interface PromptInput {
   state: Record<string, StateValue>;
   /** Scena de până acum, dacă a fost adusă cu `RECALL @SCENE`. */
   scene?: SceneData;
+  /** Evenimentul care a trezit agentul (de ex. REPLY: ce a spus altcineva). */
+  event?: Record<string, StateValue>;
 }
 
 /** Cât text dintr-un .md intră în blocul de date. */
@@ -116,6 +118,7 @@ export function buildPrompt(p: PromptInput): string {
       text: entityText(e),
     }));
   if (Object.keys(p.state).length) data.state = p.state;
+  if (p.event) data.event = p.event;
   if (p.scene) data.scene = p.scene;
 
   const sections = [

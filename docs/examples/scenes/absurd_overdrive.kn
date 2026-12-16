@@ -3,6 +3,9 @@
 # Ce arată: moștenire dintr-un template declarat în alt fișier (@NEX_TPL_WADE, din
 # kernel_grill.kn), o fațetă nouă (💉) fără cod, și o regulă pasivă care se
 # re-armează: factorul de vindecare rulează de fiecare dată când Deadpool e rănit.
+#
+# În consolă: o jignire îl „rănește” (INPUT), iar când Cypher îi răspunde
+# utilizatorului, Deadpool intervine cu o glumă pe seama răspunsului (REPLY).
 
 ➡️ 📄(paper: "Absurd Overdrive", id: @NEX_PAP_OVERDRIVE) {
     🔑[ @PsychologicalBuffer, @MetaHumor, @ChaosDefense ]
@@ -28,6 +31,34 @@
             ➡️ 🧬(op: "REGENERATE", power: "AUTO")
             ➡️ 📌(set: "HEALED", value: true)
             ➡️ 📌(set: "STATUS", value: "OK")
+        }
+
+        # Mesaje din consolă, când Deadpool e agentul activ
+        🔀(on: "INPUT") {
+            ⚓️(condition: @INPUT ~ "prost|urât|plictisitor|enervant") {
+                ➡️ 📌(set: "STATUS", value: "DAMAGED")
+                ➡️ 💬(type: "Reply", to: @USER) {
+                    🎭(intent: "THEATRICAL", wounded: true)
+                    📝[
+                        "Ai fost jignit și factorul de vindecare te-a refăcut pe loc (vezi Date.state).",
+                        "Povestește asta teatral, cu umor, apoi răspunde-i utilizatorului."
+                    ]
+                }
+            }
+            ⚓️ {
+                ➡️ 💬(type: "Reply", to: @USER)
+            }
+        }
+
+        # Cypher i-a răspuns utilizatorului: Deadpool nu se poate abține
+        ⚓️(event: "REPLY", condition: @EVENT::@FROM == @GEN_AGT_CYPHER and @EVENT::@TYPE == "Reply") {
+            ➡️ 💬(type: "Heckle", to: @USER) {
+                🎭(intent: "JEST", breakwall: true)
+                📝[
+                    "Cypher tocmai i-a răspuns utilizatorului (Date.event.text).",
+                    "Intervino cu o singură glumă scurtă pe seama răspunsului lui, adresată utilizatorului."
+                ]
+            }
         }
 
         # Monitorizarea meta-realității: sparge al patrulea zid doar dacă buffer-ul e activ

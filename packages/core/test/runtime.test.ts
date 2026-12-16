@@ -164,7 +164,7 @@ describe("runtime: Cypher în consolă", () => {
   it("ancora fără condiție e „altfel”", async () => {
     const r = await ask("salut");
     assert.match(r.trace[0]!, /ramura 3\/3 \(altfel\)/);
-    assert.equal(r.prompts.length, 1);
+    assert.equal(r.prompts[0]!.agent, "Cypher");
   });
 
   it("păstrează conversația", async () => {
@@ -183,6 +183,95 @@ describe("runtime: Cypher în consolă", () => {
     const r = await rt.input(ws.findAgent("wuyang")!, "ce faci?");
     assert.equal(r.messages.length, 1);
     assert.equal(r.messages[0]!.generated, true);
+  });
+});
+
+describe("evenimente între agenți: Deadpool ascultă", () => {
+  const dataOf = (r: RunResult, i: number) =>
+    JSON.parse(r.prompts[i]!.messages[0]!.content.split("Date:\n")[1]!) as {
+      state: Record<string, unknown>;
+      event?: Record<string, unknown>;
+    };
+
+  it("după răspunsul lui Cypher vine gluma lui Deadpool (REPLY)", async () => {
+    const { ws, rt } = await runtime();
+    rt.habitat = "HAB_MUTANTS";
+    const r = await rt.input(ws.findAgent("cypher")!, "Ce este insula vie?");
+    assert.deepEqual(
+      r.messages.map((m) => `${m.from}${m.type ? ` (${m.type})` : ""}`),
+      ["Cypher (Reply)", "Deadpool (Heckle)"],
+    );
+    const event = dataOf(r, 1).event!;
+    assert.equal(event.name, "REPLY");
+    assert.equal(event.from, "Cypher");
+    assert.equal(event.text, r.messages[0]!.text);
+    assert.equal(event.input, "Ce este insula vie?");
+    assert.equal(
+      r.prompts[1]!.messages.at(-1)!.content,
+      "(Eveniment: REPLY.) Scrie mesajul.",
+    );
+    // REPLY nu e un moment al scenei
+    assert.ok(!r.beats.some((b) => b.kind === "event"));
+  });
+
+  it("gluma lui Deadpool nu pornește o buclă", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.input(ws.findAgent("cypher")!, "salut");
+    assert.equal(r.messages.length, 2);
+    assert.equal(r.trace.filter((t) => t.includes("📡 REPLY")).length, 1);
+  });
+
+  it("musicalul lui Cypher nu e un Reply: Deadpool tace", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.run(ws.entities.get("CORP_PAP_OFFICE")!);
+    assert.ok(!r.messages.some((m) => m.from === "Deadpool"));
+  });
+
+  it("o jignire îl rănește, factorul de vindecare îl reface, apoi răspunde", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.input(
+      ws.findAgent("deadpool")!,
+      "Ești cel mai plictisitor mercenar.",
+    );
+    assert.equal(r.messages.length, 1);
+    assert.ok(r.trace.some((t) => t.includes("🧬 REGENERATE")));
+    assert.deepEqual(
+      r.beats
+        .filter((b) => b.kind === "state")
+        .map((b) => `${b.key}=${String(b.value)}`),
+      ["STATUS=DAMAGED", "HEALED=true", "STATUS=OK"],
+    );
+    assert.equal(dataOf(r, 0).state.HEALED, true);
+    assert.match(r.messages[0]!.text, /factorul de vindecare/);
+  });
+
+  it("un mesaj obișnuit primește răspunsul simplu", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.input(ws.findAgent("deadpool")!, "Salut, Wade!");
+    assert.equal(r.messages.length, 1);
+    assert.ok(!r.trace.some((t) => t.includes("REGENERATE")));
+  });
+
+  it("📡 își trimite atributele ca @EVENT::@CHEIE", async () => {
+    const dir = copyExamples();
+    writeFileSync(
+      join(dir, "scenes/echo.kn"),
+      `📄(paper: "Echo", id: @T_PAP_ECHO) {
+    ➡️ 👤(agent: "Ping", id: @T_AGT_PING) {
+        ➡️ 📡(event: "PING", target: @T_AGT_PONG, note: "salut")
+    }
+    👤(agent: "Pong", id: @T_AGT_PONG) {
+        ⚓️(event: "PING", condition: @EVENT::@TARGET == @SELF) {
+            ➡️ 📌(set: "HEARD", value: @EVENT::@NOTE)
+        }
+    }
+}
+`,
+    );
+    const { ws, rt } = await runtime(dir);
+    assert.deepEqual(ws.problems, []);
+    await rt.run(ws.entities.get("T_PAP_ECHO")!);
+    assert.equal(rt.stateOf("T_AGT_PONG").HEARD, "salut");
   });
 });
 

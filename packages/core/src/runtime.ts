@@ -148,7 +148,15 @@ interface Ctx {
   run: Run;
   self: Agent | null;
   scope: string | null;
+  /** Evenimentul la care reacționează regula curentă: `@EVENT::@NAME`, `@EVENT::@TEXT`, ... */
+  event?: Record<string, StateValue>;
 }
+
+/**
+ * Emis automat după fiecare `💬(to: @USER)`, către ceilalți agenți: așa un agent
+ * poate reacționa la ce a spus altul (`@EVENT::@FROM`, `@EVENT::@TEXT`).
+ */
+export const REPLY_EVENT = "REPLY";
 
 const MAX_DEPTH = 48;
 
@@ -220,13 +228,15 @@ export class Runtime {
         if ((await this.react(rule, ctx)) === "failure") status = "failure";
       }
     }
-    const replies = run.messages.filter(
-      (m) => m.from === agent.name && m.to === USER_NAME,
-    );
-    if (replies.length) {
-      agent.history.push({ role: "user", content: text });
+    // fiecare agent care i-a răspuns utilizatorului ține minte schimbul
+    for (const speaker of this.ws.agents.values()) {
+      const replies = run.messages.filter(
+        (m) => m.from === speaker.name && m.to === USER_NAME,
+      );
+      if (!replies.length) continue;
+      speaker.history.push({ role: "user", content: text });
       for (const m of replies)
-        agent.history.push({ role: "assistant", content: m.text });
+        speaker.history.push({ role: "assistant", content: m.text });
     }
     return result(status, run);
   }
@@ -285,13 +295,22 @@ export class Runtime {
         await this.checkConditions(ctx.run);
         return "success";
       }
-      case E.signal:
+      case E.signal: {
+        // atributele în afară de event/listener sunt datele evenimentului: target: @X → @EVENT::@TARGET
+        const payload: Record<string, StateValue> = {};
+        for (const a of cmd.attrs ?? []) {
+          if (a.key === "event" || a.key === "listener") continue;
+          const v = this.evaluate(a.value, ctx);
+          if (v !== undefined) payload[a.key.toUpperCase()] = v;
+        }
         await this.emit(
           attrText(cmd, "event") ?? "",
           refId(getAttr(cmd, "listener")),
           ctx,
+          payload,
         );
         return "success";
+      }
       case E.message:
         return this.say(cmd, ctx);
       case E.op:
@@ -382,25 +401,45 @@ export class Runtime {
     event: string,
     listener: string | undefined,
     ctx: Ctx,
+    payload: Record<string, StateValue> = {},
+    except?: Agent,
   ): Promise<void> {
-    const recipients = listener
-      ? this.subscribers(listener)
-      : [...this.ws.agents.values()];
+    const recipients = (
+      listener ? this.subscribers(listener) : [...this.ws.agents.values()]
+    ).filter((a) => a !== except);
+    const data = { NAME: event, ...payload };
+    // REPLY pleacă după fiecare mesaj către utilizator: e zgomot în scenă și în
+    // trace, deci apare doar când cineva chiar îl ascultă, și nu schimbă evenimentul curent
+    const automatic = event === REPLY_EVENT;
+    if (
+      automatic &&
+      !recipients.some((a) =>
+        a.rules(this.ws).some((r) => eventOf(r) === event),
+      )
+    )
+      return;
     this.log(
       ctx,
       `📡 ${event}${listener ? ` → @${listener}` : ""} (${recipients.length === 1 ? "1 abonat" : `${recipients.length} abonați`})`,
     );
-    beat(ctx.run, { kind: "event", event });
+    const previous = ctx.run.lastEvent;
+    if (!automatic) beat(ctx.run, { kind: "event", event });
     ctx.run.lastEvent = event;
     await this.nested(ctx, async () => {
       for (const agent of recipients) {
         for (const rule of agent.rules(this.ws)) {
           if (eventOf(rule) === event)
-            await this.react(rule, { ...ctx, self: agent, scope: agent.key });
+            await this.react(rule, {
+              ...ctx,
+              self: agent,
+              scope: agent.key,
+              event: data,
+            });
         }
       }
       return "success";
     });
+    if (automatic) ctx.run.lastEvent = previous;
   }
 
   private subscribers(listener: string): Agent[] {
@@ -525,19 +564,19 @@ export class Runtime {
         context: ctx.run.context,
         state: this.stateOf(agent.key),
         ...(ctx.run.sceneRecalled && { scene: this.sceneData(ctx.run) }),
+        ...(ctx.event && { event: this.eventData(ctx.event) }),
       });
+      // răspunde direct unui mesaj din consolă (nu reacționează la un eveniment)
+      const direct = ctx.run.event === "INPUT" && !ctx.event;
       const messages: ChatMessage[] = [
         { role: "system", content: prompt },
         // conversația din consolă contează doar când răspunde unui mesaj din consolă
-        ...(recipient.kind === "user" && ctx.run.event === "INPUT"
-          ? agent.history
-          : []),
+        ...(recipient.kind === "user" && direct ? agent.history : []),
         {
           role: "user",
-          content:
-            ctx.run.event === "INPUT"
-              ? ctx.run.input
-              : `(Eveniment: ${ctx.run.lastEvent ?? ctx.run.event}.) Scrie mesajul.`,
+          content: direct
+            ? ctx.run.input
+            : `(Eveniment: ${ctx.run.lastEvent ?? ctx.run.event}.) Scrie mesajul.`,
         },
       ];
       this.log(ctx, `💬 ${from} → ${to} (LLM · ${model})`);
@@ -573,7 +612,34 @@ export class Runtime {
       ...(tone && { tone }),
       text,
     });
+    // ce i se spune utilizatorului aude toată lumea din consolă (în afară de cel care vorbește)
+    if (agent && recipient.kind === "user")
+      await this.emit(
+        REPLY_EVENT,
+        undefined,
+        ctx,
+        {
+          FROM: agent.key,
+          TEXT: text,
+          ...(type && { TYPE: type }),
+          // la ce a răspuns: întrebarea din consolă, dacă e una
+          ...(ctx.run.event === "INPUT" && { INPUT: ctx.run.input }),
+        },
+        agent,
+      );
     return "success";
+  }
+
+  /** Evenimentul pentru LLM: chei mici, iar `from` devine numele agentului. */
+  private eventData(
+    event: Record<string, StateValue>,
+  ): Record<string, StateValue> {
+    return Object.fromEntries(
+      Object.entries(event).map(([k, v]) => [
+        k.toLowerCase(),
+        k === "FROM" && typeof v === "string" ? this.nameOf(v) : v,
+      ]),
+    );
   }
 
   /** Scena de până acum, pentru prompt: momentele și identitatea personajelor. */
@@ -751,11 +817,13 @@ export class Runtime {
     const [head = "", ...rest] = ref;
     if (rest.length === 0) {
       if (head === "INPUT") return ctx.run.input;
+      if (head === "EVENT") return ctx.event?.NAME;
       if (head === "HABITAT") return this.habitat;
       if (head === "SELF") return ctx.self?.key ?? ctx.scope ?? undefined;
       if (this.ws.entities.has(head) || this.ws.agents.has(head)) return head;
       return this.state.get(ctx.scope ?? "")?.get(head) ?? head;
     }
+    if (head === "EVENT") return ctx.event?.[rest.join("::").toUpperCase()];
     const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
     return this.state.get(owner)?.get(rest.join("::"));
   }

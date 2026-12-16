@@ -102,7 +102,7 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 | ⚓️    | ancoră      | `condition`, `event`, `anchor`, `id`   | o **regulă** care rulează corpul la condiție/eveniment, sau un principiu fix (§5) |
 | 🔀    | selecție    | `on`                                   | dintre ancorele din corp rulează **doar prima** care se potrivește                |
 | 🛰️    | canal       | `listener`, `id`, date: abonați        | un canal de evenimente și agenții abonați la el                                   |
-| 📡    | semnal      | `event`, `listener`, `target`          | emite un eveniment pe un canal                                                    |
+| 📡    | semnal      | `event`, `listener`, alte atribute     | emite un eveniment pe un canal; celelalte atribute se citesc cu `@EVENT::@CHEIE`  |
 | 💬    | mesaj       | `type`, `to`                           | agentul vorbește; cu `📂` spune textul exact, fără `📂` generează cu LLM          |
 | 🧬    | operație    | `op`, `target`, ...                    | „ADN-ul”: rulează o operație cu nume (vezi §7)                                    |
 | 🔗    | legătură    | `type`, date: referințe                | `type: "Inheritance"` moștenește un template; altfel, o relație                   |
@@ -155,6 +155,36 @@ dosar, comenzile de acolo sunt importate în corpul ei (§6).
    agent. Ce declară agentul are prioritate.
 
 `/trace` din consolă arată exact acest drum: ce pas a rulat, ce ancoră s-a declanșat și de ce.
+
+### Evenimente între agenți: agenți autonomi
+
+Un agent se trezește doar printr-un eveniment. Pe lângă `INPUT` (mesajul din consolă) și
+evenimentele `📡` scrise în scene, runtime-ul emite automat **`REPLY`** după fiecare
+`💬(to: @USER)`, către toți ceilalți agenți. Cine are o regulă pentru el poate interveni în
+conversație. Când nu ascultă nimeni, `REPLY` nu apare nici în trace, nici în scenă.
+
+În regula trezită, `@EVENT` e numele evenimentului, iar `@EVENT::@CHEIE` citește datele lui:
+
+| Eveniment | Date                                                                 |
+| --------- | -------------------------------------------------------------------- |
+| `REPLY`   | `FROM` (cine a vorbit), `TEXT`, `TYPE` (tipul `💬`), `INPUT` (întrebarea din consolă) |
+| `📡`      | atributele lui, în afară de `event` și `listener`: `📡(event: "PING", target: @X)` → `@EVENT::@TARGET` |
+
+Datele intră și în blocul de date al promptului (`Date.event`), deci LLM-ul știe la ce reacționează:
+
+```kn
+👤(agent: "Deadpool", id: @NEX_AGT_DEADPOOL) {
+    # Cypher i-a răspuns utilizatorului: Deadpool nu se poate abține
+    ⚓️(event: "REPLY", condition: @EVENT::@FROM == @GEN_AGT_CYPHER and @EVENT::@TYPE == "Reply") {
+        ➡️ 💬(type: "Heckle", to: @USER) {
+            📝[ "Intervino cu o glumă scurtă pe seama răspunsului lui Cypher (Date.event.text)." ]
+        }
+    }
+}
+```
+
+Agentul care vorbește nu-și aude propriul `REPLY`, iar adâncimea reacțiilor are o limită, deci
+două personaje care își răspund unul altuia nu blochează consola.
 
 ### Cum arată un „altfel”
 
@@ -332,6 +362,10 @@ direct forma JSON/YAML completă a comenzii, de mai sus.
 **Mesajele din consolă.** Fiecare mesaj al utilizatorului emite evenimentul `INPUT`, iar textul lui
 e disponibil ca `@INPUT`. Agentul activ îl primește. Răspunsurile `💬(to: @USER)` apar în consolă.
 Un agent fără nicio regulă pentru `INPUT` răspunde direct, cu un `💬` generat de LLM.
+Programul unui agent nu rulează la fiecare mesaj: rulează doar regulile lui pentru `INPUT` (și
+cele trezite de evenimente, ca `REPLY`), iar starea `📌` se păstrează de la un mesaj la altul.
+Consola arată simularea între replici, ca didascalii: `· Deadpool: STATUS = DAMAGED`,
+`· 📡 SCENE_END`. Drumul complet prin arbore îl arată `/trace`.
 O scenă (`📄`), un fragment sau un agent se rulează cu `/run @ID`, de la starea inițială.
 
 **Când se cheamă LLM-ul.** Doar la `💬` fără `📂`. Un `💬` cu `📂` e determinist și nu cheamă
@@ -437,6 +471,7 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 | `@GLOBAL`  | toți agenții (ca destinatar `to:`)            |
 | `@HABITAT` | habitatul activ din consolă (`/habitat`)      |
 | `@SCENE`   | momentele rulării curente (pentru `RECALL`)   |
+| `@EVENT`   | evenimentul care a trezit regula; `@EVENT::@CHEIE` îi citește datele |
 
 ## 9. Diferențe față de fișierele vechi
 

@@ -12,6 +12,7 @@ export {
 } from "./prompt.ts";
 export {
   ops,
+  REPLY_EVENT,
   Runtime,
   type Message,
   type OpContext,
