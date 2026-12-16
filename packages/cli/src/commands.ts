@@ -4,6 +4,7 @@ import chalk from "chalk";
 import {
   getAttributeStrings,
   KnSyntaxError,
+  loadGrammar,
   parse,
   printProgram,
 } from "@genesis/kn-dsl";
@@ -168,8 +169,14 @@ export const commands: Record<string, Command> = {
 
   reload: {
     usage: "/reload",
-    description: "Reîncarcă fișierele .kn din workspace",
+    description: "Reîncarcă gramatica KN-DSL și fișierele .kn",
     async run(session) {
+      try {
+        loadGrammar();
+      } catch (err) {
+        out(chalk.red(err instanceof Error ? err.message : String(err)));
+        out(chalk.yellow("Gramatica veche rămâne activă."));
+      }
       await session.reload();
       reportProblems(session);
       out(

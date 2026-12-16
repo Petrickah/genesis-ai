@@ -5,7 +5,7 @@ import type {
   Program,
   Value,
 } from "./ast.ts";
-import { KEYWORD_EMOJI } from "./tokens.ts";
+import { KEYWORD_EMOJI } from "./keywords.ts";
 
 /** Afișează un program ca arbore lizibil (folosit de comanda `/parse`). */
 export function printProgram(program: Program): string {

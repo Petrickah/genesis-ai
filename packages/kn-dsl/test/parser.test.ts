@@ -6,7 +6,6 @@ import {
   KnSyntaxError,
   parse,
   printProgram,
-  tokenize,
 } from "../src/index.ts";
 
 const example = (path: string) =>
@@ -15,35 +14,36 @@ const example = (path: string) =>
     "utf8",
   );
 
-describe("lexer", () => {
-  it("recunoaște emoji, referințe, atribute și text", () => {
-    const tokens = tokenize(
-      '🧬 agent X { @uses 💡krakoa ➡️ """\n  a\n  b\n""" }',
-    );
+describe("sintaxă de bază", () => {
+  it("recunoaște emoji (cu/fără variation selector), referințe și text", () => {
+    const [agent] = parse(
+      '🧬 agent X {\n  @uses 💡krakoa, 📄era-krakoa\n  ➡️ { ⚡ say """\n    a\n    b\n  """ }\n}',
+    ).declarations;
+    assert.equal(agent?.kind, "agent");
+    if (agent?.kind !== "agent") return;
     assert.deepEqual(
-      tokens.map((t) => t.kind),
-      [
-        "emoji",
-        "ident",
-        "ident",
-        "lbrace",
-        "attr",
-        "ref",
-        "emoji",
-        "text",
-        "rbrace",
-        "eof",
-      ],
+      agent.attributes[0]!.values.map(
+        (v) => v.kind === "ref" && `${v.refKind}:${v.id}`,
+      ),
+      ["concept:krakoa", "paper:era-krakoa"],
     );
-    assert.equal(tokens[5]!.value, "krakoa");
-    assert.equal(tokens[6]!.value, "➡"); // variation selector eliminat
-    assert.equal(tokens[7]!.value, "a\nb"); // text dedentat
+    const seq = agent.behavior;
+    assert.equal(seq?.kind, "sequence");
+    const say = seq?.kind === "sequence" ? seq.children[0] : undefined;
+    assert.equal(
+      say?.kind === "action" &&
+        say.args[0]?.kind === "string" &&
+        say.args[0].value,
+      "a\nb",
+    ); // text dedentat
   });
 
-  it("raportează linia și coloana", () => {
-    const tokens = tokenize("# comentariu\n  💡 concept");
-    assert.deepEqual(tokens[0]!.span, { line: 2, col: 3 });
-    assert.deepEqual(tokens[1]!.span, { line: 2, col: 5 });
+  it("calculează linia și coloana în code point-uri", () => {
+    const [concept] = parse(
+      "# comentariu\n  💡 concept k { @x 1 }",
+    ).declarations;
+    assert.deepEqual(concept!.span, { line: 2, col: 3 });
+    assert.deepEqual(concept!.attributes[0]!.span, { line: 2, col: 17 });
   });
 });
 
@@ -112,9 +112,23 @@ describe("parser", () => {
       (err: unknown) => {
         assert.ok(err instanceof KnSyntaxError);
         assert.deepEqual(err.span, { line: 3, col: 13 });
-        assert.match(err.format(), /^bad\.kn:3:13: Caracter neașteptat/);
+        assert.match(
+          err.format(),
+          /^bad\.kn:3:13: Așteptam operator \(~, = sau has\), dar am găsit «\?»/,
+        );
         return true;
       },
+    );
+  });
+
+  it("raportează declarații neînchise și blocuri goale", () => {
+    assert.throws(
+      () => parse('💡 concept k {\n  @tags "a"'),
+      /Așteptam .*«}».*, dar am găsit sfârșitul fișierului/,
+    );
+    assert.throws(
+      () => parse("🧬 agent A { 🔀 { } }"),
+      /Un bloc de comportament nu poate fi gol/,
     );
   });
 

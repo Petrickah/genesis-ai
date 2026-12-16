@@ -59,8 +59,10 @@ async function main(argv: string[]): Promise<void> {
 }
 
 main(process.argv.slice(2)).catch((err: unknown) => {
+  // GENESIS_DEBUG=1 afișează și stack trace-ul
+  const detail = process.env.GENESIS_DEBUG ? (err as Error).stack : undefined;
   console.error(
-    chalk.red(err instanceof Error ? (err.stack ?? err.message) : String(err)),
+    chalk.red(err instanceof Error ? (detail ?? err.message) : String(err)),
   );
   process.exitCode = 1;
 });

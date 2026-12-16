@@ -27,7 +27,7 @@ dosar gol și `genesis` pentru a porni consola.
 
 ```text
 packages/
-  kn-dsl/   @genesis/kn-dsl   lexer, parser, AST, printer — fără dependențe
+  kn-dsl/   @genesis/kn-dsl   gramatica Peggy (grammar/kn.peggy), AST, printer
   core/     @genesis/core     workspace, habitate, glosar, behavior tree, LLM (OpenRouter / mock)
   cli/      @genesis/cli      comanda `genesis` (REPL)
 examples/krakoa/              workspace demo
@@ -80,6 +80,20 @@ sunt echivalente).
 
 Alte elemente: atribute `@nume valoare, valoare`, text multi-linie `"""..."""`, comentarii `#`,
 referințe `💡id` / `📄id` / `🧬Nume` (emoji lipit de nume).
+
+## Extinderea limbajului
+
+Sintaxa e definită în [packages/kn-dsl/grammar/kn.peggy](packages/kn-dsl/grammar/kn.peggy).
+Parserul se generează din gramatică la pornire și din nou la `/reload`. Poți edita gramatica
+cu consola deschisă: dacă are o eroare, rămâne activă versiunea anterioară.
+
+- **Acțiune nouă** (`⚡ summarize ...`): doar un handler în `actions` din
+  [packages/core/src/behavior.ts](packages/core/src/behavior.ts). Gramatica nu se schimbă.
+- **Construcție nouă** (un nod sau o declarație): o regulă în `kn.peggy` (pașii sunt descriși
+  în antetul fișierului), tipul în `src/ast.ts` și execuția în `behavior.ts`.
+
+Ca un nume de regulă să nu ascundă locul exact al erorii, dă nume (`Ident "identificator"`)
+doar regulilor mici, nu celor mari ca `Node` sau `Declaration`.
 
 ## Consola
 

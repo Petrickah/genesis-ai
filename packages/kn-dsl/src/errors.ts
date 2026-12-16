@@ -1,4 +1,4 @@
-import type { Span } from "./tokens.ts";
+import type { Span } from "./keywords.ts";
 
 /** Eroare de sintaxă KN-DSL, cu poziție și fragment din sursă. */
 export class KnSyntaxError extends Error {

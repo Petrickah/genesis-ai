@@ -1,4 +1,4 @@
-import type { RefKind, Span } from "./tokens.ts";
+import type { RefKind, Span } from "./keywords.ts";
 
 // ── Valori ────────────────────────────────────────────────────────────────
 
