@@ -1,7 +1,8 @@
 # Krakoa Nexus DSL (KN-DSL) — specificație v0.2
 
-> **Stare:** limbajul (gramatică, AST, printer) e implementat în `packages/kn-dsl`.
-> Runtime-ul (`packages/core`) încă rulează sintaxa v0.1 și trece pe v0.2 în pasul următor.
+> **Stare:** implementat. Limbajul (gramatică, AST, printer) e în `packages/kn-dsl`, iar
+> runtime-ul (workspace prin `file:`, behavior tree, constructorul de prompt, hook-ul de
+> frontmatter) e în `packages/core`. Încă lipsește operația `WRITE_NOTE` (§6).
 > Exemple complete: [`docs/examples/`](examples/).
 
 KN-DSL descrie **cine sunt** agenții și **ce fac**. Pornește de la modelul din
@@ -217,9 +218,10 @@ Reguli de încărcare:
 
 - GenesisAI pornește de la `index.kn` din rădăcina workspace-ului și urmează legăturile `file:`.
   Fișierele `.kn` pot sta oriunde, dar intră în joc doar dacă sunt legate de undeva.
-- **Un habitat** e un `📄` cu propriul index; din cheile `🔑` ale intrărilor lui se construiește
-  glosarul temei.
+- **Un habitat** e un `📄` cu propriul index: un `📄` fără `➡️` la începutul unui fișier importat.
+  Din titlurile și cheile `🔑` ale intrărilor lui se construiește glosarul temei.
 - `/index` arată fișierele `.kn` și `.md` nelegate de nimic și propune intrări pentru ele.
+  `/index add <fișier.md>` rulează hook-ul de mai jos și adaugă intrarea în habitatul activ.
 
 Exemplu complet: [`docs/examples/`](examples/), cu [`index.kn`](examples/index.kn) ca punct de pornire.
 
@@ -325,6 +327,8 @@ direct forma JSON/YAML completă a comenzii, de mai sus.
 
 **Mesajele din consolă.** Fiecare mesaj al utilizatorului emite evenimentul `INPUT`, iar textul lui
 e disponibil ca `@INPUT`. Agentul activ îl primește. Răspunsurile `💬(to: @USER)` apar în consolă.
+Un agent fără nicio regulă pentru `INPUT` răspunde direct, cu un `💬` generat de LLM.
+O scenă (`📄`), un fragment sau un agent se rulează cu `/run @ID`, de la starea inițială.
 
 **Când se cheamă LLM-ul.** Doar la `💬` fără `📂`. Un `💬` cu `📂` e determinist și nu cheamă
 LLM-ul. Așa poți scrie scene fixe, ca în benzile desenate, și răspunsuri generate în același limbaj.
@@ -339,15 +343,18 @@ LLM-ul. Așa poți scrie scene fixe, ca în benzile desenate, și răspunsuri ge
 Promptul e **un text descriptiv**, construit determinist din șabloane, cu un bloc de date la final:
 
 ```text
-Ești Magneto. Domeniile tale: magnetism, diplomație, intimidare.
-Atitudine: pragmatic — elegant, ferm.
-Important: înlocuitor pentru Xavier, prezență intimidantă.
+Ești Magneto.
+Domeniile tale: Magnetism, Diplomat, Intimidation.
+Important: Înlocuitor pentru Xavier, prezență intimidantă.
+Atitudine: Pragmatic — Elegant, Ferm.
 
-Acum îi vorbești lui Ambassador. Ton: sever.
-Instrucțiune: deschide negocierea.
+Acum îi vorbești lui Ambassador.
+Tipul mesajului: Call.
+Ton: stern.
+Instrucțiune: Deschide negocierea.
 
 Date:
-{"context": [...], "state": {"DIPLOMATIC_LEVERAGE": "KRK_FRG_DRUG"}}
+{"context":[{"id":"KRK_FRG_DRUG","title":"The Flower Drugs Offer","text":"..."}],"state":{"DIPLOMATIC_LEVERAGE":"KRK_FRG_DRUG"}}
 ```
 
 - Fiecare tip de comandă are un șablon: `🧩(stance: X) [a, b]` → „Atitudine: X — a, b.”,
@@ -362,12 +369,14 @@ sau a modelului.
 
 **Operații `🧬` și TypeScript.** O operație caută un handler după `op`:
 - cele de bază vin cu GenesisAI: `RECALL`, iar altele se adaugă pe parcurs;
+- o operație fără handler e un **pas narativ**: reușește și apare doar în `/trace`. Așa o scenă
+  rulează de la început, iar operațiile primesc cod când e nevoie;
 - cele proprii stau în workspace, în `ops/<nume>.ts`, de exemplu `ops/sign_treaty.ts`:
 
 ```ts
 // workspace/ops/sign_treaty.ts
 export default async function (ctx, args) {
-  ctx.set("TREATY", args.data);
+  await ctx.set("TREATY", args.data);
   ctx.log(`Tratat semnat cu ${args.target}`);
   return "success";
 }

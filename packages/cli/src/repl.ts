@@ -3,18 +3,24 @@ import chalk from "chalk";
 import { commands, reportProblems } from "./commands.ts";
 import {
   loadWorkspace,
+  Runtime,
   type Agent,
   type Habitat,
   type LlmProvider,
+  type PromptRecord,
+  type RunResult,
   type Workspace,
 } from "@genesis/core";
 
 /** Starea unei sesiuni REPL. */
 export class Session {
   ws: Workspace;
+  runtime: Runtime;
   habitat: Habitat | null = null;
   agent: Agent | null = null;
   showTrace = false;
+  /** Ce s-a trimis la LLM la ultima rulare (pentru `/prompt`). */
+  lastPrompts: PromptRecord[] = [];
   readonly llm: LlmProvider;
   readonly defaultModel: string;
 
@@ -22,6 +28,7 @@ export class Session {
     this.ws = ws;
     this.llm = llm;
     this.defaultModel = defaultModel;
+    this.runtime = this.createRuntime();
     this.selectDefaults();
   }
 
@@ -34,18 +41,48 @@ export class Session {
   }
 
   async reload(): Promise<void> {
-    const habitat = this.habitat?.name;
-    const agent = this.agent?.name;
+    const habitat = this.habitat?.id;
+    const agent = this.agent?.key;
     this.ws = await loadWorkspace(this.ws.root);
+    this.runtime = this.createRuntime();
     this.habitat = (habitat && this.ws.habitats.get(habitat)) || null;
     this.agent = (agent && this.ws.agents.get(agent)) || null;
     this.selectDefaults();
   }
 
+  private createRuntime(): Runtime {
+    return new Runtime(this.ws, {
+      llm: this.llm,
+      defaultModel: this.defaultModel,
+    });
+  }
+
+  /** Implicit: primul habitat și primul agent care răspunde la mesaje (`INPUT`). */
   private selectDefaults(): void {
     this.habitat ??= this.ws.habitats.values().next().value ?? null;
-    this.agent ??= this.ws.agents.values().next().value ?? null;
+    const agents = [...this.ws.agents.values()];
+    this.agent ??=
+      agents.find((a) => a.events(this.ws).includes("INPUT")) ??
+      agents[0] ??
+      null;
   }
+}
+
+/** Afișează mesajele unei rulări (și drumul prin arbore, cu `/trace`). */
+export function showResult(session: Session, result: RunResult): void {
+  session.lastPrompts = result.prompts.length
+    ? result.prompts
+    : session.lastPrompts;
+  if (session.showTrace && result.trace.length)
+    console.log(chalk.dim(result.trace.join("\n")));
+  for (const m of result.messages) {
+    const type = m.type && m.type !== "Reply" ? chalk.dim(` (${m.type})`) : "";
+    const llm = m.generated ? "" : chalk.dim(" 📂");
+    console.log(
+      `\n👤 ${chalk.bold(m.from)} ${chalk.dim("→")} ${m.to}${type}${llm}\n${m.text}`,
+    );
+  }
+  if (result.messages.length) console.log();
 }
 
 function prompt(session: Session): string {
@@ -71,6 +108,9 @@ export async function startRepl(session: Session): Promise<void> {
       ? chalk.yellow(" (fără OPENROUTER_API_KEY — răspunsuri simulate)")
       : "";
   console.log(chalk.dim(`  LLM: ${session.llm.name}`) + llmNote + "\n");
+
+  // §5.2: comenzile de top cu ➡️ din index.kn pornesc la încărcare
+  showResult(session, await session.runtime.start());
 
   const rl = createInterface({
     input: process.stdin,
@@ -106,33 +146,33 @@ async function handle(session: Session, line: string): Promise<"exit" | void> {
       return void console.log(
         chalk.red(`Comandă necunoscută: /${name}. Vezi /help.`),
       );
-    return command.run(session, args);
+    try {
+      return await command.run(session, args);
+    } catch (err) {
+      return void console.log(chalk.red(`Eroare: ${errorText(err)}`));
+    }
   }
 
   const agent = session.agent;
   if (!agent)
     return void console.log(
-      chalk.yellow("Niciun agent activ. Adaugă un fișier .kn în agents/."),
+      chalk.yellow("Niciun agent activ. Adaugă un 👤(agent: ...) în index."),
     );
 
   try {
-    const result = await agent.run(line, {
-      habitat: session.habitat,
-      llm: session.llm,
-      defaultModel: session.defaultModel,
-    });
-    if (session.showTrace) console.log(chalk.dim(result.trace.join("\n")));
-    if (result.output)
-      console.log(`\n🧬 ${chalk.bold(agent.name)}\n${result.output}\n`);
-    else
+    const result = await session.runtime.input(agent, line);
+    showResult(session, result);
+    if (!result.messages.length)
       console.log(
         chalk.dim(
-          `(${agent.name} nu a produs niciun răspuns — ${result.status})`,
+          `(${agent.name} nu a spus nimic — ${result.status}; vezi /trace)`,
         ),
       );
   } catch (err) {
-    console.log(
-      chalk.red(`Eroare: ${err instanceof Error ? err.message : String(err)}`),
-    );
+    console.log(chalk.red(`Eroare: ${errorText(err)}`));
   }
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }

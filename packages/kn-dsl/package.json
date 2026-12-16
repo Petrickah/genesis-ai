@@ -5,8 +5,7 @@
   "description": "Krakoa Nexus DSL — gramatică Peggy, AST, parser și printer.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./legacy": "./src/legacy/index.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "peggy": "^5.1.1"

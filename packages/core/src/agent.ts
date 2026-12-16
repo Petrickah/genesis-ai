@@ -1,72 +1,118 @@
 import {
-  getAttributeStrings,
-  type AgentDecl,
-  type BehaviorNode,
-} from "@genesis/kn-dsl/legacy";
-import { tick, type Blackboard, type Status } from "./behavior.ts";
-import type { Habitat } from "./workspace.ts";
-import type { ChatMessage, LlmProvider } from "./llm.ts";
+  getAttr,
+  getId,
+  isRef,
+  type Command,
+  type Node,
+} from "@genesis/kn-dsl";
+import type { ChatMessage } from "./llm.ts";
+import { attrText, commandsOf, E, type Workspace } from "./workspace.ts";
 
-export interface AgentRunOptions {
-  habitat: Habitat | null;
-  llm: LlmProvider;
-  defaultModel: string;
-}
-
-export interface AgentRunResult {
-  status: Status;
-  output: string;
-  trace: string[];
-}
-
-/** Comportamentul implicit al unui agent fără behavior tree: întreabă LLM-ul direct. */
-const DEFAULT_BEHAVIOR: BehaviorNode = {
-  kind: "action",
-  verb: "ask",
-  args: [],
-  span: { line: 0, col: 0 },
-};
-
-/** Un agent încărcat dintr-o declarație 🧬, cu memorie de conversație. */
+/** Un agent: `👤(agent: "Nume", id: @ID, model: "...") { ... }`. */
 export class Agent {
-  readonly decl: AgentDecl;
+  readonly cmd: Command;
+  /** Fișierul .kn în care e scris. */
   readonly file: string;
+  /** Conversația cu utilizatorul (doar mesajele `💬(to: @USER)`). */
   readonly history: ChatMessage[] = [];
 
-  constructor(decl: AgentDecl, file: string) {
-    this.decl = decl;
+  constructor(cmd: Command, file: string) {
+    this.cmd = cmd;
     this.file = file;
   }
 
+  get id(): string | undefined {
+    return getId(this.cmd);
+  }
+
   get name(): string {
-    return this.decl.name;
+    return attrText(this.cmd, "agent") ?? this.id ?? "?";
   }
 
-  get role(): string {
-    return getAttributeStrings(this.decl, "role")[0] ?? "";
+  /** Cheia agentului în workspace și în starea runtime-ului: id-ul, sau numele. */
+  get key(): string {
+    return this.id ?? this.name;
   }
 
-  model(fallback: string): string {
-    return getAttributeStrings(this.decl, "model")[0] ?? fallback;
+  get model(): string | undefined {
+    return attrText(this.cmd, "model");
   }
 
-  async run(input: string, opts: AgentRunOptions): Promise<AgentRunResult> {
-    const bb: Blackboard = {
-      input,
-      habitat: opts.habitat,
-      context: [],
-      outputs: [],
-      trace: [],
-    };
-    const status = await tick(this.decl.behavior ?? DEFAULT_BEHAVIOR, bb, {
-      llm: opts.llm,
-      model: this.model(opts.defaultModel),
-      persona: this.decl.persona,
-      history: this.history,
-    });
-    const output = bb.outputs.join("\n\n");
-    this.history.push({ role: "user", content: input });
-    if (output) this.history.push({ role: "assistant", content: output });
-    return { status, output, trace: bb.trace };
+  /** Pașii proprii ai agentului (`➡️ ...` și `➡️ @ID` din corp). */
+  steps(ws: Workspace): Node[] {
+    return ws.children(this.cmd).filter((n) => n.kind === "call" || n.step);
   }
+
+  /**
+   * Declarațiile agentului (fără `➡️`), cu cele moștenite prin
+   * `🔗(type: "Inheritance") [ @TEMPLATE ]`. Ce declară agentul are prioritate.
+   */
+  declarations(ws: Workspace): Command[] {
+    return declarationsOf(this.cmd, ws, new Set());
+  }
+
+  /** Regulile: `⚓️` cu `event:` sau `condition:` și `🔀` cu `on:`. */
+  rules(ws: Workspace): Command[] {
+    return this.declarations(ws).filter(isRule);
+  }
+
+  /** Evenimentele la care reacționează (pentru afișare). */
+  events(ws: Workspace): string[] {
+    return [
+      ...new Set(
+        this.rules(ws)
+          .map((r) => getAttr(r, r.emoji === E.select ? "on" : "event"))
+          .filter((v): v is string => typeof v === "string"),
+      ),
+    ];
+  }
+}
+
+export function isRule(cmd: Command): boolean {
+  if (cmd.emoji === E.anchor)
+    return (
+      getAttr(cmd, "event") !== undefined ||
+      getAttr(cmd, "condition") !== undefined
+    );
+  return cmd.emoji === E.select && getAttr(cmd, "on") !== undefined;
+}
+
+function isInheritance(cmd: Command): boolean {
+  return cmd.emoji === E.link && attrText(cmd, "type") === "Inheritance";
+}
+
+/**
+ * Semnătura după care o declarație proprie o înlocuiește pe cea moștenită:
+ * același emoji și aceeași primă cheie (`🧩(stance: ...)`), sau aceeași variabilă `📌`.
+ * Regulile și intrările cu `id` nu se înlocuiesc, se adună.
+ */
+function signature(cmd: Command): string | null {
+  if (cmd.emoji === E.state) return `${E.state}:${attrText(cmd, "set") ?? ""}`;
+  if (getId(cmd) || isRule(cmd) || cmd.emoji === E.anchor) return null;
+  return `${cmd.emoji}:${cmd.attrs?.[0]?.key ?? ""}`;
+}
+
+function declarationsOf(
+  cmd: Command,
+  ws: Workspace,
+  seen: Set<Command>,
+): Command[] {
+  seen.add(cmd);
+  const own = commandsOf(ws.children(cmd)).filter((c) => !c.step);
+  const inherited: Command[] = [];
+  for (const link of own.filter(isInheritance)) {
+    for (const ref of link.data ?? []) {
+      const template = isRef(ref) ? ws.entities.get(ref.ref[0]!) : undefined;
+      if (template && !seen.has(template.cmd))
+        inherited.push(...declarationsOf(template.cmd, ws, seen));
+    }
+  }
+  const taken = new Set(own.map(signature).filter((s) => s !== null));
+  return [
+    ...inherited.filter((c) => {
+      const sig = signature(c);
+      return sig === null || !taken.has(sig);
+    }),
+    ...own.filter((c) => !isInheritance(c)),
+  ];
 }

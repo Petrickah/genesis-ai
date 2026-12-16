@@ -1,0 +1,690 @@
+// Runtime-ul KN-DSL v0.2 (docs/kn-dsl.md §5): behavior tree pe AST.
+//
+// - pașii ➡️ dintr-un corp rulează în ordine, până la primul eșec (sequence);
+// - 🔀 rulează doar prima ancoră ⚓️ potrivită (selector);
+// - regulile ⚓️ sunt mereu active: cu event: la fiecare 📡, cu condition: după
+//   fiecare schimbare de stare (o singură dată, când devine adevărată).
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  expr as printExpr,
+  getAttr,
+  isRef,
+  type Command,
+  type Expr,
+  type Node,
+  type Ref,
+} from "@genesis/kn-dsl";
+import { Agent } from "./agent.ts";
+import type { ChatMessage, LlmProvider } from "./llm.ts";
+import { buildPrompt, type Recipient, type StateValue } from "./prompt.ts";
+import {
+  attrText,
+  commandsOf,
+  E,
+  normalize,
+  show,
+  titleOf,
+  type Entity,
+  type Workspace,
+} from "./workspace.ts";
+
+export type Status = "success" | "failure";
+
+/** Un mesaj `💬` rostit în timpul unei rulări. */
+export interface Message {
+  from: string;
+  to: string;
+  type?: string;
+  text: string;
+  /** Generat de LLM (fără `📂`). */
+  generated: boolean;
+}
+
+/** Ce s-a trimis la LLM pentru un mesaj (pentru `/prompt`). */
+export interface PromptRecord {
+  agent: string;
+  model: string;
+  messages: ChatMessage[];
+}
+
+export interface RunResult {
+  status: Status;
+  messages: Message[];
+  trace: string[];
+  prompts: PromptRecord[];
+}
+
+/** Ce primește o operație `🧬` scrisă în TypeScript (`ops/<nume>.ts`). */
+export interface OpContext {
+  /** Cheia agentului care rulează operația (sau a 📄-ului, în afara unui agent). */
+  self: string | null;
+  workspace: Workspace;
+  get(key: string, owner?: string): StateValue | undefined;
+  /** Schimbă o variabilă `📌` (implicit a lui `self`). */
+  set(key: string, value: StateValue, owner?: string): Promise<void>;
+  /** Aduce o intrare în contextul mesajelor următoare. */
+  recall(id: string): boolean;
+  emit(event: string, listener?: string): Promise<void>;
+  log(text: string): void;
+}
+
+export type OpHandler = (
+  ctx: OpContext,
+  args: Record<string, StateValue>,
+) => Status | void | Promise<Status | void>;
+
+/** Operațiile `🧬` care vin cu GenesisAI. Se pot înregistra altele. */
+export const ops = new Map<string, OpHandler>([
+  [
+    "RECALL",
+    (ctx, args) =>
+      ctx.recall(String(args.target ?? "")) ? "success" : "failure",
+  ],
+]);
+
+/** Răspunsul implicit al unui agent fără reguli pentru `INPUT`. */
+const DEFAULT_REPLY: Command = {
+  kind: "command",
+  step: true,
+  emoji: E.message,
+  attrs: [
+    { key: "type", value: "Reply" },
+    { key: "to", value: { ref: ["USER"] } },
+  ],
+};
+
+/** Starea unei rulări (un mesaj din consolă sau `/run`). */
+interface Run {
+  input: string;
+  event: string;
+  context: Entity[];
+  trace: string[];
+  messages: Message[];
+  prompts: PromptRecord[];
+  depth: number;
+}
+
+/** Unde se află execuția: agentul (`@SELF`) și entitatea ale cărei variabile le schimbă `📌`. */
+interface Ctx {
+  run: Run;
+  self: Agent | null;
+  scope: string | null;
+}
+
+const MAX_DEPTH = 48;
+
+export interface RuntimeOptions {
+  llm: LlmProvider;
+  defaultModel: string;
+}
+
+export class Runtime {
+  readonly ws: Workspace;
+  /** Variabilele `📌`, pe entitate (id) / agent (cheie). */
+  readonly state = new Map<string, Map<string, StateValue>>();
+  private readonly llm: LlmProvider;
+  private readonly defaultModel: string;
+  private fired = new WeakSet<Command>();
+  private checking = false;
+  private readonly opCache = new Map<string, OpHandler | null>();
+
+  constructor(ws: Workspace, opts: RuntimeOptions) {
+    this.ws = ws;
+    this.llm = opts.llm;
+    this.defaultModel = opts.defaultModel;
+    this.reset();
+  }
+
+  /** Readuce starea la declarațiile `📌` inițiale. */
+  reset(): void {
+    this.state.clear();
+    this.fired = new WeakSet();
+    const ctx: Ctx = { run: newRun("", "RESET"), self: null, scope: null };
+    for (const entity of this.ws.entities.values()) {
+      const agent = this.ws.agentOf(entity.cmd);
+      const decls = agent
+        ? agent.declarations(this.ws)
+        : commandsOf(this.ws.children(entity.cmd)).filter((c) => !c.step);
+      const scoped = { ...ctx, self: agent ?? null, scope: entity.id };
+      for (const c of decls.filter((c) => c.emoji === E.state))
+        this.assign(c, scoped);
+    }
+  }
+
+  /** Pornire (§5.2): comenzile de top cu `➡️` din `index.kn`. */
+  async start(): Promise<RunResult> {
+    const run = newRun("", "START");
+    const status = await this.steps(this.ws.body, {
+      run,
+      self: null,
+      scope: null,
+    });
+    return result(status, run);
+  }
+
+  /** Un mesaj din consolă: evenimentul `INPUT`, trimis agentului activ. */
+  async input(agent: Agent, text: string): Promise<RunResult> {
+    const run = newRun(text, "INPUT");
+    const ctx: Ctx = { run, self: agent, scope: agent.key };
+    const rules = agent.rules(this.ws).filter((r) => eventOf(r) === "INPUT");
+    let status: Status = "success";
+    if (rules.length === 0) {
+      this.log(
+        ctx,
+        `👤 ${agent.name}: nicio regulă pentru INPUT → răspuns direct`,
+      );
+      status = await this.step(DEFAULT_REPLY, ctx);
+    } else {
+      for (const rule of rules) {
+        if ((await this.react(rule, ctx)) === "failure") status = "failure";
+      }
+    }
+    const replies = run.messages.filter(
+      (m) => m.from === agent.name && m.to === USER_NAME,
+    );
+    if (replies.length) {
+      agent.history.push({ role: "user", content: text });
+      for (const m of replies)
+        agent.history.push({ role: "assistant", content: m.text });
+    }
+    return result(status, run);
+  }
+
+  /** Rulează un agent (pașii lui) sau un 📄/📑 (pașii din corp). */
+  async run(target: Agent | Entity): Promise<RunResult> {
+    const run = newRun("", "RUN");
+    const ctx: Ctx = { run, self: null, scope: null };
+    const status =
+      target instanceof Agent
+        ? await this.runAgent(target, ctx)
+        : await this.block(target.cmd, ctx);
+    return result(status, run);
+  }
+
+  /** Variabilele unei entități, ca obiect simplu. */
+  stateOf(owner: string): Record<string, StateValue> {
+    return Object.fromEntries(this.state.get(owner) ?? []);
+  }
+
+  // ── Pași ──────────────────────────────────────────────────────────────
+
+  private async steps(nodes: Node[], ctx: Ctx): Promise<Status> {
+    for (const node of nodes) {
+      if (node.kind === "call") {
+        if ((await this.call(node.target, ctx)) === "failure") return "failure";
+      } else if (node.step) {
+        if ((await this.step(node, ctx)) === "failure") return "failure";
+      }
+    }
+    return "success";
+  }
+
+  private async step(cmd: Command, ctx: Ctx): Promise<Status> {
+    if (ctx.run.depth > MAX_DEPTH) {
+      this.log(ctx, `⚠ execuție prea adâncă (o buclă de evenimente?) — opresc`);
+      return "failure";
+    }
+    switch (cmd.emoji) {
+      case E.agent: {
+        const agent = this.ws.agentOf(cmd);
+        if (!agent) {
+          this.log(ctx, `👤 ${titleOf(cmd)}: e un template, nu rulează`);
+          return "success";
+        }
+        return this.runAgent(agent, ctx);
+      }
+      case E.paper:
+      case E.fragment:
+        return this.block(cmd, ctx);
+      case E.state: {
+        const change = this.assign(cmd, ctx);
+        if (!change) return "failure";
+        this.log(ctx, `📌 ${change}`);
+        await this.checkConditions(ctx.run);
+        return "success";
+      }
+      case E.signal:
+        await this.emit(
+          attrText(cmd, "event") ?? "",
+          refId(getAttr(cmd, "listener")),
+          ctx,
+        );
+        return "success";
+      case E.message:
+        return this.say(cmd, ctx);
+      case E.op:
+        return this.op(cmd, ctx);
+      case E.select:
+        return this.select(cmd, ctx);
+      case E.anchor:
+        return this.react(cmd, ctx);
+      default:
+        this.log(ctx, `${cmd.emoji} ${titleOf(cmd)} (fațetă: nimic de rulat)`);
+        return "success";
+    }
+  }
+
+  private async runAgent(agent: Agent, parent: Ctx): Promise<Status> {
+    const ctx: Ctx = { ...parent, self: agent, scope: agent.key };
+    this.log(ctx, `👤 ${agent.name}`);
+    return this.nested(ctx, () => this.steps(agent.steps(this.ws), ctx));
+  }
+
+  /** Pașii din corpul unui 📄 / 📑. */
+  private async block(cmd: Command, parent: Ctx): Promise<Status> {
+    const id = refId(getAttr(cmd, "id"));
+    const ctx: Ctx = { ...parent, scope: id ?? parent.scope };
+    this.log(ctx, `${cmd.emoji} ${titleOf(cmd)}`);
+    return this.nested(ctx, () => this.steps(this.ws.children(cmd), ctx));
+  }
+
+  /** `➡️ @ID`: rulează pașii unui fragment (sau ai unui agent). */
+  private async call(target: Ref, ctx: Ctx): Promise<Status> {
+    const id = target.ref.at(-1)!;
+    const entity = this.ws.entities.get(id);
+    if (!entity) {
+      this.log(ctx, `➡️ @${id} ✗ (nu există)`);
+      return "failure";
+    }
+    const agent = this.ws.agentOf(entity.cmd);
+    if (agent) return this.runAgent(agent, ctx);
+    this.log(ctx, `➡️ @${id}`);
+    return this.nested(ctx, () =>
+      this.steps(this.ws.children(entity.cmd), ctx),
+    );
+  }
+
+  /** `📌(set: "X", value: ...)`: schimbă o variabilă (implicit a entității curente). */
+  private assign(cmd: Command, ctx: Ctx): string | null {
+    const key = attrText(cmd, "set");
+    const value = this.evaluate(getAttr(cmd, "value") ?? true, ctx) ?? "";
+    const owner = refId(getAttr(cmd, "target")) ?? ctx.scope;
+    if (!owner || !key) return null;
+    this.setVar(owner, key, value);
+    return `${owner}::${key} = ${JSON.stringify(value)}`;
+  }
+
+  private setVar(owner: string, key: string, value: StateValue): void {
+    let vars = this.state.get(owner);
+    if (!vars) this.state.set(owner, (vars = new Map()));
+    vars.set(key, value);
+  }
+
+  // ── Evenimente și reguli ──────────────────────────────────────────────
+
+  /** `📡`: trimite evenimentul abonaților canalului (sau tuturor agenților). */
+  private async emit(
+    event: string,
+    listener: string | undefined,
+    ctx: Ctx,
+  ): Promise<void> {
+    const recipients = listener
+      ? this.subscribers(listener)
+      : [...this.ws.agents.values()];
+    this.log(
+      ctx,
+      `📡 ${event}${listener ? ` → @${listener}` : ""} (${recipients.length === 1 ? "1 abonat" : `${recipients.length} abonați`})`,
+    );
+    await this.nested(ctx, async () => {
+      for (const agent of recipients) {
+        for (const rule of agent.rules(this.ws)) {
+          if (eventOf(rule) === event)
+            await this.react(rule, { ...ctx, self: agent, scope: agent.key });
+        }
+      }
+      return "success";
+    });
+  }
+
+  private subscribers(listener: string): Agent[] {
+    const channel = this.ws.entities.get(listener);
+    return (channel?.cmd.data ?? [])
+      .map((v) => (isRef(v) ? this.ws.agents.get(v.ref.at(-1)!) : undefined))
+      .filter((a): a is Agent => !!a);
+  }
+
+  /** O regulă: `⚓️` (condiția decide) sau `🔀` (prima ancoră potrivită). */
+  private async react(rule: Command, ctx: Ctx): Promise<Status> {
+    if (rule.emoji === E.select) return this.select(rule, ctx);
+    const condition = getAttr(rule, "condition");
+    const who = ctx.self ? `${ctx.self.name} · ` : "";
+    const label = [
+      attrText(rule, "event") && `event ${attrText(rule, "event")}`,
+      condition !== undefined && printExpr(condition),
+    ]
+      .filter(Boolean)
+      .join(", ");
+    if (condition !== undefined && !truthy(this.evaluate(condition, ctx))) {
+      this.log(ctx, `⚓️ ${who}${label} ✗`);
+      return "failure";
+    }
+    this.log(ctx, `⚓️ ${who}${label || "fără condiție"} ✓`);
+    return this.nested(ctx, () => this.steps(this.ws.children(rule), ctx));
+  }
+
+  /** `🔀`: verifică ancorele în ordine și o rulează pe prima potrivită. */
+  private async select(cmd: Command, ctx: Ctx): Promise<Status> {
+    const anchors = commandsOf(this.ws.children(cmd)).filter(
+      (c) => c.emoji === E.anchor,
+    );
+    const who = ctx.self ? ` ${ctx.self.name}` : "";
+    for (const [i, anchor] of anchors.entries()) {
+      const condition = getAttr(anchor, "condition");
+      if (condition !== undefined && !truthy(this.evaluate(condition, ctx)))
+        continue;
+      this.log(
+        ctx,
+        `🔀${who}: ramura ${i + 1}/${anchors.length} (${condition === undefined ? "altfel" : printExpr(condition)})`,
+      );
+      return this.nested(ctx, () => this.steps(this.ws.children(anchor), ctx));
+    }
+    this.log(ctx, `🔀${who}: nicio ramură potrivită`);
+    return "failure";
+  }
+
+  /** Regulile doar cu `condition:` rulează o dată, când condiția devine adevărată. */
+  private async checkConditions(run: Run): Promise<void> {
+    if (this.checking) return;
+    this.checking = true;
+    try {
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const agent of this.ws.agents.values()) {
+          for (const rule of agent.rules(this.ws)) {
+            if (
+              rule.emoji !== E.anchor ||
+              attrText(rule, "event") !== undefined ||
+              this.fired.has(rule)
+            )
+              continue;
+            const ctx: Ctx = { run, self: agent, scope: agent.key };
+            if (!truthy(this.evaluate(getAttr(rule, "condition")!, ctx)))
+              continue;
+            this.fired.add(rule);
+            changed = true;
+            await this.react(rule, ctx);
+          }
+        }
+      }
+    } finally {
+      this.checking = false;
+    }
+  }
+
+  // ── Mesaje ────────────────────────────────────────────────────────────
+
+  /** `💬`: cu `📂` spune textul exact; fără, generează cu LLM-ul. */
+  private async say(cmd: Command, ctx: Ctx): Promise<Status> {
+    const agent = ctx.self;
+    const from = agent?.name ?? "—";
+    const recipient = this.recipient(getAttr(cmd, "to"), ctx);
+    const to = recipientName(recipient);
+    const type = attrText(cmd, "type");
+    const content = commandsOf(cmd.body ?? []).find(
+      (c) => c.emoji === E.content,
+    );
+
+    let text: string;
+    if (content) {
+      text = (content.data ?? []).map((v) => show(v)).join("\n");
+      this.log(ctx, `💬 ${from} → ${to} (📂 text fix)`);
+    } else {
+      if (!agent) {
+        this.log(ctx, `💬 fără agent: nu am pentru cine genera`);
+        return "failure";
+      }
+      const model = agent.model ?? this.defaultModel;
+      const prompt = buildPrompt({
+        ws: this.ws,
+        agent,
+        message: cmd,
+        to: recipient,
+        context: ctx.run.context,
+        state: this.stateOf(agent.key),
+      });
+      const messages: ChatMessage[] = [
+        { role: "system", content: prompt },
+        ...(recipient.kind === "user" ? agent.history : []),
+        {
+          role: "user",
+          content:
+            ctx.run.event === "INPUT"
+              ? ctx.run.input
+              : `(Scena continuă: ${ctx.run.event}.) Scrie mesajul.`,
+        },
+      ];
+      this.log(ctx, `💬 ${from} → ${to} (LLM · ${model})`);
+      ctx.run.prompts.push({ agent: from, model, messages });
+      text = await this.llm.complete({ model, messages });
+    }
+    ctx.run.messages.push({
+      from,
+      to,
+      ...(type && { type }),
+      text,
+      generated: !content,
+    });
+    return "success";
+  }
+
+  private recipient(to: Expr | undefined, ctx: Ctx): Recipient {
+    const id = refId(to);
+    if (!id || id === "USER") return { kind: "user" };
+    if (id === "GLOBAL") return { kind: "global" };
+    if (id === "SELF" || id === ctx.self?.key) return { kind: "self" };
+    const agent = this.ws.agents.get(id);
+    const entity = this.ws.entities.get(id);
+    return {
+      kind: "other",
+      name: agent?.name ?? (entity ? titleOf(entity.cmd) : id),
+    };
+  }
+
+  // ── Operații ──────────────────────────────────────────────────────────
+
+  /** `🧬(op: "NUME", ...)`: un handler încorporat sau `ops/<nume>.ts` din workspace. */
+  private async op(cmd: Command, ctx: Ctx): Promise<Status> {
+    const name = (attrText(cmd, "op") ?? "").toUpperCase();
+    const args: Record<string, StateValue> = {};
+    for (const a of cmd.attrs ?? []) {
+      if (a.key === "op") continue;
+      const v = this.evaluate(a.value, ctx);
+      if (v !== undefined) args[a.key] = v;
+    }
+    const handler = ops.get(name) ?? (await this.loadOp(name, ctx));
+    if (!handler) {
+      this.log(ctx, `🧬 ${name} (fără handler: pas narativ)`);
+      return "success";
+    }
+    const status = (await handler(this.opContext(ctx), args)) ?? "success";
+    this.log(
+      ctx,
+      `🧬 ${name}${args.target ? ` @${args.target}` : ""} ${mark(status)}`,
+    );
+    return status;
+  }
+
+  private opContext(ctx: Ctx): OpContext {
+    return {
+      self: ctx.scope,
+      workspace: this.ws,
+      get: (key, owner) => this.state.get(owner ?? ctx.scope ?? "")?.get(key),
+      set: async (key, value, owner) => {
+        const o = owner ?? ctx.scope;
+        if (!o) return;
+        this.setVar(o, key, value);
+        this.log(ctx, `  📌 ${o}::${key} = ${JSON.stringify(value)}`);
+        await this.checkConditions(ctx.run);
+      },
+      recall: (id) => {
+        const entity = this.ws.entities.get(id.replace(/^@/, ""));
+        if (!entity) return false;
+        if (!ctx.run.context.includes(entity)) ctx.run.context.push(entity);
+        return true;
+      },
+      emit: (event, listener) => this.emit(event, listener, ctx),
+      log: (text) => this.log(ctx, `  ${text}`),
+    };
+  }
+
+  private async loadOp(name: string, ctx: Ctx): Promise<OpHandler | null> {
+    const file = join(this.ws.root, "ops", `${name.toLowerCase()}.ts`);
+    if (!existsSync(file)) return null;
+    const key = `${file}?v=${statSync(file).mtimeMs}`;
+    if (!this.opCache.has(key)) {
+      try {
+        const mod = (await import(
+          `${pathToFileURL(file).href}?v=${statSync(file).mtimeMs}`
+        )) as { default?: unknown };
+        this.opCache.set(
+          key,
+          typeof mod.default === "function" ? (mod.default as OpHandler) : null,
+        );
+        if (typeof mod.default !== "function")
+          this.log(ctx, `⚠ ${this.ws.rel(file)} nu exportă o funcție default`);
+      } catch (err) {
+        this.log(ctx, `⚠ ${this.ws.rel(file)}: ${(err as Error).message}`);
+        this.opCache.set(key, null);
+      }
+    }
+    return this.opCache.get(key) ?? null;
+  }
+
+  // ── Expresii ──────────────────────────────────────────────────────────
+
+  evaluate(e: Expr, ctx: Ctx): StateValue | undefined {
+    if (typeof e !== "object") return e;
+    if (isRef(e)) return this.resolve(e.ref, ctx);
+    switch (e.op) {
+      case "and":
+        return e.args.every((a) => truthy(this.evaluate(a, ctx)));
+      case "or":
+        return e.args.some((a) => truthy(this.evaluate(a, ctx)));
+      case "not":
+        return !truthy(this.evaluate(e.arg, ctx));
+    }
+    const left = this.evaluate(e.left, ctx);
+    if (e.op === "has") {
+      const id = refId(e.right);
+      if (id && this.ws.entities.has(id))
+        return this.ws.glossary.mentions(String(left ?? ""), id);
+      return normalize(String(left ?? "")).includes(
+        normalize(String(this.evaluate(e.right, ctx) ?? "")),
+      );
+    }
+    const right = this.evaluate(e.right, ctx);
+    switch (e.op) {
+      case "~":
+        try {
+          return new RegExp(String(right ?? ""), "iu").test(String(left ?? ""));
+        } catch {
+          this.log(ctx, `⚠ expresie regulată invalidă: ${String(right)}`);
+          return false;
+        }
+      case "==":
+        return equal(left, right);
+      case "!=":
+        return !equal(left, right);
+      case ">":
+        return Number(left) > Number(right);
+      case "<":
+        return Number(left) < Number(right);
+      case ">=":
+        return Number(left) >= Number(right);
+      case "<=":
+        return Number(left) <= Number(right);
+    }
+  }
+
+  /**
+   * `@INPUT` = mesajul curent; `@SELF` = agentul; `@ID` = id-ul (sau o variabilă
+   * a entității curente); `@A::@X` = variabila X a lui A.
+   */
+  private resolve(ref: string[], ctx: Ctx): StateValue | undefined {
+    const [head = "", ...rest] = ref;
+    if (rest.length === 0) {
+      if (head === "INPUT") return ctx.run.input;
+      if (head === "SELF") return ctx.self?.key ?? ctx.scope ?? undefined;
+      if (this.ws.entities.has(head) || this.ws.agents.has(head)) return head;
+      return this.state.get(ctx.scope ?? "")?.get(head) ?? head;
+    }
+    const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
+    return this.state.get(owner)?.get(rest.join("::"));
+  }
+
+  // ── Trace ─────────────────────────────────────────────────────────────
+
+  private log(ctx: Ctx, line: string): void {
+    ctx.run.trace.push(`${"  ".repeat(ctx.run.depth)}${line}`);
+  }
+
+  private async nested(ctx: Ctx, fn: () => Promise<Status>): Promise<Status> {
+    ctx.run.depth++;
+    try {
+      return await fn();
+    } finally {
+      ctx.run.depth--;
+    }
+  }
+}
+
+const USER_NAME = "utilizator";
+
+function recipientName(r: Recipient): string {
+  switch (r.kind) {
+    case "user":
+      return USER_NAME;
+    case "global":
+      return "toți";
+    case "self":
+      return "sine";
+    case "other":
+      return r.name;
+  }
+}
+
+function newRun(input: string, event: string): Run {
+  return {
+    input,
+    event,
+    context: [],
+    trace: [],
+    messages: [],
+    prompts: [],
+    depth: 0,
+  };
+}
+
+function result(status: Status, run: Run): RunResult {
+  return {
+    status,
+    messages: run.messages,
+    trace: run.trace,
+    prompts: run.prompts,
+  };
+}
+
+/** Evenimentul unei reguli: `⚓️(event: ...)` sau `🔀(on: ...)`. */
+function eventOf(rule: Command): string | undefined {
+  return attrText(rule, rule.emoji === E.select ? "on" : "event");
+}
+
+/** `@ID` dintr-o expresie (ultimul segment al unei căi). */
+function refId(e: Expr | undefined): string | undefined {
+  return e !== undefined && isRef(e) ? e.ref.at(-1) : undefined;
+}
+
+function truthy(v: StateValue | undefined): boolean {
+  return v !== undefined && v !== false && v !== 0 && v !== "";
+}
+
+function equal(a: StateValue | undefined, b: StateValue | undefined): boolean {
+  if (typeof a === "number" || typeof b === "number")
+    return Number(a) === Number(b);
+  return String(a ?? "") === String(b ?? "");
+}
+
+const mark = (s: Status) => (s === "success" ? "✓" : "✗");

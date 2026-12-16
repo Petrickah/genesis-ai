@@ -71,28 +71,35 @@ export class OpenRouterProvider implements LlmProvider {
 // ── Mock ─────────────────────────────────────────────────────────────────
 
 /**
- * LLM fals, determinist: descrie ce ar fi primit modelul. Folosit automat
+ * LLM fals, determinist: rezumă ce ar fi primit modelul. Folosit automat
  * când lipsește OPENROUTER_API_KEY și în teste.
  */
 export class MockProvider implements LlmProvider {
   readonly name = "mock";
 
   async complete({ model, messages }: CompletionRequest): Promise<string> {
-    const system = messages
-      .filter((m) => m.role === "system")
-      .map((m) => m.content);
+    const system = messages.find((m) => m.role === "system")?.content ?? "";
+    const lines = system.split("\n");
     const user = messages.findLast((m) => m.role === "user")?.content ?? "";
-    const task = system.find((s) => s.startsWith("Sarcina:"));
-    const context = system.find((s) => s.startsWith("Context:"));
+    const data = lines[lines.indexOf("Date:") + 1];
+    let context = 0;
+    if (lines.includes("Date:") && data) {
+      try {
+        context =
+          (JSON.parse(data) as { context?: unknown[] }).context?.length ?? 0;
+      } catch {
+        // blocul de date nu e JSON: nu contează pentru mock
+      }
+    }
     return [
-      `[mock · ${model}]`,
-      task ? `  ${task}` : null,
-      context
-        ? `  Context: ${context.split("\n").filter((l) => l.startsWith("- [")).length} element(e)`
-        : null,
+      `[mock · ${model}] ${lines[0] ?? ""}`,
+      ...lines
+        .filter((l) => l.startsWith("Instrucțiune:"))
+        .map((l) => `  ${l}`),
+      context ? `  Context: ${context} element(e)` : null,
       `  Mesaj: ${user}`,
     ]
-      .filter(Boolean)
+      .filter((l) => l !== null)
       .join("\n");
   }
 }

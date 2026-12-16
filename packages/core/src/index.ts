@@ -1,19 +1,38 @@
-export { Agent, type AgentRunOptions, type AgentRunResult } from "./agent.ts";
-export {
-  actions,
-  tick,
-  type ActionHandler,
-  type Blackboard,
-  type RunEnv,
-  type Status,
-} from "./behavior.ts";
+export { Agent, isRule } from "./agent.ts";
+export * from "./frontmatter.ts";
 export * from "./llm.ts";
 export {
+  buildPrompt,
+  type PromptInput,
+  type Recipient,
+  type StateValue,
+} from "./prompt.ts";
+export {
+  ops,
+  Runtime,
+  type Message,
+  type OpContext,
+  type OpHandler,
+  type PromptRecord,
+  type RunResult,
+  type RuntimeOptions,
+  type Status,
+} from "./runtime.ts";
+export {
+  attrText,
+  commandsOf,
+  E,
   Glossary,
   Habitat,
+  humanize,
+  INDEX_FILE,
   isWorkspace,
+  keysOf,
   loadWorkspace,
   normalize,
+  show,
+  titleOf,
+  Workspace,
+  type Entity,
   type GlossaryEntry,
-  type Workspace,
 } from "./workspace.ts";

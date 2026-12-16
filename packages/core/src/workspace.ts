@@ -1,88 +1,321 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import {
-  getAttributeStrings,
+  getAttr,
+  getId,
+  isRef,
   KnSyntaxError,
   parse,
-  type ConceptDecl,
-  type PaperDecl,
-} from "@genesis/kn-dsl/legacy";
+  type Command,
+  type Node,
+  type Value,
+} from "@genesis/kn-dsl";
 import { Agent } from "./agent.ts";
+import { parseFrontmatter } from "./frontmatter.ts";
+
+/** Punctul de pornire al unui workspace. */
+export const INDEX_FILE = "index.kn";
+
+/** Emoji-urile nucleului, fără variation selector (așa apar în AST). */
+export const E = {
+  paper: "📄",
+  concept: "🧠",
+  agent: "👤",
+  fragment: "📑",
+  keys: "🔑",
+  note: "📝",
+  content: "📂",
+  state: "📌",
+  anchor: "⚓",
+  select: "🔀",
+  channel: "🛰",
+  signal: "📡",
+  message: "💬",
+  op: "🧬",
+  link: "🔗",
+  tone: "🎭",
+} as const;
+
+/** O comandă cu `id`: poate fi referită cu `@ID` de oriunde din workspace. */
+export interface Entity {
+  id: string;
+  cmd: Command;
+  /** Fișierul .kn în care e scrisă comanda. */
+  file: string;
+  /** Cea mai apropiată comandă-părinte cu `id`. */
+  parent: Entity | null;
+  /** Textul fișierului .md legat cu `file:` (fără frontmatter). */
+  content?: string;
+  /** Calea fișierului .md legat. */
+  contentFile?: string;
+}
+
+/** Comenzile dintr-o listă de noduri (fără apeluri `➡️ @ID`). */
+export function commandsOf(nodes: readonly Node[]): Command[] {
+  return nodes.filter((n): n is Command => n.kind === "command");
+}
+
+/** Afișarea unei valori: `@A::@B` pentru referințe. */
+export function show(v: Value | undefined): string {
+  if (v === undefined) return "";
+  return isRef(v) ? v.ref.map((r) => `@${r}`).join("::") : String(v);
+}
+
+/** Valoarea unui atribut, dacă e șir. */
+export function attrText(cmd: Command, key: string): string | undefined {
+  const v = getAttr(cmd, key);
+  return typeof v === "string" ? v : undefined;
+}
+
+/** Numele unei comenzi: prima valoare text din atribute („Krakoa” în `🧠(concept: "Krakoa")`). */
+export function titleOf(cmd: Command): string {
+  const attr = cmd.attrs?.find((a) => typeof a.value === "string");
+  return (attr?.value as string | undefined) ?? getId(cmd) ?? cmd.emoji;
+}
+
+/** `@InsulaVie` → „Insula Vie”, `@HOUSE_OF_X` → „HOUSE OF X”. */
+export function humanize(name: string): string {
+  return name
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")
+    .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2")
+    .replace(/_/g, " ");
+}
+
+/** Termenii `🔑[ ... ]` ai unei comenzi, în formă citibilă. */
+export function keysOf(cmd: Command): string[] {
+  return commandsOf(cmd.body ?? [])
+    .filter((c) => c.emoji === E.keys)
+    .flatMap((c) => c.data ?? [])
+    .map((v) => (isRef(v) ? humanize(v.ref.at(-1)!) : String(v)));
+}
 
 /**
- * Workspace-ul utilizatorului — dosarul în care rulează `genesis`:
- *
- *   agents/            🧬 agenți (.kn)
- *   habitats/<temă>/   💡 concepte și 📄 papers (.kn)
+ * Workspace-ul: dosarul cu `index.kn`. Se încarcă pornind de la index și
+ * urmând legăturile `file:` (docs/kn-dsl.md §6). Un fișier nelegat nu intră în joc.
  */
-export interface Workspace {
-  root: string;
-  agents: Map<string, Agent>;
-  habitats: Map<string, Habitat>;
-  /** Probleme la încărcare (erori de sintaxă, declarații puse greșit). Nu opresc încărcarea. */
-  problems: string[];
+export class Workspace {
+  readonly root: string;
+  readonly entities = new Map<string, Entity>();
+  /** Agenții (`👤(agent: ...)`), după `id` (sau nume, dacă nu au id). */
+  readonly agents = new Map<string, Agent>();
+  /** Habitatele, după `id`. */
+  readonly habitats = new Map<string, Habitat>();
+  /** Fișierele .kn și .md legate din index (căi absolute). */
+  readonly linked = new Set<string>();
+  /** Probleme la încărcare. Nu opresc încărcarea. */
+  readonly problems: string[] = [];
+  /** Comenzile de top din `index.kn`. */
+  body: Node[] = [];
+  /** Glosarul întregului workspace (folosit de `has`). */
+  glossary = new Glossary([]);
+
+  private readonly imports = new WeakMap<Command, Node[]>();
+  private readonly files = new WeakMap<Command, string>();
+  private readonly contents = new WeakMap<
+    Command,
+    { file: string; text: string }
+  >();
+  private readonly habitatRoots = new WeakSet<Command>();
+  private readonly agentsByCmd = new WeakMap<Command, Agent>();
+  private readonly habitatEntities: Entity[] = [];
+
+  private constructor(root: string) {
+    this.root = root;
+  }
+
+  static async load(root: string): Promise<Workspace> {
+    const ws = new Workspace(root);
+    const index = join(root, INDEX_FILE);
+    if (!existsSync(index)) {
+      ws.problems.push(`Lipsește ${INDEX_FILE} în ${root}`);
+      return ws;
+    }
+    ws.body = await ws.loadFile(index, []);
+    ws.register(ws.body, null);
+    for (const entity of ws.habitatEntities)
+      ws.habitats.set(entity.id, new Habitat(ws, entity));
+    ws.glossary = new Glossary(
+      [...ws.entities.values()].map((e) => ({
+        id: e.id,
+        labels: [titleOf(e.cmd), ...keysOf(e.cmd)],
+      })),
+    );
+    return ws;
+  }
+
+  /** Corpul unei comenzi, cu tot ce a importat prin `file:`. */
+  children(cmd: Command): Node[] {
+    const imported = this.imports.get(cmd);
+    return imported ? [...(cmd.body ?? []), ...imported] : (cmd.body ?? []);
+  }
+
+  /** Fișierul .kn în care e scrisă o comandă. */
+  fileOf(cmd: Command): string {
+    return this.files.get(cmd) ?? join(this.root, INDEX_FILE);
+  }
+
+  agentOf(cmd: Command): Agent | undefined {
+    return this.agentsByCmd.get(cmd);
+  }
+
+  rel(path: string): string {
+    return relative(this.root, path) || ".";
+  }
+
+  /** Caută un agent după id (`@X` sau `X`) ori după nume (fără majuscule, prefix). */
+  findAgent(query: string): Agent | undefined {
+    return findByName(this.agents, query, (a) => a.name);
+  }
+
+  findHabitat(query: string): Habitat | undefined {
+    return findByName(this.habitats, query, (h) => h.name);
+  }
+
+  findEntity(query: string): Entity | undefined {
+    return findByName(this.entities, query, (e) => titleOf(e.cmd));
+  }
+
+  /** Fișierele .kn și .md din workspace pe care nu le leagă nimic. */
+  async unlinkedFiles(): Promise<string[]> {
+    const entries = await readdir(this.root, {
+      recursive: true,
+      withFileTypes: true,
+    });
+    return entries
+      .filter((e) => e.isFile() && /\.(kn|md)$/.test(e.name))
+      .map((e) => join(e.parentPath, e.name))
+      .filter((p) => !/(^|\/)(node_modules|ops|\.[^/]+)\//.test(this.rel(p)))
+      .filter((p) => !this.linked.has(p))
+      .sort();
+  }
+
+  // ── Încărcare ─────────────────────────────────────────────────────────
+
+  private async loadFile(file: string, stack: string[]): Promise<Node[]> {
+    if (stack.includes(file)) {
+      this.problems.push(
+        `Import circular: ${[...stack, file].map((f) => this.rel(f)).join(" → ")}`,
+      );
+      return [];
+    }
+    this.linked.add(file);
+    let body: Node[];
+    try {
+      body = parse(await readFile(file, "utf8"), this.rel(file)).body;
+    } catch (err) {
+      if (err instanceof KnSyntaxError) {
+        this.problems.push(err.format());
+        return [];
+      }
+      throw err;
+    }
+    // Un 📄 fără ➡️ la începutul unui fișier importat e indexul unui habitat.
+    if (stack.length > 0) {
+      for (const cmd of commandsOf(body)) {
+        if (cmd.emoji === E.paper && !cmd.step) this.habitatRoots.add(cmd);
+      }
+    }
+    await this.resolveLinks(body, file, [...stack, file]);
+    return body;
+  }
+
+  private async resolveLinks(
+    nodes: Node[],
+    file: string,
+    stack: string[],
+  ): Promise<void> {
+    for (const cmd of commandsOf(nodes)) {
+      this.files.set(cmd, file);
+      const link = attrText(cmd, "file");
+      if (link !== undefined) await this.follow(cmd, link, file, stack);
+      if (cmd.body) await this.resolveLinks(cmd.body, file, stack);
+    }
+  }
+
+  /** `file:` → .md = conținut, .kn sau dosar = import. */
+  private async follow(
+    cmd: Command,
+    link: string,
+    file: string,
+    stack: string[],
+  ): Promise<void> {
+    const target = resolve(dirname(file), link);
+    const where = `${this.rel(file)}:${cmd.span?.line ?? "?"}`;
+    if (!existsSync(target)) {
+      this.problems.push(`${where}: file: "${link}" nu există`);
+      return;
+    }
+    if (statSync(target).isDirectory()) {
+      const nodes: Node[] = [];
+      for (const f of await knFiles(target))
+        nodes.push(...(await this.loadFile(f, stack)));
+      this.imports.set(cmd, nodes);
+    } else if (target.endsWith(".kn")) {
+      this.imports.set(cmd, await this.loadFile(target, stack));
+    } else if (target.endsWith(".md")) {
+      this.linked.add(target);
+      const { data, body } = parseFrontmatter(await readFile(target, "utf8"));
+      this.contents.set(cmd, { file: target, text: body.trim() });
+      const id = getId(cmd);
+      if (typeof data.id === "string" && id && data.id !== id)
+        this.problems.push(
+          `${where}: ${this.rel(target)} are id: ${data.id}, dar intrarea are @${id}`,
+        );
+    } else {
+      this.problems.push(
+        `${where}: nu știu să leg «${link}» (doar .kn, .md sau un dosar)`,
+      );
+    }
+  }
+
+  private register(nodes: Node[], parent: Entity | null): void {
+    for (const cmd of commandsOf(nodes)) {
+      const id = getId(cmd);
+      let scope = parent;
+      if (id) {
+        const existing = this.entities.get(id);
+        if (existing) {
+          this.problems.push(
+            `@${id} e declarat de două ori: ${this.rel(existing.file)}:${existing.cmd.span?.line} și ${this.rel(this.fileOf(cmd))}:${cmd.span?.line}`,
+          );
+        } else {
+          const content = this.contents.get(cmd);
+          scope = {
+            id,
+            cmd,
+            file: this.fileOf(cmd),
+            parent,
+            ...(content && {
+              content: content.text,
+              contentFile: content.file,
+            }),
+          };
+          this.entities.set(id, scope);
+        }
+      }
+      if (cmd.emoji === E.agent && attrText(cmd, "agent") !== undefined) {
+        const agent = new Agent(cmd, this.fileOf(cmd));
+        this.agents.set(agent.key, agent);
+        this.agentsByCmd.set(cmd, agent);
+      }
+      if (this.habitatRoots.has(cmd) && scope?.cmd === cmd)
+        this.habitatEntities.push(scope);
+      this.register(this.children(cmd), scope);
+    }
+  }
+}
+
+/** Încarcă workspace-ul din dosarul `root` (care conține `index.kn`). */
+export function loadWorkspace(root: string): Promise<Workspace> {
+  return Workspace.load(root);
 }
 
 export function isWorkspace(dir: string): boolean {
-  return existsSync(join(dir, "agents")) || existsSync(join(dir, "habitats"));
+  return existsSync(join(dir, INDEX_FILE));
 }
 
-export async function loadWorkspace(root: string): Promise<Workspace> {
-  const ws: Workspace = {
-    root,
-    agents: new Map(),
-    habitats: new Map(),
-    problems: [],
-  };
-
-  for (const file of await findKnFiles(join(root, "agents"))) {
-    for (const decl of await parseFile(file, ws)) {
-      if (decl.kind === "agent")
-        ws.agents.set(decl.name, new Agent(decl, file));
-      else
-        ws.problems.push(
-          `${relative(root, file)}: «${decl.name}» (${decl.kind}) ar trebui să stea într-un habitat`,
-        );
-    }
-  }
-
-  const habitatsDir = join(root, "habitats");
-  const entries = existsSync(habitatsDir)
-    ? await readdir(habitatsDir, { withFileTypes: true })
-    : [];
-  for (const entry of entries
-    .filter((e) => e.isDirectory())
-    .sort((a, b) => a.name.localeCompare(b.name))) {
-    const habitat = new Habitat(entry.name, join(habitatsDir, entry.name));
-    for (const file of await findKnFiles(habitat.dir)) {
-      for (const decl of await parseFile(file, ws)) {
-        if (decl.kind === "agent")
-          ws.agents.set(decl.name, new Agent(decl, file));
-        else habitat.add(decl);
-      }
-    }
-    ws.habitats.set(habitat.name, habitat);
-  }
-
-  return ws;
-}
-
-async function parseFile(file: string, ws: Workspace) {
-  const source = await readFile(file, "utf8");
-  try {
-    return parse(source, relative(ws.root, file)).declarations;
-  } catch (err) {
-    if (err instanceof KnSyntaxError) {
-      ws.problems.push(err.format());
-      return [];
-    }
-    throw err;
-  }
-}
-
-async function findKnFiles(dir: string): Promise<string[]> {
-  if (!existsSync(dir)) return [];
+async function knFiles(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
   return entries
     .filter((e) => e.isFile() && e.name.endsWith(".kn"))
@@ -90,88 +323,112 @@ async function findKnFiles(dir: string): Promise<string[]> {
     .sort();
 }
 
+function findByName<T>(
+  map: Map<string, T>,
+  query: string,
+  name: (item: T) => string,
+): T | undefined {
+  const q = query.replace(/^@/, "");
+  const exact = map.get(q);
+  if (exact) return exact;
+  const n = normalize(q);
+  if (!n) return undefined;
+  const items = [...map.values()];
+  return (
+    items.find((i) => normalize(name(i)) === n) ??
+    items.find((i) => normalize(name(i)).startsWith(n))
+  );
+}
+
 // ── Habitat ──────────────────────────────────────────────────────────────
 
-/** Un habitat = o temă: colecție de concepte și white papers, indexată de un glosar. */
+/**
+ * Un habitat = o temă: un 📄 cu propriul fișier index. Intrările lui (🧠, 📑, ...)
+ * leagă fișiere markdown, iar din cheile 🔑 se construiește glosarul.
+ */
 export class Habitat {
-  readonly name: string;
-  readonly dir: string;
-  readonly concepts = new Map<string, ConceptDecl>();
-  readonly papers = new Map<string, PaperDecl>();
-  private cachedGlossary: Glossary | null = null;
+  readonly entity: Entity;
+  readonly entries: Entity[];
+  readonly glossary: Glossary;
 
-  constructor(name: string, dir: string) {
-    this.name = name;
-    this.dir = dir;
+  constructor(ws: Workspace, entity: Entity) {
+    this.entity = entity;
+    this.entries = [...ws.entities.values()].filter((e) => {
+      for (let p = e.parent; p; p = p.parent) if (p === entity) return true;
+      return false;
+    });
+    this.glossary = new Glossary(
+      this.entries.map((e) => ({
+        id: e.id,
+        labels: [titleOf(e.cmd), ...keysOf(e.cmd)],
+      })),
+    );
   }
 
-  add(decl: ConceptDecl | PaperDecl): void {
-    if (decl.kind === "concept") this.concepts.set(decl.name, decl);
-    else this.papers.set(decl.name, decl);
-    this.cachedGlossary = null;
+  get id(): string {
+    return this.entity.id;
   }
 
-  get glossary(): Glossary {
-    this.cachedGlossary ??= new Glossary(this.concepts.values());
-    return this.cachedGlossary;
+  get name(): string {
+    return titleOf(this.entity.cmd);
+  }
+
+  /** Fișierul index al habitatului. */
+  get file(): string {
+    return this.entity.file;
   }
 }
 
 // ── Glosar ───────────────────────────────────────────────────────────────
 
-/** Normalizează un termen: fără diacritice, litere mici, spații comprimate. */
+/** Normalizează un termen: fără diacritice, litere mici, doar litere și cifre. */
 export function normalize(text: string): string {
   return text
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
-    .replace(/[\s_-]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
 
 export interface GlossaryEntry {
-  /** Termenul normalizat (id sau alias). */
+  /** Termenul normalizat. */
   term: string;
   /** Forma originală, pentru afișare. */
   label: string;
-  conceptId: string;
+  /** Intrarea la care duce termenul. */
+  id: string;
 }
 
 /**
- * Glosarul unui habitat: indexează fiecare concept după id și aliasuri,
- * ca să poată fi recunoscut în textul utilizatorului.
+ * Glosarul: fiecare termen (titlul intrării și cheile ei 🔑) duce la un `id`,
+ * ca intrarea să fie recunoscută în textul utilizatorului.
  */
 export class Glossary {
   readonly entries: GlossaryEntry[] = [];
 
-  constructor(concepts: Iterable<ConceptDecl>) {
-    for (const concept of concepts) {
-      for (const label of [
-        concept.name,
-        ...getAttributeStrings(concept, "aliases"),
-      ]) {
-        this.entries.push({
-          term: normalize(label),
-          label,
-          conceptId: concept.name,
-        });
+  constructor(items: Iterable<{ id: string; labels: string[] }>) {
+    for (const { id, labels } of items) {
+      for (const label of new Set(labels)) {
+        const term = normalize(label);
+        if (term) this.entries.push({ term, label, id });
       }
     }
-    // termenii lungi primii, ca „insula krakoa” să fie preferat lui „krakoa”
+    // termenii lungi primii, ca „insula vie” să fie găsit înaintea lui „insula”
     this.entries.sort((a, b) => b.term.length - a.term.length);
   }
 
-  /** Id-urile conceptelor menționate în text (fără duplicate, în ordinea găsirii). */
+  /** Id-urile intrărilor menționate în text (fără duplicate, în ordinea găsirii). */
   match(text: string): string[] {
-    const haystack = ` ${normalize(text).replace(/[^\p{L}\p{N} ]/gu, " ")} `;
+    const haystack = ` ${normalize(text)} `;
     const found = new Set<string>();
     for (const entry of this.entries) {
-      if (haystack.includes(` ${entry.term} `)) found.add(entry.conceptId);
+      if (haystack.includes(` ${entry.term} `)) found.add(entry.id);
     }
     return [...found];
   }
 
-  mentions(text: string, conceptId: string): boolean {
-    return this.match(text).includes(conceptId);
+  mentions(text: string, id: string): boolean {
+    return this.match(text).includes(id);
   }
 }

@@ -1,15 +1,22 @@
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import chalk from "chalk";
 import {
   KnSyntaxError,
   loadGrammar,
   outline,
   parse,
+  printNode,
   stripSpans,
 } from "@genesis/kn-dsl";
-import { getAttributeStrings, legacyGrammar } from "./legacy.ts";
-import type { Session } from "./repl.ts";
+import {
+  frontmatterToEntry,
+  indexNote,
+  keysOf,
+  parseFrontmatter,
+  titleOf,
+} from "@genesis/core";
+import { showResult, type Session } from "./repl.ts";
 
 export interface Command {
   usage: string;
@@ -19,11 +26,17 @@ export interface Command {
 
 const out = (...lines: string[]) => console.log(lines.join("\n"));
 const active = (yes: boolean) => (yes ? chalk.green("●") : chalk.dim("○"));
+const errorText = (err: unknown) =>
+  err instanceof KnSyntaxError
+    ? err.format()
+    : err instanceof Error
+      ? err.message
+      : String(err);
 
 function requireHabitat(session: Session) {
   if (!session.habitat)
     out(
-      chalk.yellow("Niciun habitat activ. Creează unul în habitats/<nume>/."),
+      chalk.yellow("Niciun habitat activ. Leagă un 📄 cu propriul index.kn."),
     );
   return session.habitat;
 }
@@ -34,9 +47,14 @@ export const commands: Record<string, Command> = {
     description: "Lista comenzilor",
     async run() {
       for (const cmd of Object.values(commands)) {
-        out(`  ${chalk.cyan(cmd.usage.padEnd(18))} ${cmd.description}`);
+        out(`  ${chalk.cyan(cmd.usage.padEnd(24))} ${cmd.description}`);
       }
-      out("", chalk.dim("  Orice alt text este trimis agentului activ."));
+      out(
+        "",
+        chalk.dim(
+          "  Orice alt text e trimis agentului activ (evenimentul INPUT).",
+        ),
+      );
     },
   },
 
@@ -48,21 +66,21 @@ export const commands: Record<string, Command> = {
         return out(chalk.dim("  (niciun habitat)"));
       for (const h of session.ws.habitats.values()) {
         out(
-          `  ${active(h === session.habitat)} ${chalk.bold(h.name)} ${chalk.dim(`💡${h.concepts.size} 📄${h.papers.size}`)}`,
+          `  ${active(h === session.habitat)} 📄 ${chalk.bold(h.name)} ${chalk.dim(`@${h.id} · ${h.entries.length} intrări · ${session.ws.rel(h.file)}`)}`,
         );
       }
     },
   },
 
   habitat: {
-    usage: "/habitat <nume>",
+    usage: "/habitat <nume|@id>",
     description: "Schimbă habitatul activ",
     async run(session, [name]) {
-      const habitat = name ? session.ws.habitats.get(name) : undefined;
+      const habitat = name ? session.ws.findHabitat(name) : undefined;
       if (!habitat)
         return out(chalk.red(`Habitat necunoscut: ${name ?? "(lipsă)"}`));
       session.habitat = habitat;
-      out(`Habitat activ: ${chalk.bold(habitat.name)}`);
+      out(`Habitat activ: 📄 ${chalk.bold(habitat.name)}`);
     },
   },
 
@@ -73,57 +91,47 @@ export const commands: Record<string, Command> = {
       if (session.ws.agents.size === 0)
         return out(chalk.dim("  (niciun agent)"));
       for (const a of session.ws.agents.values()) {
+        const events = a.events(session.ws);
+        const info = [
+          a.id ? `@${a.id}` : null,
+          a.model ?? null,
+          events.length ? `reacționează la: ${events.join(", ")}` : null,
+          session.ws.rel(a.file),
+        ].filter(Boolean);
         out(
-          `  ${active(a === session.agent)} 🧬 ${chalk.bold(a.name)} ${chalk.dim(`${a.role} · ${a.model(session.defaultModel)}`)}`,
+          `  ${active(a === session.agent)} 👤 ${chalk.bold(a.name)} ${chalk.dim(info.join(" · "))}`,
         );
       }
     },
   },
 
   agent: {
-    usage: "/agent <nume>",
+    usage: "/agent <nume|@id>",
     description: "Schimbă agentul activ",
     async run(session, [name]) {
-      const agent = name ? session.ws.agents.get(name) : undefined;
+      const agent = name ? session.ws.findAgent(name) : undefined;
       if (!agent)
         return out(chalk.red(`Agent necunoscut: ${name ?? "(lipsă)"}`));
       session.agent = agent;
-      out(`Agent activ: 🧬 ${chalk.bold(agent.name)}`);
+      out(`Agent activ: 👤 ${chalk.bold(agent.name)}`);
     },
   },
 
-  concepts: {
-    usage: "/concepts",
-    description: "Conceptele habitatului activ",
+  entries: {
+    usage: "/entries",
+    description: "Intrările habitatului activ",
     async run(session) {
       const habitat = requireHabitat(session);
       if (!habitat) return;
-      for (const c of habitat.concepts.values()) {
-        const tags = getAttributeStrings(c, "tags")
-          .map((t) => `#${t}`)
-          .join(" ");
+      if (!habitat.entries.length) return out(chalk.dim("  (nicio intrare)"));
+      for (const e of habitat.entries) {
+        const keys = keysOf(e.cmd);
+        const file = e.contentFile
+          ? chalk.dim(` → ${session.ws.rel(e.contentFile)}`)
+          : "";
         out(
-          `  💡 ${chalk.bold(c.name)} ${chalk.dim(tags)}`,
-          chalk.dim(`     ${c.text.replace(/\s+/g, " ")}`),
-        );
-      }
-    },
-  },
-
-  papers: {
-    usage: "/papers",
-    description: "White papers din habitatul activ",
-    async run(session) {
-      const habitat = requireHabitat(session);
-      if (!habitat) return;
-      for (const p of habitat.papers.values()) {
-        const title = getAttributeStrings(p, "title")[0] ?? p.name;
-        const refs = getAttributeStrings(p, "concepts")
-          .map((c) => `💡${c}`)
-          .join(" ");
-        out(
-          `  📄 ${chalk.bold(title)} ${chalk.dim(`(${p.name})`)}`,
-          `     ${refs}`,
+          `  ${e.cmd.emoji} ${chalk.bold(titleOf(e.cmd))} ${chalk.dim(`@${e.id}`)}${file}`,
+          ...(keys.length ? [chalk.dim(`     🔑 ${keys.join(", ")}`)] : []),
         );
       }
     },
@@ -139,13 +147,119 @@ export const commands: Record<string, Command> = {
         a.term.localeCompare(b.term),
       );
       for (const e of entries)
-        out(`  ${e.label.padEnd(22)} ${chalk.dim("→")} 💡${e.conceptId}`);
+        out(`  ${e.label.padEnd(28)} ${chalk.dim("→")} @${e.id}`);
+    },
+  },
+
+  run: {
+    usage: "/run <@id|nume>",
+    description:
+      "Rulează o scenă (📄), un fragment sau un agent, de la starea inițială",
+    async run(session, [name]) {
+      if (!name) return out(chalk.red("Folosire: /run <@id|nume>"));
+      const target = session.ws.findAgent(name) ?? session.ws.findEntity(name);
+      if (!target) return out(chalk.red(`Nu găsesc «${name}»`));
+      session.runtime.reset();
+      const result = await session.runtime.run(target);
+      showResult(session, result);
+      if (!result.messages.length)
+        out(
+          chalk.dim(`(nimeni n-a spus nimic — ${result.status}; vezi /trace)`),
+        );
+    },
+  },
+
+  state: {
+    usage: "/state",
+    description: "Variabilele 📌 din runtime",
+    async run(session) {
+      const { state } = session.runtime;
+      if (state.size === 0) return out(chalk.dim("  (nicio variabilă)"));
+      for (const [owner, vars] of state) {
+        out(`  @${chalk.bold(owner)}`);
+        for (const [key, value] of vars)
+          out(`     ${key} ${chalk.dim("=")} ${JSON.stringify(value)}`);
+      }
+    },
+  },
+
+  trace: {
+    usage: "/trace",
+    description: "Arată/ascunde drumul prin behavior tree",
+    async run(session) {
+      session.showTrace = !session.showTrace;
+      out(`Trace: ${session.showTrace ? "pornit" : "oprit"}`);
+    },
+  },
+
+  prompt: {
+    usage: "/prompt",
+    description: "Ce s-a trimis la LLM ultima dată",
+    async run(session) {
+      if (!session.lastPrompts.length)
+        return out(chalk.dim("  (niciun apel la LLM până acum)"));
+      for (const p of session.lastPrompts) {
+        out(chalk.cyan(`── 👤 ${p.agent} · ${p.model}`));
+        for (const m of p.messages)
+          out(chalk.dim(`[${m.role}]`), m.content, "");
+      }
+    },
+  },
+
+  index: {
+    usage: "/index [add <fișier.md>]",
+    description:
+      "Fișierele nelegate; add = indexează un .md în habitatul activ",
+    async run(session, [sub, path]) {
+      if (sub === "add") {
+        const habitat = requireHabitat(session);
+        if (!habitat) return;
+        if (!path) return out(chalk.red("Folosire: /index add <fișier.md>"));
+        const file = resolve(session.ws.root, path);
+        const { entry, indexFile } = await indexNote(
+          habitat.file,
+          habitat.id,
+          file,
+        );
+        out(
+          chalk.green(`Adăugat în ${session.ws.rel(indexFile)}:`),
+          printNode(entry, "    "),
+        );
+        await session.reload();
+        return;
+      }
+      const files = await session.ws.unlinkedFiles();
+      if (!files.length)
+        return out(chalk.dim("  Toate fișierele sunt legate."));
+      out(chalk.dim(`  ${files.length} fișiere nelegate de index.kn:`));
+      for (const file of files.slice(0, 30)) {
+        out(`  ${session.ws.rel(file)}`);
+        if (!file.endsWith(".md")) continue;
+        const { data } = parseFrontmatter(await readFile(file, "utf8"));
+        try {
+          const entry = frontmatterToEntry(
+            data,
+            session.habitat
+              ? relative(resolve(session.habitat.file, ".."), file)
+              : undefined,
+          );
+          out(chalk.dim(printNode(entry, "      ")));
+        } catch {
+          // fără frontmatter complet: doar îl listăm
+        }
+      }
+      if (files.length > 30) out(chalk.dim(`  … și încă ${files.length - 30}`));
+      out(
+        chalk.dim(
+          "  Un .md cu frontmatter (concept/fragment, id, keys, summary) se adaugă cu /index add <fișier>.",
+        ),
+      );
     },
   },
 
   parse: {
     usage: "/parse <fișier> [json]",
-    description: "Parsează un .kn (v0.2): arborele, sau forma JSON",
+    description: "Parsează un .kn: arborele, sau forma JSON",
     async run(_session, [path, format]) {
       if (!path) return out(chalk.red("Folosire: /parse <fișier.kn> [json]"));
       try {
@@ -157,37 +271,25 @@ export const commands: Record<string, Command> = {
             : outline(program),
         );
       } catch (err) {
-        out(
-          chalk.red(err instanceof KnSyntaxError ? err.format() : String(err)),
-        );
+        out(chalk.red(errorText(err)));
       }
-    },
-  },
-
-  trace: {
-    usage: "/trace",
-    description: "Arată/ascunde execuția behavior tree-ului",
-    async run(session) {
-      session.showTrace = !session.showTrace;
-      out(`Trace: ${session.showTrace ? "pornit" : "oprit"}`);
     },
   },
 
   reload: {
     usage: "/reload",
-    description: "Reîncarcă gramatica KN-DSL și fișierele .kn",
+    description: "Reîncarcă gramatica KN-DSL și workspace-ul",
     async run(session) {
       try {
         loadGrammar();
-        legacyGrammar();
       } catch (err) {
-        out(chalk.red(err instanceof Error ? err.message : String(err)));
+        out(chalk.red(errorText(err)));
         out(chalk.yellow("Gramatica veche rămâne activă."));
       }
       await session.reload();
       reportProblems(session);
       out(
-        `Reîncărcat: ${session.ws.agents.size} agenți, ${session.ws.habitats.size} habitate.`,
+        `Reîncărcat: ${session.ws.agents.size} agenți, ${session.ws.habitats.size} habitate, ${session.ws.entities.size} intrări.`,
       );
     },
   },

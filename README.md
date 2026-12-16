@@ -9,7 +9,7 @@ Utilizatorul aduce informație; agenții o organizează pe **habitate** (teme), 
 ```sh
 pnpm install
 cp .env.example .env     # opțional: OPENROUTER_API_KEY (fără ea rulează cu un LLM mock)
-pnpm dev                 # creează ./workspace din examples/krakoa și deschide consola
+pnpm dev                 # creează ./workspace din docs/examples și deschide consola
 ```
 
 Comanda `genesis` global: `cd packages/cli && pnpm link --global`, apoi `genesis init` într-un
@@ -28,58 +28,51 @@ dosar gol și `genesis` pentru a porni consola.
 ```text
 packages/
   kn-dsl/   @genesis/kn-dsl   gramatica Peggy (grammar/kn.peggy), AST, printer
-  core/     @genesis/core     workspace, habitate, glosar, behavior tree, LLM (OpenRouter / mock)
+  core/     @genesis/core     workspace, habitate, glosar, behavior tree, prompt, LLM
   cli/      @genesis/cli      comanda `genesis` (REPL)
-examples/krakoa/              workspace demo
+docs/
+  kn-dsl.md                   specificația limbajului
+  examples/                   workspace de exemple (folosit și de `pnpm dev` și `genesis init`)
 ```
 
-Un **workspace** (dosarul în care rulezi `genesis`):
+Un **workspace** e un dosar cu un `index.kn`. GenesisAI pornește de la el și urmează legăturile
+`file:`: un `.kn` sau un dosar se importă, un `.md` e conținutul intrării care îl leagă.
 
 ```text
-agents/              🧬 agenți
-habitats/<temă>/     💡 concepte și 📄 white papers
+index.kn             📄 indexul: punctul de pornire
+agents/*.kn          👤 agenți (oriunde, dacă sunt legați din index)
+habitat-x/index.kn   📄 indexul unei teme: intrări 🧠 / 📑 cu chei 🔑 pentru glosar
+habitat-x/notes/*.md conținutul intrărilor
+ops/<nume>.ts        operații 🧬 proprii, în TypeScript
 .env                 opțional
 ```
 
 ## KN-DSL pe scurt
 
-Fiecare comandă începe cu un emoji și/sau un cuvânt cheie (`🔀 select`, `🔀` și `select`
-sunt echivalente).
-
-| Emoji | Cuvânt cheie | Rol                                             |
-| ----- | ------------ | ----------------------------------------------- |
-| 💡    | `concept`    | informație atomică                              |
-| 📄    | `paper`      | fișă care leagă concepte                        |
-| 🧬    | `agent`      | persona + comportament                          |
-| 📜    | `persona`    | promptul de sistem al agentului                 |
-| 🔀    | `select`     | rulează copiii până la primul succes            |
-| ➡️    | `sequence`   | rulează copiii, se oprește la primul eșec       |
-| ❓    | `when`       | condiție: `input ~ "regex"`, `input has 💡id`   |
-| ⚡    | `do`         | acțiune: `ask "..."`, `say "..."`, `recall 💡id` |
+Specificația completă: [docs/kn-dsl.md](docs/kn-dsl.md). Fiecare comandă are aceeași formă:
+`[➡️] EMOJI(atribute) [ date ] { corp }`. Fără `➡️`, comanda descrie; cu `➡️`, e un pas.
 
 ```kn
-💡 concept krakoa {
-  @aliases "insula vie"
-  """Krakoa este o insulă-mutant vie."""
-}
+➡️ 👤(agent: "Cypher", id: @GEN_AGT_CYPHER, model: "openai/gpt-4o-mini") {
+    🔑[ @Limbaj, @Traducere ]
+    🧩(stance: "Analitic") [ "Concis", "Răspunde în română" ]
 
-🧬 agent Cypher {
-  @model "openai/gpt-4o-mini"
-  📜 persona """Ești Cypher, mutantul care înțelege orice limbaj."""
-
-  🔀 select {
-    ➡️ sequence {
-      ❓ input has 💡krakoa
-      ⚡ recall 💡krakoa
-      ⚡ ask "Explică folosind contextul."
+    🔀(on: "INPUT") {
+        ⚓️(condition: @INPUT has @KRK_CON_KRAKOA) {
+            ➡️ 🧬(op: "RECALL", target: @KRK_CON_KRAKOA)
+            ➡️ 💬(type: "Reply", to: @USER) {
+                📝[ "Explică folosind conceptele din context." ]
+            }
+        }
+        ⚓️ {
+            ➡️ 💬(type: "Reply", to: @USER)
+        }
     }
-    ⚡ ask "Răspunde la cererea utilizatorului."
-  }
 }
 ```
 
-Alte elemente: atribute `@nume valoare, valoare`, text multi-linie `"""..."""`, comentarii `#`,
-referințe `💡id` / `📄id` / `🧬Nume` (emoji lipit de nume).
+LLM-ul nu vede niciodată sintaxa KN: primește un prompt descriptiv, construit din identitatea
+agentului (`/prompt` îl arată).
 
 ## Extinderea limbajului
 
@@ -87,15 +80,29 @@ Sintaxa e definită în [packages/kn-dsl/grammar/kn.peggy](packages/kn-dsl/gramm
 Parserul se generează din gramatică la pornire și din nou la `/reload`. Poți edita gramatica
 cu consola deschisă: dacă are o eroare, rămâne activă versiunea anterioară.
 
-- **Acțiune nouă** (`⚡ summarize ...`): doar un handler în `actions` din
-  [packages/core/src/behavior.ts](packages/core/src/behavior.ts). Gramatica nu se schimbă.
-- **Construcție nouă** (un nod sau o declarație): o regulă în `kn.peggy` (pașii sunt descriși
-  în antetul fișierului), tipul în `src/ast.ts` și execuția în `behavior.ts`.
+- **Fațetă nouă** (orice emoji în afara nucleului): nu cere cod. Apare în prompt în forma
+  generică; un șablon mai frumos se adaugă în
+  [packages/core/src/prompt.ts](packages/core/src/prompt.ts).
+- **Operație nouă** `🧬(op: "X")`: `ops/x.ts` în workspace, sau în `ops` din
+  [packages/core/src/runtime.ts](packages/core/src/runtime.ts).
+- **Comandă de nucleu nouă**: execuția ei în `Runtime.step` din `runtime.ts`.
 
-Ca un nume de regulă să nu ascundă locul exact al erorii, dă nume (`Ident "identificator"`)
-doar regulilor mici, nu celor mari ca `Node` sau `Declaration`.
+Ca un nume de regulă să nu ascundă locul exact al erorii, dă nume (`Emoji "emoji"`) doar
+regulilor mici, nu celor mari ca `Node` sau `Command`.
 
 ## Consola
 
-`/help`, `/habitats`, `/habitat <nume>`, `/agents`, `/agent <nume>`, `/concepts`, `/papers`,
-`/glossary`, `/parse <fișier>`, `/trace`, `/reload`, `/exit`. Orice alt text merge la agentul activ.
+| Comandă                    | Ce face                                                    |
+| -------------------------- | ---------------------------------------------------------- |
+| `/agents`, `/agent <nume>` | agenții; schimbă agentul activ                             |
+| `/habitats`, `/habitat`    | habitatele; schimbă habitatul activ                        |
+| `/entries`, `/glossary`    | intrările și glosarul habitatului activ                    |
+| `/run <@id>`               | rulează o scenă, un fragment sau un agent                  |
+| `/state`                   | variabilele 📌                                             |
+| `/trace`                   | arată drumul prin behavior tree                            |
+| `/prompt`                  | ce s-a trimis la LLM ultima dată                           |
+| `/index [add <fișier.md>]` | fișierele nelegate; indexează un .md după frontmatter      |
+| `/parse <fișier> [json]`   | arborele unui .kn sau forma lui JSON                       |
+| `/reload`, `/exit`         | reîncarcă gramatica și workspace-ul; ieșire                |
+
+Orice alt text merge la agentul activ, ca eveniment `INPUT`.

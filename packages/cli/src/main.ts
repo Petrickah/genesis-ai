@@ -8,7 +8,7 @@ import pkg from "../package.json" with { type: "json" };
 import { Session, startRepl } from "./repl.ts";
 
 const EXAMPLE = fileURLToPath(
-  new URL("../../../examples/krakoa", import.meta.url),
+  new URL("../../../docs/examples", import.meta.url),
 );
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -40,7 +40,9 @@ async function main(argv: string[]): Promise<void> {
     }
     cpSync(EXAMPLE, root, { recursive: true });
     console.log(
-      chalk.green("Workspace creat (agents/, habitats/). Rulează `genesis`."),
+      chalk.green(
+        "Workspace creat din exemplele KN-DSL (index.kn). Rulează `genesis`.",
+      ),
     );
     return;
   }
@@ -57,7 +59,7 @@ async function main(argv: string[]): Promise<void> {
       chalk.yellow(`Dosarul ${root} nu este un workspace GenesisAI.`),
     );
     console.log(
-      `Creează ${chalk.cyan("agents/")} și ${chalk.cyan("habitats/")}, sau rulează ${chalk.cyan("genesis init")}.`,
+      `Lipsește ${chalk.cyan("index.kn")}. Creează unul sau rulează ${chalk.cyan("genesis init")}.`,
     );
     process.exitCode = 1;
     return;
