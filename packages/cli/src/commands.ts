@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { relative, resolve } from "node:path";
+import { basename, relative, resolve } from "node:path";
 import chalk from "chalk";
 import {
   KnSyntaxError,
@@ -214,12 +214,10 @@ export const commands: Record<string, Command> = {
         const file = await saveSession(
           session.ws,
           session.runtime,
-          {
-            ...(session.habitat && { habitat: session.habitat.id }),
-            ...(session.agent && { agent: session.agent.key }),
-          },
-          name,
+          session.place(),
+          name ?? session.sessionName,
         );
+        session.saved(basename(file, ".kn"));
         return out(
           `Sesiune salvată: ${chalk.bold(session.ws.rel(file))} ` +
             chalk.dim(`(${session.runtime.journal.length} intrări în jurnal)`),
@@ -227,11 +225,9 @@ export const commands: Record<string, Command> = {
       }
       if (action === "load") {
         if (!name) return out(chalk.yellow("Folosire: /session load <nume>"));
-        const restored = await loadSession(
-          session.ws,
-          session.runtime,
-          sessionFile(session.ws, name),
-        );
+        const file = sessionFile(session.ws, name);
+        const restored = await loadSession(session.ws, session.runtime, file);
+        session.saved(basename(file, ".kn"));
         const habitat = restored.habitat
           ? session.ws.habitats.get(restored.habitat)
           : undefined;

@@ -257,6 +257,18 @@ cod (AST + printer), nu de LLM:
 - `sessions/` nu e legat din `index.kn` (și `/index` nu-l propune): o sesiune se încarcă doar
   la cerere. Fișierul se poate edita, de exemplu ca agenții să uite ceva din jurnal.
 - Ce nu mai există în workspace (un agent șters) apare ca avertisment; restul se reia.
+- La ieșire (`/exit`, Ctrl+C, Ctrl+D), dacă s-a întâmplat ceva de la ultima salvare, sesiunea
+  se salvează singură: sub numele ei, dacă a fost salvată sau reluată, altfel după dată (fără
+  să suprascrie o altă sesiune din același minut).
+
+**Amintiri.** Un agent care a fost de față (apare în jurnal, ca vorbitor sau destinatar) își
+amintește automat ce s-a întâmplat înainte despre ce pomenește mesajul din consolă. Termenii din
+glosar găsiți în mesaj (inclusiv titlurile scenelor, cheile `🔑` și alias-urile agenților) aleg
+din jurnal cel mult 8 intrări mai vechi, care ajung în `Date.memory`, cu instrucțiunea
+„Îți amintești ce s-a întâmplat înainte…”. Merge și fără `RECALL @JOURNAL`, și mai ales după
+`/session load`: „Mai e cald procesorul?” îi aduce lui Wuyang aminte de grătar. Un agent care n-a
+fost de față nu primește amintiri, iar o temă fără termen în glosar nu aduce nimic (de aceea
+Kernel Grill are `🔑[ @Grătar, @Procesor ]`).
 
 ### O scenă pornită de conversație
 

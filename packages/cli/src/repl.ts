@@ -1,14 +1,18 @@
+import { basename } from "node:path";
 import { createInterface } from "node:readline";
 import chalk from "chalk";
 import { commands, reportProblems } from "./commands.ts";
 import {
   loadWorkspace,
   Runtime,
+  saveSession,
+  type SessionPlace,
   type Agent,
   type Beat,
   type Habitat,
   type LlmProvider,
   type Message,
+  type JournalEntry,
   type PromptRecord,
   type RunResult,
   type Workspace,
@@ -23,6 +27,10 @@ export class Session {
   showTrace = false;
   /** Ce s-a trimis la LLM la ultima rulare (pentru `/prompt`). */
   lastPrompts: PromptRecord[] = [];
+  /** Numele sesiunii salvate sau reluate (la ieșire se salvează tot acolo). */
+  sessionName: string | undefined;
+  /** Ultima intrare din jurnal la ultima salvare: dacă e alta, sesiunea are ceva nou. */
+  savedAt: JournalEntry | undefined;
   readonly llm: LlmProvider;
   readonly defaultModel: string;
 
@@ -40,6 +48,25 @@ export class Session {
     defaultModel: string,
   ): Promise<Session> {
     return new Session(await loadWorkspace(root), llm, defaultModel);
+  }
+
+  /** Habitatul și agentul activ, pentru o sesiune salvată. */
+  place(): SessionPlace {
+    return {
+      ...(this.habitat && { habitat: this.habitat.id }),
+      ...(this.agent && { agent: this.agent.key }),
+    };
+  }
+
+  /** Ceva nou în jurnal de la ultima salvare sau reluare. */
+  get unsaved(): boolean {
+    return this.runtime.journal.at(-1) !== this.savedAt;
+  }
+
+  /** Marchează sesiunea ca salvată (sau tocmai reluată) sub un nume. */
+  saved(name: string): void {
+    this.sessionName = name;
+    this.savedAt = this.runtime.journal.at(-1);
   }
 
   async reload(): Promise<void> {
@@ -192,7 +219,28 @@ export async function startRepl(session: Session): Promise<void> {
     rl.prompt();
   }
   rl.close();
+  await autosave(session);
   console.log(chalk.dim("La revedere. Krakoa așteaptă."));
+}
+
+/** La ieșire: dacă s-a întâmplat ceva de la ultima salvare, sesiunea ajunge în sessions/. */
+async function autosave(session: Session): Promise<void> {
+  if (!session.unsaved) return;
+  try {
+    const file = await saveSession(
+      session.ws,
+      session.runtime,
+      session.place(),
+      session.sessionName,
+    );
+    console.log(
+      chalk.dim(
+        `Sesiunea s-a salvat în ${session.ws.rel(file)} (o reiei cu /session load ${basename(file, ".kn")}).`,
+      ),
+    );
+  } catch (err) {
+    console.log(chalk.red(`Sesiunea nu s-a putut salva: ${errorText(err)}`));
+  }
 }
 
 async function handle(session: Session, line: string): Promise<"exit" | void> {

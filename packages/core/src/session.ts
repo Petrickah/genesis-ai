@@ -38,7 +38,7 @@ export function sessionFileName(name: string | undefined, now: Date): string {
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/[^a-z0-9_]+/g, "-")
     .replace(/^-|-$/g, "");
   const pad = (n: number) => String(n).padStart(2, "0");
   const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
@@ -140,7 +140,13 @@ export async function saveSession(
 ): Promise<string> {
   const dir = join(ws.root, SESSIONS_DIR);
   await mkdir(dir, { recursive: true });
-  const file = join(dir, sessionFileName(name, now));
+  // fără nume, fișierul e după dată: nu suprascrie altă sesiune din același minut
+  let file = join(dir, sessionFileName(name, now));
+  for (let i = 2; !name && existsSync(file); i++)
+    file = join(
+      dir,
+      sessionFileName(undefined, now).replace(/\.kn$/, `-${i}.kn`),
+    );
   const title = name?.trim() || sessionFileName(undefined, now).slice(0, -3);
   await writeFile(file, print(sessionProgram(ws, rt, place, title, now)));
   return file;
@@ -157,13 +163,13 @@ export async function listSessions(ws: Workspace): Promise<string[]> {
     .reverse();
 }
 
-/** Găsește fișierul unei sesiuni după nume (cu sau fără `.kn`). */
+/** Găsește fișierul unei sesiuni: numele din `/session` (cu sau fără `.kn`) sau cel dat la salvare. */
 export function sessionFile(ws: Workspace, name: string): string {
-  return join(
-    ws.root,
-    SESSIONS_DIR,
-    name.endsWith(".kn") ? name : sessionFileName(name, new Date()),
-  );
+  const dir = join(ws.root, SESSIONS_DIR);
+  const exact = join(dir, name.endsWith(".kn") ? name : `${name}.kn`);
+  return existsSync(exact)
+    ? exact
+    : join(dir, sessionFileName(name, new Date()));
 }
 
 /**

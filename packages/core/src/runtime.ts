@@ -139,6 +139,8 @@ const JOURNAL_MAX = 200;
 const JOURNAL_RECALL = 10;
 /** Cât dintr-o replică intră în jurnal. */
 const JOURNAL_TEXT = 280;
+/** Câte amintiri primește un agent, cel mult (Date.memory). */
+const MEMORY_MAX = 8;
 
 /** Starea unei rulări (un mesaj din consolă sau `/run`). */
 interface Run {
@@ -148,6 +150,8 @@ interface Run {
   where: string;
   /** Jurnalul sesiunii (al runtime-ului): fiecare moment ajunge și acolo. */
   journal: JournalEntry[];
+  /** Intrările scrise de rularea asta (nu sunt amintiri). */
+  written: Set<JournalEntry>;
   /** `RECALL @JOURNAL`: câte intrări din jurnal intră în prompt. */
   journalRecalled?: number;
   /** Agentul căruia i-a scris utilizatorul (la `INPUT`). */
@@ -544,23 +548,29 @@ export class Runtime {
     const scenes = listener
       ? []
       : this.sceneRules.filter(({ rule }) => eventOf(rule) === event);
-    if (
-      automatic &&
-      !scenes.length &&
-      !recipients.some((a) =>
-        a.rules(this.ws).some((r) => eventOf(r) === event),
-      )
-    )
-      return;
-    this.log(
-      ctx,
-      `📡 ${event}${listener ? ` → @${listener}` : ""} (${recipients.length === 1 ? "1 abonat" : `${recipients.length} abonați`})`,
+    // cine chiar ascultă: agenții cu o regulă pentru eveniment, plus regulile scenelor
+    const listening = recipients.filter((a) =>
+      a.rules(this.ws).some((r) => eventOf(r) === event),
     );
+    if (automatic && !scenes.length && !listening.length) return;
+    const count = listening.length + scenes.length;
+    const header = `${"  ".repeat(ctx.run.depth)}📡 ${event}${listener ? ` → @${listener}` : ""} (${
+      listener
+        ? recipients.length === 1
+          ? "1 abonat"
+          : `${recipients.length} abonați`
+        : count === 1
+          ? "1 ascultă"
+          : `${count} ascultă`
+    })`;
+    // REPLY apare în trace doar dacă cineva chiar a reacționat (vezi react/select)
+    const at = ctx.run.trace.length;
+    if (!automatic) ctx.run.trace.push(header);
     const previous = ctx.run.lastEvent;
     if (!automatic) beat(ctx.run, { kind: "event", event });
     ctx.run.lastEvent = event;
     await this.nested(ctx, async () => {
-      for (const agent of recipients) {
+      for (const agent of listening) {
         for (const rule of agent.rules(this.ws)) {
           if (eventOf(rule) === event)
             await this.react(rule, {
@@ -575,7 +585,10 @@ export class Runtime {
         await this.react(rule, { ...ctx, self: null, scope, event: data });
       return "success";
     });
-    if (automatic) ctx.run.lastEvent = previous;
+    if (automatic) {
+      ctx.run.lastEvent = previous;
+      if (ctx.run.trace.length > at) ctx.run.trace.splice(at, 0, header);
+    }
   }
 
   private subscribers(listener: string): Agent[] {
@@ -609,7 +622,7 @@ export class Runtime {
       .filter(Boolean)
       .join(", ");
     if (condition !== undefined && !truthy(this.evaluate(condition, ctx))) {
-      this.log(ctx, `⚓️ ${who}${label} ✗`);
+      if (!quiet(ctx)) this.log(ctx, `⚓️ ${who}${label} ✗`);
       return "failure";
     }
     if (this.active.has(rule)) {
@@ -633,7 +646,11 @@ export class Runtime {
     const anchors = commandsOf(this.ws.children(cmd)).filter(
       (c) => c.emoji === E.anchor,
     );
-    const who = ctx.self ? ` ${ctx.self.name}` : "";
+    const who = ctx.self
+      ? ` ${ctx.self.name}`
+      : ctx.scope
+        ? ` ${this.nameOf(ctx.scope)}`
+        : "";
     for (const [i, anchor] of anchors.entries()) {
       const condition = getAttr(anchor, "condition");
       if (condition !== undefined && !truthy(this.evaluate(condition, ctx)))
@@ -644,7 +661,7 @@ export class Runtime {
       );
       return this.nested(ctx, () => this.steps(this.ws.children(anchor), ctx));
     }
-    this.log(ctx, `🔀${who}: nicio ramură potrivită`);
+    if (!quiet(ctx)) this.log(ctx, `🔀${who}: nicio ramură potrivită`);
     return "failure";
   }
 
@@ -733,6 +750,7 @@ export class Runtime {
             .slice(-ctx.run.journalRecalled)
             .map((j) => `[${j.where}] ${j.text}`),
         }),
+        ...((memory) => memory.length && { memory })(this.memories(agent, ctx)),
       });
       // răspunde direct unui mesaj din consolă (nu reacționează la un eveniment)
       const direct = ctx.run.event === "INPUT" && !ctx.event;
@@ -806,6 +824,46 @@ export class Runtime {
     // o replică schimbă jurnalul: regulile cu `@JOURNAL has ...` pot deveni adevărate
     await this.checkConditions(ctx.run);
     return "success";
+  }
+
+  /**
+   * Amintiri: ce s-a întâmplat înainte (în sesiune sau într-una reluată) despre ce
+   * pomenește mesajul din consolă. Le primește doar un agent care a fost de față,
+   * adică apare în jurnal; altfel n-ar avea de unde ști.
+   */
+  private memories(agent: Agent, ctx: Ctx): string[] {
+    if (!ctx.run.input) return [];
+    const topics = new Set(this.ws.glossary.match(ctx.run.input));
+    if (!topics.size) return [];
+    const names = agent.names;
+    const present = this.journal.some(
+      (j) =>
+        !ctx.run.written.has(j) &&
+        names.some(
+          (n) =>
+            j.text.startsWith(`${n} `) ||
+            j.text.startsWith(`${n}:`) ||
+            j.text.includes(`→ ${n}`),
+        ),
+    );
+    if (!present) return [];
+    // ce e deja în Date.journal nu se repetă
+    const recalled = new Set(
+      ctx.run.journalRecalled
+        ? this.journal.slice(-ctx.run.journalRecalled)
+        : [],
+    );
+    return this.journal
+      .filter(
+        (j) =>
+          !ctx.run.written.has(j) &&
+          !recalled.has(j) &&
+          this.ws.glossary
+            .match(`${j.where} ${j.text}`)
+            .some((id) => topics.has(id)),
+      )
+      .slice(-MEMORY_MAX)
+      .map((j) => `[${j.where}] ${j.text}`);
   }
 
   /** Evenimentul pentru LLM: chei mici, iar `from` devine numele agentului. */
@@ -1058,6 +1116,7 @@ function newRun(
     event,
     where,
     journal,
+    written: new Set(),
     context: [],
     trace: [],
     messages: [],
@@ -1100,7 +1159,9 @@ function beat(run: Run, b: NewBeat): void {
 
 /** O intrare în jurnalul sesiunii (cele vechi ies când se umple). */
 function record(run: Run, text: string): void {
-  run.journal.push({ where: run.where, text });
+  const entry = { where: run.where, text };
+  run.journal.push(entry);
+  run.written.add(entry);
   if (run.journal.length > JOURNAL_MAX)
     run.journal.splice(0, run.journal.length - JOURNAL_MAX);
 }
@@ -1149,3 +1210,6 @@ function equal(a: StateValue | undefined, b: StateValue | undefined): boolean {
 }
 
 const mark = (s: Status) => (s === "success" ? "✓" : "✗");
+
+/** O reacție la REPLY care nu se potrivește nu apare în trace: REPLY pleacă după fiecare replică. */
+const quiet = (ctx: Ctx) => ctx.event?.NAME === REPLY_EVENT;

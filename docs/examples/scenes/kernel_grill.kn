@@ -10,6 +10,7 @@
 # Wuyang, care îl răcește.
 
 ➡️ 📄(paper: "The Great Kernel Grill Disaster", id: @NEX_PAP_BBQ) {
+    🔑[ @Grătar, @Procesor ]
     🛰️(listener: "On Thermal Spike", id: @NEX_LST_THERMAL) [ @NEX_AGT_WUYA, @NEX_AGT_ANRAN ]
     📌(set: "STAGE", value: "QUIET")
 

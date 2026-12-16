@@ -47,6 +47,8 @@ export interface PromptInput {
   event?: Record<string, StateValue>;
   /** Ultimele intrări din jurnalul sesiunii, dacă a fost adus cu `RECALL @JOURNAL`. */
   journal?: string[];
+  /** Amintiri: intrări mai vechi din jurnal despre ce pomenește mesajul (automat). */
+  memory?: string[];
 }
 
 /** Cât text dintr-un .md intră în blocul de date. */
@@ -110,7 +112,16 @@ export function buildPrompt(p: PromptInput): string {
       ...voice.map((v) => `- „${v}”`),
     );
 
-  const message = [recipientLine(p.to), ...messageLines(p.message)];
+  // amintirile înaintea instrucțiunilor: formatul de răspuns (strofe) rămâne ultimul
+  const message = [
+    recipientLine(p.to),
+    ...(p.memory?.length
+      ? [
+          "Îți amintești ce s-a întâmplat înainte despre ce se vorbește acum (Date.memory); folosește-te de asta dacă e relevant.",
+        ]
+      : []),
+    ...messageLines(p.message),
+  ];
 
   const data: Record<string, unknown> = {};
   if (p.context.length)
@@ -120,6 +131,7 @@ export function buildPrompt(p: PromptInput): string {
       text: entityText(e),
     }));
   if (p.journal?.length) data.journal = p.journal;
+  if (p.memory?.length) data.memory = p.memory;
   if (Object.keys(p.state).length) data.state = p.state;
   if (p.event) data.event = p.event;
   if (p.scene) data.scene = p.scene;

@@ -431,6 +431,32 @@ describe("sesiuni salvate în sessions/", () => {
     assert.equal(sessionFileName(undefined, now), "2026-12-16_0905.kn");
   });
 
+  it("o sesiune cu numele din dată se găsește după numele din listă", async () => {
+    const dir = copyExamples();
+    const { ws, rt } = await runtime(dir);
+    await rt.input(ws.findAgent("anran")!, "salut");
+    const file = await saveSession(
+      ws,
+      rt,
+      {},
+      undefined,
+      new Date(2026, 11, 16, 9, 5),
+    );
+    assert.deepEqual(await listSessions(ws), ["2026-12-16_0905"]);
+    assert.equal(sessionFile(ws, "2026-12-16_0905"), file);
+    // aceeași dată, fără nume: alt fișier, nu îl suprascrie pe primul
+    const again = await saveSession(
+      ws,
+      rt,
+      {},
+      undefined,
+      new Date(2026, 11, 16, 9, 5),
+    );
+    assert.notEqual(again, file);
+    // cu numele ei, sesiunea se salvează tot acolo
+    assert.equal(await saveSession(ws, rt, {}, "2026-12-16_0905"), file);
+  });
+
   it("salvează și reia: stare, jurnal, conversații; povestea continuă", async () => {
     const dir = copyExamples();
     const first = await runtime(dir);
@@ -490,6 +516,51 @@ describe("sesiuni salvate în sessions/", () => {
       data,
       /Anran → Deadpool \(Outrage\): Wade! Evantaiele mele nu sunt de grătar!/,
     );
+  });
+
+  it("amintiri: într-o sesiune reluată, agenții de față recunosc ce pomenești", async () => {
+    const dir = copyExamples();
+    const first = await runtime(dir);
+    const anran = first.ws.findAgent("anran")!;
+    await first.rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    await first.rt.input(anran, "Unde ții evantaiele Zhuque?");
+    await saveSession(first.ws, first.rt, {}, "gratar");
+
+    const second = await runtime(dir);
+    await loadSession(second.ws, second.rt, sessionFile(second.ws, "gratar"));
+    // Wuyang n-are reguli pentru consolă (deci nici RECALL @JOURNAL), dar își amintește
+    const r = await second.rt.input(
+      second.ws.findAgent("wuyang")!,
+      "Mai e cald procesorul după grătar?",
+    );
+    const prompt = r.prompts[0]!.messages[0]!.content;
+    assert.match(prompt, /Îți amintești ce s-a întâmplat înainte/);
+    const memory = (
+      JSON.parse(prompt.split("Date:\n")[1]!) as { memory: string[] }
+    ).memory;
+    assert.ok(
+      memory.includes(
+        "[The Great Kernel Grill Disaster] Wuyang → Deadpool (Return): Wade, procesorul are 95 de grade! Rozmarinul e în kernel!",
+      ),
+    );
+    assert.ok(memory.length <= 8);
+    // mesajul curent nu e o amintire
+    assert.ok(!memory.some((m) => m.includes("Mai e cald procesorul")));
+
+    // Cypher n-a fost de față: nu-și amintește nimic
+    const c = await second.rt.input(
+      second.ws.findAgent("cypher")!,
+      "Ce s-a întâmplat la grătar?",
+    );
+    assert.doesNotMatch(c.prompts[0]!.messages[0]!.content, /"memory"/);
+  });
+
+  it("fără o temă recunoscută în mesaj, nicio amintire", async () => {
+    const { ws, rt } = await runtime();
+    const anran = ws.findAgent("anran")!;
+    await rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    const r = await rt.input(anran, "Bună dimineața!");
+    assert.doesNotMatch(r.prompts[0]!.messages[0]!.content, /"memory"/);
   });
 
   it("o regulă cu condiție deja adevărată nu pornește din nou la reluare", async () => {
