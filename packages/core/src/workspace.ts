@@ -176,7 +176,10 @@ export class Workspace {
     return findByName(this.entities, query, (e) => titleOf(e.cmd));
   }
 
-  /** Fișierele .kn și .md din workspace pe care nu le leagă nimic. */
+  /**
+   * Fișierele .kn și .md din workspace pe care nu le leagă nimic. Nu se uită în
+   * `archive/` (documente păstrate doar ca referință), `ops/`, `node_modules/` și dosarele ascunse.
+   */
   async unlinkedFiles(): Promise<string[]> {
     const entries = await readdir(this.root, {
       recursive: true,
@@ -185,7 +188,9 @@ export class Workspace {
     return entries
       .filter((e) => e.isFile() && /\.(kn|md)$/.test(e.name))
       .map((e) => join(e.parentPath, e.name))
-      .filter((p) => !/(^|\/)(node_modules|ops|\.[^/]+)\//.test(this.rel(p)))
+      .filter(
+        (p) => !/(^|\/)(node_modules|ops|archive|\.[^/]+)\//.test(this.rel(p)),
+      )
       .filter((p) => !this.linked.has(p))
       .sort();
   }

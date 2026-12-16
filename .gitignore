@@ -5,6 +5,9 @@ dist/
 # Workspace-ul local de lucru (habitate, agenți personali)
 workspace/
 
+# Fișiere scrise de macOS (Finder)
+.DS_Store
+
 # Secrete
 .env
 .env.*

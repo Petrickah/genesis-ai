@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,6 +95,8 @@ describe("workspace", () => {
   it("găsește fișierele nelegate", async () => {
     const dir = copyExamples();
     writeFileSync(join(dir, "habitat-mutants/notes/portal.md"), "# Porți\n");
+    mkdirSync(join(dir, "archive"));
+    writeFileSync(join(dir, "archive/vechi.md"), "# Doar referință\n");
     const { ws } = await runtime(dir);
     assert.deepEqual(
       (await ws.unlinkedFiles()).map((f) => ws.rel(f)),

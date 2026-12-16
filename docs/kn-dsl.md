@@ -221,6 +221,7 @@ Reguli de încărcare:
 - **Un habitat** e un `📄` cu propriul index: un `📄` fără `➡️` la începutul unui fișier importat.
   Din titlurile și cheile `🔑` ale intrărilor lui se construiește glosarul temei.
 - `/index` arată fișierele `.kn` și `.md` nelegate de nimic și propune intrări pentru ele.
+  Dosarul `archive/` e sărit: acolo stau documentele păstrate doar ca referință.
   `/index add <fișier.md>` rulează hook-ul de mai jos și adaugă intrarea în habitatul activ.
 
 Exemplu complet: [`docs/examples/`](examples/), cu [`index.kn`](examples/index.kn) ca punct de pornire.

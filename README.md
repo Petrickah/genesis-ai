@@ -44,6 +44,7 @@ agents/*.kn          👤 agenți (oriunde, dacă sunt legați din index)
 habitat-x/index.kn   📄 indexul unei teme: intrări 🧠 / 📑 cu chei 🔑 pentru glosar
 habitat-x/notes/*.md conținutul intrărilor
 ops/<nume>.ts        operații 🧬 proprii, în TypeScript
+archive/             referințe care nu se încarcă (/index nu le propune)
 .env                 opțional
 ```
 
