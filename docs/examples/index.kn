@@ -1,0 +1,11 @@
+# Indexul workspace-ului de exemple (KN-DSL v0.2)
+#
+# Punctul de pornire: GenesisAI citește acest fișier și urmează legăturile file:.
+# Un fișier .kn nelegat de aici nu se încarcă.
+
+📄(paper: "Exemple KN-DSL", id: @WORKSPACE) {
+    📄(paper: "Mutants", file: "habitat-mutants/index.kn")
+    📄(paper: "Consola", file: "cypher_console.kn")
+    📄(paper: "Scena: Jerusalem Protocol", file: "jerusalem_protocol.kn")
+    📄(paper: "Scena: Kernel Grill", file: "kernel_grill.kn")
+}

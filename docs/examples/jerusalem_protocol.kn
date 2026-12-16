@@ -8,11 +8,11 @@
     🔑[ @Krakoa, @Jerusalem, @Diplomacy, @CollectiveConsciousness, @Terraforming, @BioInfrastructure, @Sovereignty ]
     📝(type: "Description") [ "Zone speciale interconectate prin Conștiința Colectivă a Krakoa, capabile de terraformare pe orice sol." ]
     ⚖️(intent: "Policy") [ "Extinderea suveranității mutante prin infrastructură biologică." ]
+    📌(set: "STATUS", value: "ACTIVE")
 
+    # --- AGENȚI ȘI CANALE DE ASCULTARE ---
     🛰️(listener: "On Meeting", id: @KRK_LST_MEETING) [ @KRK_AGT_MAGN, @KRK_AGT_AMBS, @KRK_AGT_CUCK ]
     🛰️(listener: "On Negotiation", id: @KRK_LST_NEGOTIATION) [ @KRK_AGT_MAGN, @KRK_AGT_AMBS, @KRK_AGT_CUCK ]
-
-    📌(set: "STATUS", value: "ACTIVE")
 
     # --- ENTITĂȚI ȘI ACTIVE ---
     📍(node: "Jerusalem Habitat", id: @KRK_NOD_JERU) {

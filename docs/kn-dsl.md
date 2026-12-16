@@ -128,9 +128,9 @@ Regula de extindere: **o fațetă nouă nu cere cod. O comandă de nucleu nouă 
 
 ### Atributul `file:`
 
-Orice comandă poate primi `file: "cale/spre/fișier.md"`, relativ la fișierul `.kn`. Atunci
-conținutul ei stă în fișierul markdown, iar comanda din `.kn` rămâne o intrare de index:
-titlu, chei și un rezumat (§6).
+Orice comandă poate primi `file: "cale"`, relativ la fișierul `.kn`. Cu un `.md`, conținutul
+comenzii stă în fișierul markdown, iar comanda rămâne intrarea lui de index. Cu un `.kn` sau un
+dosar, comenzile de acolo sunt importate în corpul ei (§6).
 
 ## 5. Execuție
 
@@ -183,7 +183,9 @@ cum se leagă și unde e conținutul. Fișierele `.md` sunt **teritoriul**: text
 
 ```text
 workspace/
-├─ agents/cypher.kn            # agenți (pot sta în orice .kn)
+├─ index.kn                    # 📄 indexul workspace-ului: punctul de pornire
+├─ agents/
+│  └─ cypher.kn
 └─ habitats/
    └─ mutants/
       ├─ index.kn              # 📄 indexul habitatului
@@ -192,40 +194,90 @@ workspace/
          └─ hox-01.md
 ```
 
-- **Un habitat** e un dosar cu un `index.kn`, al cărui `📄` de top e indexul temei.
-- **Indexul** conține câte o intrare (`🧠`, `📑` …) pentru fiecare fișier `.md`, cu `file:`, chei `🔑`
-  și un rezumat `📝`. Din cheile `🔑` se construiește glosarul habitatului.
-- **Fișierele `.kn` pot sta oriunde** în workspace; GenesisAI le citește pe toate.
+### Legături cu `file:`
 
-Exemplu complet: [`docs/examples/habitat-mutants/`](examples/habitat-mutants/).
+Atributul `file:` spune „conținutul acestei comenzi stă în alt fișier”. Calea e relativă la
+fișierul `.kn` în care apare.
+
+| Ținta                 | Ce înseamnă                                                                |
+| --------------------- | -------------------------------------------------------------------------- |
+| `file: "notes/x.md"`  | textul comenzii e în fișierul markdown; comanda e intrarea lui de index    |
+| `file: "agents/x.kn"` | **import**: comenzile din acel fișier intră în corpul comenzii             |
+| `file: "agents/"`     | import pentru toate fișierele `.kn` din dosar                              |
+
+```kn
+# workspace/index.kn
+📄(paper: "Workspace", id: @WORKSPACE) {
+    📄(paper: "Echipa", file: "agents/")
+    📄(paper: "Mutants", file: "habitats/mutants/index.kn")
+}
+```
+
+Reguli de încărcare:
+
+- GenesisAI pornește de la `index.kn` din rădăcina workspace-ului și urmează legăturile `file:`.
+  Fișierele `.kn` pot sta oriunde, dar intră în joc doar dacă sunt legate de undeva.
+- **Un habitat** e un `📄` cu propriul index; din cheile `🔑` ale intrărilor lui se construiește
+  glosarul temei.
+- `/index` arată fișierele `.kn` și `.md` nelegate de nimic și propune intrări pentru ele.
+
+Exemplu complet: [`docs/examples/`](examples/), cu [`index.kn`](examples/index.kn) ca punct de pornire.
+
+### Forma JSON: același program, în ambele sensuri
+
+Pentru că există o singură formă de comandă, orice program KN are o formă JSON (sau YAML)
+echivalentă, cu un obiect pe comandă:
+
+```kn
+🧠(concept: "Krakoa", id: @KRK_CON_KRAKOA, file: "notes/krakoa.md") {
+    🔑[ @Krakoa, @InsulaVie ]
+}
+```
+
+```json
+{
+  "emoji": "🧠",
+  "attrs": { "concept": "Krakoa", "id": "@KRK_CON_KRAKOA", "file": "notes/krakoa.md" },
+  "body": [{ "emoji": "🔑", "data": ["@Krakoa", "@InsulaVie"] }]
+}
+```
+
+- **KN → JSON** face parserul.
+- **JSON → KN** face printerul. E un drum mecanic, pentru că fiecare câmp are un singur loc în sintaxă.
+- Se pierd doar comentariile și spațierea. De aceea GenesisAI nu rescrie niciodată un fișier
+  întreg: **inserează** doar intrarea nouă înaintea `}` de final a `📄`-ului, iar restul fișierului
+  rămâne cum l-ai scris.
 
 ### LLM-ul nu scrie și nu citește KN
 
 LLM-ul nu trebuie să știe sintaxa KN, iar asta e regulă, nu doar preferință:
 
 - **Spre LLM** pleacă JSON: identitatea agentului (Identity Matrix) și contextul (§7).
-- **De la LLM** vine JSON validat după o schemă. Codul GenesisAI îl transformă în KN.
+- **De la LLM** vin markdown cu frontmatter YAML, sau JSON, validate după o schemă. Codul
+  GenesisAI le transformă în KN.
 
-Exemplu: un agent creează o notiță nouă cu pasul `➡️ 🧬(op: "WRITE_NOTE", habitat: @HAB_MUTANTS)`.
+Exemplu: un agent creează o notiță cu pasul `➡️ 🧬(op: "WRITE_NOTE", habitat: @HAB_MUTANTS)`.
 
-1. LLM-ul primește cererea și răspunde **doar** cu:
-   ```json
-   {
-     "title": "Porțile Krakoei",
-     "kind": "concept",
-     "keys": ["Portal", "Teleportare"],
-     "summary": "Rețeaua de porți care leagă Krakoa de habitate.",
-     "markdown": "# Porțile Krakoei\n\n..."
-   }
+1. LLM-ul scrie un fișier markdown, cu intrarea de index în frontmatter, în formă simplă:
+   ```markdown
+   ---
+   concept: Porțile Krakoei
+   id: KRK_CON_PORTAL
+   keys: [Portal, Teleportare]
+   summary: Rețeaua de porți care leagă Krakoa de habitate.
+   ---
+   # Porțile Krakoei
+   ...
    ```
-2. Codul verifică JSON-ul după schemă. Dacă nu se potrivește, cere din nou sau renunță.
-3. Codul scrie `notes/portile-krakoei.md` și construiește intrarea de index ca **obiect AST**.
-   Printerul o transformă în text KN, deci sintaxa e corectă prin construcție.
-4. Indexul nou e parsat din nou **înainte** de salvare. Dacă nu e valid, nu se salvează nimic.
-5. Glosarul se actualizează pe loc.
+2. Un **hook** TypeScript interceptează fișierul și verifică frontmatter-ul după schemă. Dacă
+   nu se potrivește, cere din nou sau renunță.
+3. Hook-ul traduce frontmatter-ul în intrarea KN: `concept:` → `🧠(concept: ...)`, `keys:` → `🔑[...]`,
+   `summary:` → `📝[...]`, iar restul câmpurilor devin atribute. Apoi o inserează în index.
+4. Indexul e parsat din nou **înainte** de salvare. Dacă nu e valid, nu se salvează nimic.
+5. Frontmatter-ul fișierului rămâne doar `id: KRK_CON_PORTAL`, iar glosarul se actualizează pe loc.
 
-La fel funcționează **reindexarea**: o comandă `/index` găsește fișierele `.md` din habitat care
-nu apar în index și cere LLM-ului doar cheile și rezumatul lor, tot ca JSON.
+Forma simplă acoperă intrările obișnuite. Pentru intrări complexe, frontmatter-ul poate conține
+direct forma JSON/YAML completă a comenzii, de mai sus.
 
 ## 7. Consola, LLM-ul și TypeScript
 
@@ -285,18 +337,13 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 | `🧠` ca scenariu care conține agenți și alte concepte   | `📄(paper: ...)`                              | `🧠` rămâne atomic; `📄` e namespace-ul    |
 | `ID` / `id`, `TYPE` / `type` amestecate                | orice, se normalizează la litere mici         | nu mai contează cum scrii                 |
 
-## 10. Decizii și întrebări deschise
-
-Decise:
+## 10. Decizii
 
 - `📝` = descriere („hârtie și creion”), `🧬` = doar operație („ADN-ul”).
 - `📄` = foaie albă, un namespace pentru orice; la rădăcina unui habitat, e indexul lui.
 - „Altfel” se scrie cu `🔀` și o ancoră fără condiție la final, fără sintaxă nouă.
-- Workspace = fișiere `.kn` care indexează fișiere `.md`. LLM-ul lucrează doar cu JSON.
-
-Deschise:
-
-1. **Frontmatter în `.md`.** Propunere: fișierul markdown are doar `id: KRK_CON_KRAKOA` în
-   frontmatter, ca să știe ce intrare îl indexează. Cheile și rezumatul stau numai în `.kn`.
-2. **Agenții.** Rămân în `agents/`, comuni pentru tot workspace-ul, sau pot sta și într-un habitat
-   (agenți specializați pe o temă)?
+- Workspace = fișiere `.kn` care indexează fișiere `.md`, pornind de la `index.kn` din rădăcină.
+- `file:` leagă fișiere: `.md` = conținut, `.kn` sau dosar = import.
+- Frontmatter-ul unui `.md` indexat are doar `id:`. Agenții îl pot scrie complet, iar un hook îl
+  traduce în KN.
+- LLM-ul lucrează doar cu JSON/YAML; KN e generat de cod (printer).

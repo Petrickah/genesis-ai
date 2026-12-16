@@ -24,7 +24,7 @@
             }
         }
         # Fără condiție: ramura implicită
-        ⚓️ {
+        ⚓️{
             ➡️ 💬(type: "Reply", to: @USER)
         }
     }
