@@ -2,12 +2,13 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import chalk from "chalk";
 import {
-  getAttributeStrings,
   KnSyntaxError,
   loadGrammar,
+  outline,
   parse,
-  printProgram,
+  stripSpans,
 } from "@genesis/kn-dsl";
+import { getAttributeStrings, legacyGrammar } from "./legacy.ts";
 import type { Session } from "./repl.ts";
 
 export interface Command {
@@ -143,13 +144,18 @@ export const commands: Record<string, Command> = {
   },
 
   parse: {
-    usage: "/parse <fișier>",
-    description: "Parsează un fișier .kn și afișează arborele",
-    async run(_session, [path]) {
-      if (!path) return out(chalk.red("Folosire: /parse <fișier.kn>"));
+    usage: "/parse <fișier> [json]",
+    description: "Parsează un .kn (v0.2): arborele, sau forma JSON",
+    async run(_session, [path, format]) {
+      if (!path) return out(chalk.red("Folosire: /parse <fișier.kn> [json]"));
       try {
         const source = await readFile(resolve(path), "utf8");
-        out(printProgram(parse(source, path)));
+        const program = parse(source, path);
+        out(
+          format === "json"
+            ? JSON.stringify(stripSpans(program), null, 2)
+            : outline(program),
+        );
       } catch (err) {
         out(
           chalk.red(err instanceof KnSyntaxError ? err.format() : String(err)),
@@ -173,6 +179,7 @@ export const commands: Record<string, Command> = {
     async run(session) {
       try {
         loadGrammar();
+        legacyGrammar();
       } catch (err) {
         out(chalk.red(err instanceof Error ? err.message : String(err)));
         out(chalk.yellow("Gramatica veche rămâne activă."));

@@ -7,7 +7,7 @@ import {
   parse,
   type ConceptDecl,
   type PaperDecl,
-} from "@genesis/kn-dsl";
+} from "@genesis/kn-dsl/legacy";
 import { Agent } from "./agent.ts";
 
 /**

@@ -1,121 +1,118 @@
-/** Poziția unui element în fișierul sursă (1-based; coloana în code point-uri). */
-export interface Span {
-  line: number;
-  col: number;
-}
+import type { Span } from "./grammar.ts";
 
-export type RefKind = "concept" | "paper" | "agent";
+// AST-ul KN-DSL v0.2. Obiectele sunt JSON simplu: forma JSON a unui program
+// (docs/kn-dsl.md §6) e chiar acest AST, iar `span` și `comments` sunt opționale,
+// ca un nod construit din cod (de ex. dintr-un frontmatter) să fie valid.
 
 // ── Valori ────────────────────────────────────────────────────────────────
 
-export type Value =
-  | { kind: "string"; value: string; span: Span }
-  | { kind: "ident"; value: string; span: Span }
-  | { kind: "number"; value: number; span: Span }
-  | { kind: "ref"; refKind: RefKind; id: string; span: Span };
+/** `@A` sau `@A::@B::@C`: o referință la un `id` sau un simbol. */
+export interface Ref {
+  ref: string[];
+}
 
-export type RefValue = Extract<Value, { kind: "ref" }>;
+/** O valoare simplă: șir (inclusiv text """..."""), număr, boolean sau referință. */
+export type Value = string | number | boolean | Ref;
 
-/** `@nume valoare, valoare, ...` */
+export type CompareOp = "==" | "!=" | ">" | "<" | ">=" | "<=" | "~" | "has";
+
+/** O expresie, în `condition:` (sau în orice atribut). */
+export type Expr =
+  | Value
+  | { op: CompareOp; left: Expr; right: Expr }
+  | { op: "and" | "or"; args: Expr[] }
+  | { op: "not"; arg: Expr };
+
+// ── Comenzi ───────────────────────────────────────────────────────────────
+
+/**
+ * Rânduri de comentariu, fără `#`. `null` = un rând gol între comentarii
+ * (`""` e un comentariu gol, adică un rând care conține doar `#`).
+ */
+export type CommentLines = (string | null)[];
+
+/** Comentariile atașate unui nod. Nu ajung niciodată la LLM. */
+export interface Comments {
+  /** Rândurile de deasupra nodului. */
+  before?: CommentLines;
+  /** Comentariul de la capătul rândului. */
+  after?: string;
+  /** Rândurile de la finalul corpului, înainte de `}`. */
+  end?: CommentLines;
+}
+
+interface NodeBase {
+  span?: Span;
+  comments?: Comments;
+  /** În sursă era un rând gol înaintea nodului (printerul îl păstrează). */
+  blankBefore?: boolean;
+}
+
 export interface Attribute {
-  name: string;
-  values: Value[];
-  span: Span;
+  /** Cheia, normalizată la litere mici. */
+  key: string;
+  value: Expr;
+  span?: Span;
 }
 
-// ── Declarații top-level ──────────────────────────────────────────────────
-
-/** 💡 Concept — forma atomică de informație. */
-export interface ConceptDecl {
-  kind: "concept";
-  name: string;
-  attributes: Attribute[];
-  text: string;
-  span: Span;
+/** `[➡️] EMOJI(atribute) [ date ] { corp }` */
+export interface Command extends NodeBase {
+  kind: "command";
+  /** Are `➡️` în față: e un pas, nu o declarație. */
+  step: boolean;
+  /** Emoji-ul, fără variation selector (U+FE0F). */
+  emoji: string;
+  /** Lipsă = fără `( )`. */
+  attrs?: Attribute[];
+  /** Lipsă = fără `[ ]`. */
+  data?: Value[];
+  /** Lipsă = fără `{ }`. */
+  body?: Node[];
 }
 
-/** 📄 White paper — o fișă care leagă mai multe concepte. */
-export interface PaperDecl {
-  kind: "paper";
-  name: string;
-  attributes: Attribute[];
-  text: string;
-  span: Span;
+/** `➡️ @ID`: rulează pașii unui fragment. */
+export interface Call extends NodeBase {
+  kind: "call";
+  target: Ref;
 }
 
-/** 🧬 Agent — persona + comportament (behavior tree). */
-export interface AgentDecl {
-  kind: "agent";
-  name: string;
-  attributes: Attribute[];
-  persona: string;
-  /** Rădăcina arborelui; mai multe noduri la nivel de agent devin un `sequence` implicit. */
-  behavior: BehaviorNode | null;
-  span: Span;
-}
-
-export type Declaration = ConceptDecl | PaperDecl | AgentDecl;
+export type Node = Command | Call;
 
 export interface Program {
   file: string;
-  declarations: Declaration[];
+  body: Node[];
+  /** Comentariile de la începutul fișierului, despărțite de prima comandă printr-un rând gol. */
+  header?: CommentLines;
+  /** Comentariile de după ultima comandă. */
+  footer?: CommentLines;
 }
-
-// ── Behavior tree ─────────────────────────────────────────────────────────
-
-/** 🔀 Rulează copiii în ordine până la primul succes. */
-export interface SelectNode {
-  kind: "select";
-  children: BehaviorNode[];
-  span: Span;
-}
-
-/** ➡️ Rulează copiii în ordine; se oprește la primul eșec. */
-export interface SequenceNode {
-  kind: "sequence";
-  children: BehaviorNode[];
-  span: Span;
-}
-
-export type ConditionOp = "~" | "=" | "has";
-
-/** ❓ `input ~ "regex"`, `input has 💡concept`, `habitat = mutants` */
-export interface ConditionNode {
-  kind: "condition";
-  subject: string;
-  op: ConditionOp;
-  value: Value;
-  span: Span;
-}
-
-/** ⚡ `ask "..."`, `say "..."`, `recall 💡concept` */
-export interface ActionNode {
-  kind: "action";
-  verb: string;
-  args: Value[];
-  span: Span;
-}
-
-export type BehaviorNode =
-  SelectNode | SequenceNode | ConditionNode | ActionNode;
 
 // ── Utilitare ─────────────────────────────────────────────────────────────
 
-export function getAttribute(
-  decl: { attributes: Attribute[] },
-  name: string,
-): Value[] {
-  return decl.attributes.find((a) => a.name === name)?.values ?? [];
+export function isRef(v: unknown): v is Ref {
+  return typeof v === "object" && v !== null && Array.isArray((v as Ref).ref);
 }
 
-/** Valorile unui atribut ca text simplu (string/ident/number → text, ref → id). */
-export function getAttributeStrings(
-  decl: { attributes: Attribute[] },
-  name: string,
-): string[] {
-  return getAttribute(decl, name).map(valueToString);
+/** Valoarea unui atribut (cheia se caută fără majuscule). */
+export function getAttr(cmd: Command, key: string): Expr | undefined {
+  const k = key.toLowerCase();
+  return cmd.attrs?.find((a) => a.key === k)?.value;
 }
 
-export function valueToString(v: Value): string {
-  return v.kind === "ref" ? v.id : String(v.value);
+/** `id`-ul declarat de o comandă (`id: @NUME`), dacă are. */
+export function getId(cmd: Command): string | undefined {
+  const id = getAttr(cmd, "id");
+  return isRef(id) && id.ref.length === 1 ? id.ref[0] : undefined;
+}
+
+/** Emoji-ul fără variation selector, pentru comparații. */
+export function normalizeEmoji(emoji: string): string {
+  return emoji.replace(/️/g, "");
+}
+
+/** Copie fără poziții din sursă: forma JSON „curată” a unui program sau nod. */
+export function stripSpans<T>(value: T): T {
+  return JSON.parse(
+    JSON.stringify(value, (key, v) => (key === "span" ? undefined : v)),
+  ) as T;
 }

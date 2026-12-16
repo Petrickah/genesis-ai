@@ -2,7 +2,7 @@ import {
   getAttributeStrings,
   type AgentDecl,
   type BehaviorNode,
-} from "@genesis/kn-dsl";
+} from "@genesis/kn-dsl/legacy";
 import { tick, type Blackboard, type Status } from "./behavior.ts";
 import type { Habitat } from "./workspace.ts";
 import type { ChatMessage, LlmProvider } from "./llm.ts";

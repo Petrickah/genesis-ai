@@ -1,9 +1,12 @@
+// KN-DSL v0.2 — specificația: docs/kn-dsl.md
 export * from "./ast.ts";
-export { GRAMMAR_PATH, KnSyntaxError, loadGrammar, parse } from "./parser.ts";
+export { KnSyntaxError, type Span } from "./grammar.ts";
+export { GRAMMAR_PATH, loadGrammar, parse } from "./parser.ts";
 export {
-  KEYWORD_EMOJI,
-  printDeclaration,
+  displayEmoji,
+  expr,
+  outline,
+  print,
   printNode,
-  printProgram,
-  printValue,
+  value,
 } from "./printer.ts";

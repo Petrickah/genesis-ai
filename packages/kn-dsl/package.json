@@ -2,10 +2,11 @@
   "name": "@genesis/kn-dsl",
   "version": "0.1.0",
   "private": true,
-  "description": "Krakoa Nexus DSL — gramatică Peggy, parser și AST.",
+  "description": "Krakoa Nexus DSL — gramatică Peggy, AST, parser și printer.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./legacy": "./src/legacy/index.ts"
   },
   "dependencies": {
     "peggy": "^5.1.1"

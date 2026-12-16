@@ -1,7 +1,7 @@
-# Krakoa Nexus DSL (KN-DSL) — specificație v0.2 (propunere)
+# Krakoa Nexus DSL (KN-DSL) — specificație v0.2
 
-> **Stare:** propunere, încă neimplementată. Parserul actual (`packages/kn-dsl`) folosește
-> sintaxa v0.1 (`🧬 agent X { ... }`) și va fi înlocuit după ce această specificație e acceptată.
+> **Stare:** limbajul (gramatică, AST, printer) e implementat în `packages/kn-dsl`.
+> Runtime-ul (`packages/core`) încă rulează sintaxa v0.1 și trece pe v0.2 în pasul următor.
 > Exemple complete: [`docs/examples/`](examples/).
 
 KN-DSL descrie **cine sunt** agenții și **ce fac**. Pornește de la modelul din
@@ -226,9 +226,10 @@ Exemplu complet: [`docs/examples/`](examples/), cu [`index.kn`](examples/index.k
 ### Forma JSON: același program, în ambele sensuri
 
 Pentru că există o singură formă de comandă, orice program KN are o formă JSON (sau YAML)
-echivalentă, cu un obiect pe comandă:
+echivalentă, cu un obiect pe comandă. Forma JSON e chiar AST-ul parserului:
 
 ```kn
+# Insula
 🧠(concept: "Krakoa", id: @KRK_CON_KRAKOA, file: "notes/krakoa.md") {
     🔑[ @Krakoa, @InsulaVie ]
 }
@@ -236,17 +237,58 @@ echivalentă, cu un obiect pe comandă:
 
 ```json
 {
+  "kind": "command",
+  "step": false,
   "emoji": "🧠",
-  "attrs": { "concept": "Krakoa", "id": "@KRK_CON_KRAKOA", "file": "notes/krakoa.md" },
-  "body": [{ "emoji": "🔑", "data": ["@Krakoa", "@InsulaVie"] }]
+  "attrs": [
+    { "key": "concept", "value": "Krakoa" },
+    { "key": "id", "value": { "ref": ["KRK_CON_KRAKOA"] } },
+    { "key": "file", "value": "notes/krakoa.md" }
+  ],
+  "body": [
+    { "kind": "command", "step": false, "emoji": "🔑",
+      "data": [{ "ref": ["Krakoa"] }, { "ref": ["InsulaVie"] }] }
+  ],
+  "comments": { "before": ["Insula"] }
 }
 ```
 
-- **KN → JSON** face parserul.
-- **JSON → KN** face printerul. E un drum mecanic, pentru că fiecare câmp are un singur loc în sintaxă.
-- Se pierd doar comentariile și spațierea. De aceea GenesisAI nu rescrie niciodată un fișier
-  întreg: **inserează** doar intrarea nouă înaintea `}` de final a `📄`-ului, iar restul fișierului
-  rămâne cum l-ai scris.
+| În KN                    | În JSON                                                    |
+| ------------------------ | ---------------------------------------------------------- |
+| `"text"`, `"""text"""`   | șir                                                        |
+| `95`, `true`             | număr, boolean                                             |
+| `@A::@B`                 | `{ "ref": ["A", "B"] }`                                    |
+| `@A > 90 and not @B`     | `{ "op": "and", "args": [...] }`, `{ "op": ">", "left", "right" }`, `{ "op": "not", "arg" }` |
+| `➡️ @F`                  | `{ "kind": "call", "target": { "ref": ["F"] } }`           |
+
+- **KN → JSON** face parserul (`parse`). În consolă: `/parse <fișier> json`.
+- **JSON → KN** face printerul (`print`). E un drum mecanic, pentru că fiecare câmp are un
+  singur loc în sintaxă: `print(parse(text))` dă același program.
+- Printerul scrie într-o **formă canonică**: indentare de 4 spații, liste mai lungi de 100 de
+  caractere pe mai multe rânduri și `️` (variation selector) acolo unde emoji-ul are nevoie de el.
+  Exemplele din `docs/examples/` sunt în forma canonică.
+- Chiar și așa, GenesisAI nu rescrie un fișier întreg când adaugă ceva: **inserează** doar
+  intrarea nouă înaintea `}` de final a `📄`-ului, iar restul fișierului rămâne cum l-ai scris.
+
+### Comentariile
+
+Comentariile fac parte din AST, atașate de nodul lângă care stau, ca să supraviețuiască unei
+rescrieri:
+
+| Unde                                  | În AST                                   |
+| ------------------------------------- | ---------------------------------------- |
+| rândurile `#` de deasupra unei comenzi | `comments.before` (`null` = rând gol)   |
+| `#` la capătul rândului               | `comments.after`                         |
+| rândurile `#` de la finalul unui corp | `comments.end`                           |
+| antetul fișierului (urmat de rând gol) | `header` (pe program)                   |
+| după ultima comandă                   | `footer` (pe program)                    |
+| un rând gol între comenzi             | `blankBefore: true`                      |
+
+Comentariile din interiorul unei liste `( )` sau `[ ]` și liniile `%%` nu se păstrează la rescriere.
+Un comentariu de pe rândul unui `{` trece pe rândul următor.
+
+**Comentariile nu ajung la LLM.** LLM-ul nu primește niciodată AST-ul, ci un prompt construit
+din el (§7), care folosește doar câmpurile pe care le cunoaște.
 
 ### LLM-ul nu scrie și nu citește KN
 
@@ -284,15 +326,39 @@ direct forma JSON/YAML completă a comenzii, de mai sus.
 **Mesajele din consolă.** Fiecare mesaj al utilizatorului emite evenimentul `INPUT`, iar textul lui
 e disponibil ca `@INPUT`. Agentul activ îl primește. Răspunsurile `💬(to: @USER)` apar în consolă.
 
-**Când se cheamă LLM-ul.** Doar la `💬` fără `📂`. Atunci LLM-ul primește:
-- **identitatea** agentului: toate declarațiile lui fără `➡️` (fațete, 🔑, 📝, stare), aplatizate
-  într-un „buletin” JSON, adică Identity Matrix din designul vechi;
-- **contextul** adus de `🧬(op: "RECALL", ...)`;
-- **instrucțiunile** din `📝` și tonul din `🎭` ale mesajului;
+**Când se cheamă LLM-ul.** Doar la `💬` fără `📂`. Un `💬` cu `📂` e determinist și nu cheamă
+LLM-ul. Așa poți scrie scene fixe, ca în benzile desenate, și răspunsuri generate în același limbaj.
+
+**Constructorul de prompt.** Între program și LLM stă un constructor de prompt, care adună:
+- **identitatea** agentului: toate declarațiile lui fără `➡️` (fațete, 🔑, 📝, ancore descriptive),
+  inclusiv cele moștenite cu `🔗` (Identity Matrix din designul vechi);
+- **contextul** adus de `🧬(op: "RECALL", ...)` și starea `📌`;
+- **mesajul curent**: destinatarul `to:`, tonul din `🎭` și instrucțiunile din `📝`;
 - conversația de până atunci.
 
-Un `💬` cu `📂` e determinist: nu cheamă LLM-ul. Așa poți scrie scene fixe, ca în benzile
-desenate, și răspunsuri generate în același limbaj.
+Promptul e **un text descriptiv**, construit determinist din șabloane, cu un bloc de date la final:
+
+```text
+Ești Magneto. Domeniile tale: magnetism, diplomație, intimidare.
+Atitudine: pragmatic — elegant, ferm.
+Important: înlocuitor pentru Xavier, prezență intimidantă.
+
+Acum îi vorbești lui Ambassador. Ton: sever.
+Instrucțiune: deschide negocierea.
+
+Date:
+{"context": [...], "state": {"DIPLOMATIC_LEVERAGE": "KRK_FRG_DRUG"}}
+```
+
+- Fiecare tip de comandă are un șablon: `🧩(stance: X) [a, b]` → „Atitudine: X — a, b.”,
+  `☢️ [text]` → „Important: text.”
+- O fațetă fără șablon primește o formă generică: „emoji cheie: valoare — date”. Așa o fațetă
+  nouă merge imediat, iar un șablon mai frumos se poate scrie mai târziu.
+- Comentariile, pașii `➡️` și pozițiile din fișier nu intră niciodată în prompt.
+
+În consolă, **`/prompt`** arată exact ce s-a trimis la LLM la ultimul răspuns, așa cum `/trace`
+arată drumul prin arbore. Când un agent iese din personaj, vezi imediat dacă vina e a promptului
+sau a modelului.
 
 **Operații `🧬` și TypeScript.** O operație caută un handler după `op`:
 - cele de bază vin cu GenesisAI: `RECALL`, iar altele se adaugă pe parcurs;
@@ -347,3 +413,6 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 - Frontmatter-ul unui `.md` indexat are doar `id:`. Agenții îl pot scrie complet, iar un hook îl
   traduce în KN.
 - LLM-ul lucrează doar cu JSON/YAML; KN e generat de cod (printer).
+- Comentariile fac parte din AST și supraviețuiesc rescrierii; nu ajung la LLM.
+- Spre LLM pleacă un prompt descriptiv generat din șabloane (varianta B), cu date la final;
+  `/prompt` îl arată.

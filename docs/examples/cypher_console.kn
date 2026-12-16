@@ -14,17 +14,17 @@
     🔀(on: "INPUT") {
         ⚓️(condition: @INPUT ~ "^(tradu|traduce)") {
             ➡️ 💬(type: "Reply", to: @USER) {
-                📝 [ "Tradu în română textul primit, păstrând sensul." ]
+                📝[ "Tradu în română textul primit, păstrând sensul." ]
             }
         }
         ⚓️(condition: @INPUT has @KRK_CON_KRAKOA) {
             ➡️ 🧬(op: "RECALL", target: @KRK_CON_KRAKOA)
             ➡️ 💬(type: "Reply", to: @USER) {
-                📝 [ "Explică folosind conceptele din context." ]
+                📝[ "Explică folosind conceptele din context." ]
             }
         }
         # Fără condiție: ramura implicită
-        ⚓️{
+        ⚓️ {
             ➡️ 💬(type: "Reply", to: @USER)
         }
     }

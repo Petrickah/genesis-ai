@@ -6,7 +6,7 @@ import {
   type ConceptDecl,
   type ConditionNode,
   type PaperDecl,
-} from "@genesis/kn-dsl";
+} from "@genesis/kn-dsl/legacy";
 import { normalize, type Habitat } from "./workspace.ts";
 import type { ChatMessage, LlmProvider } from "./llm.ts";
 

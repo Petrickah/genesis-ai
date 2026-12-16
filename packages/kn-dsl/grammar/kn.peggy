@@ -1,16 +1,17 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Krakoa Nexus DSL (KN-DSL) — gramatica Peggy
+// Krakoa Nexus DSL (KN-DSL) v0.2 — gramatica Peggy. Specificația: docs/kn-dsl.md
 //
-// Parserul se generează din acest fișier la pornire (și la `/reload` în consolă),
-// deci o modificare aici se vede imediat, fără pas de build.
+// O singură formă de comandă:   [➡️] EMOJI(cheie: valoare, ...) [ date ] { corp }
 //
-// Cum adaugi o comandă nouă (ex. un nod 🔁 repeat):
-//   1. o regulă de cuvânt cheie în secțiunea „Cuvinte cheie” (RepeatKw);
-//   2. o regulă de nod care construiește obiectul AST (Repeat);
-//   3. o alternativă în `Node`;
-//   4. tipul în src/ast.ts și emoji-ul în src/printer.ts (pentru afișare);
-//   5. execuția în packages/core/src/behavior.ts.
-// O acțiune nouă (⚡ summarize ...) nu cere nimic aici: doar un handler în core.
+// Gramatica nu cunoaște emoji-urile: orice emoji e o comandă validă. Ce *înseamnă*
+// fiecare emoji decide runtime-ul. De aceea o fațetă nouă (🧩, 🎭, ...) nu cere
+// nicio modificare aici.
+//
+// Parserul se generează din acest fișier la pornire și la `/reload` în consolă.
+//
+// Notă: dă nume (ex. `Ident "identificator"`) doar regulilor mici. Peggy raportează
+// o regulă cu nume ca un întreg, la poziția unde începe, deci un nume pe o regulă
+// mare (Command, Expr) ar ascunde locul exact al erorii.
 // ─────────────────────────────────────────────────────────────────────────────
 
 {{
@@ -26,7 +27,30 @@
     return lines.map((l) => l.slice(min)).join("\n");
   }
 
-  const REF_KINDS = { "💡": "concept", "📄": "paper", "🧬": "agent" };
+  /**
+   * Analizează spațiul dintre două noduri. Întoarce rândurile de comentariu
+   * (`null` = rând gol, comasat) și dacă spațiul începe cu un rând gol.
+   */
+  function gap(raw) {
+    const out = [];
+    raw.split("\n").forEach((line, i, lines) => {
+      const t = line.trim();
+      if (t.startsWith("#")) out.push(t.replace(/^#\s?/, "").trimEnd());
+      else if (t === "" && i > 0 && i < lines.length - 1 && out.at(-1) !== null) out.push(null);
+    });
+    let leadingBlank = false;
+    while (out[0] === null) {
+      out.shift();
+      leadingBlank = true;
+    }
+    return { lines: out, leadingBlank };
+  }
+
+  function trimBlank(lines) {
+    const out = [...lines];
+    while (out.at(-1) === null) out.pop();
+    return out;
+  }
 }}
 
 {
@@ -36,166 +60,155 @@
   const lineStarts = [0];
   for (let i = 0; i < input.length; i++) if (input[i] === "\n") lineStarts.push(i + 1);
 
-  function spanAt(offset) {
+  function span() {
+    const { start, end } = location();
     let lo = 0, hi = lineStarts.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (lineStarts[mid] <= offset) lo = mid; else hi = mid - 1;
+      if (lineStarts[mid] <= start.offset) lo = mid; else hi = mid - 1;
     }
-    return { line: lo + 1, col: Array.from(input.slice(lineStarts[lo], offset)).length + 1 };
+    const col = Array.from(input.slice(lineStarts[lo], start.offset)).length + 1;
+    return { line: lo + 1, col, start: start.offset, end: end.offset };
   }
 
-  function span() {
-    return spanAt(location().start.offset);
+  /** Atașează de un nod comentariile de deasupra, comentariul de pe rând și rândul gol. */
+  function decorate(node, before, after) {
+    const comments = { ...node.comments };
+    if (before.length) comments.before = before;
+    if (after !== null) comments.after = after;
+    if (Object.keys(comments).length) node.comments = comments;
+    return node;
   }
 
-  function attrs(items) {
-    return items.filter((i) => i.type === "attribute").map((i) => i.attribute);
-  }
-
-  function document(kind, name, items, s) {
-    const text = items.filter((i) => i.type === "text").map((i) => i.text).join("\n\n");
-    return { kind, name, attributes: attrs(items), text, span: s };
+  /** Transformă `[g0, [nod, comentariu, g1], ...]` în noduri decorate + comentariile de final. */
+  function sequence(first, rest, isProgram) {
+    let g = gap(first);
+    let header = [];
+    if (isProgram && rest.length) {
+      // comentariile despărțite de prima comandă printr-un rând gol = antetul fișierului
+      const split = g.lines.lastIndexOf(null);
+      if (split > 0) {
+        header = g.lines.slice(0, split);
+        g = { lines: g.lines.slice(split + 1), leadingBlank: false };
+      }
+    }
+    const nodes = rest.map(([node, after, next], i) => {
+      decorate(node, g.lines, after);
+      if (g.leadingBlank && i > 0) node.blankBefore = true;
+      g = gap(next);
+      return node;
+    });
+    return { nodes, header, end: trimBlank(g.lines) };
   }
 }
 
-// ── Program și declarații ───────────────────────────────────────────────────
+// ── Program ─────────────────────────────────────────────────────────────────
 
 Program
-  = _ declarations:(@Declaration _)* {
-      return { file, declarations };
+  = first:Gap rest:(@Node @Trailing? @Gap)* {
+      const { nodes, header, end } = sequence(first, rest, true);
+      const program = { file, body: nodes };
+      if (header.length) program.header = header;
+      if (end.length) program.footer = end;
+      return program;
     }
-
-Declaration
-  = Concept
-  / Paper
-  / Agent
-
-Concept
-  = s:Pos ConceptKw _ name:Ident _ "{" _ items:(@DocumentItem _)* Close {
-      return document("concept", name, items, s);
-    }
-
-Paper
-  = s:Pos PaperKw _ name:Ident _ "{" _ items:(@DocumentItem _)* Close {
-      return document("paper", name, items, s);
-    }
-
-DocumentItem
-  = attribute:Attribute { return { type: "attribute", attribute }; }
-  / text:StringValue    { return { type: "text", text: text.value }; }
-
-Agent
-  = s:Pos AgentKw _ name:Ident _ "{" _ items:(@AgentItem _)* Close {
-      const nodes = items.filter((i) => i.type === "node").map((i) => i.node);
-      const behavior =
-        nodes.length === 0 ? null
-        : nodes.length === 1 ? nodes[0]
-        : { kind: "sequence", children: nodes, span: nodes[0].span };
-      const persona = items.filter((i) => i.type === "persona").map((i) => i.text).join("\n\n");
-      return { kind: "agent", name, attributes: attrs(items), persona, behavior, span: s };
-    }
-
-AgentItem
-  = attribute:Attribute { return { type: "attribute", attribute }; }
-  / text:Persona        { return { type: "persona", text }; }
-  / node:Node           { return { type: "node", node }; }
-
-Persona
-  = PersonaKw _ text:StringValue { return text.value; }
-
-// ── Behavior tree ───────────────────────────────────────────────────────────
 
 Node
-  = Select
-  / Sequence
-  / Condition
-  / Action
+  = Command
+  / Call
 
-Select
-  = s:Pos SelectKw _ children:Block { return { kind: "select", children, span: s }; }
+// ── Comenzi ─────────────────────────────────────────────────────────────────
 
-Sequence
-  = s:Pos SequenceKw _ children:Block { return { kind: "sequence", children, span: s }; }
-
-Block
-  = "{" _ children:(@Node _)* Close {
-      if (children.length === 0) error("Un bloc de comportament nu poate fi gol");
-      return children;
+Command
+  = step:Step? emoji:Emoji attrs:(_ @Attrs)? data:(_ @Data)? body:(_ @Body)? {
+      const node = { kind: "command", step: step !== null, emoji };
+      if (attrs !== null) node.attrs = attrs;
+      if (data !== null) node.data = data;
+      if (body !== null) {
+        node.body = body.nodes;
+        if (body.end.length) node.comments = { end: body.end };
+      }
+      node.span = span();
+      return node;
     }
 
-Condition
-  = s:Pos WhenKw _ subject:Ident _ op:Operator _ value:Value {
-      return { kind: "condition", subject, op, value, span: s };
+// `➡️ @ID`: rulează un fragment
+Call
+  = Step target:Path { return { kind: "call", target, span: span() }; }
+
+Step
+  = "➡" VS? _
+
+Attrs
+  = "(" _ list:(@Attribute|.., _ "," _|) _ ","? _ ")" {
+      const seen = new Set();
+      for (const a of list) {
+        if (seen.has(a.key)) error(`Atributul «${a.key}» apare de două ori`);
+        seen.add(a.key);
+      }
+      return list;
     }
-
-Operator "operator (~, = sau has)"
-  = "~"
-  / "="
-  / @"has" !IdentPart
-
-Action
-  = s:Pos DoKw _ verb:Ident args:(_ @ActionArg)* {
-      return { kind: "action", verb, args, span: s };
-    }
-
-// Argumentele unei acțiuni nu pot fi identificatori simpli (s-ar confunda cu
-// următoarea comandă scrisă fără emoji).
-ActionArg
-  = StringValue
-  / RefValue
-  / NumberValue
-
-// ── Atribute și valori ──────────────────────────────────────────────────────
 
 Attribute
-  = s:Pos "@" name:Ident _ first:Value rest:(_ "," _ @Value)* {
-      return { name, values: [first, ...rest], span: s };
+  = key:Ident _ ":" _ value:Expr {
+      return { key: key.toLowerCase(), value, span: span() };
     }
+
+Data
+  = "[" _ list:(@Value|.., _ "," _|) _ ","? _ "]" { return list; }
+
+Body
+  = "{" first:Gap rest:(@Node @Trailing? @Gap)* "}" {
+      const { nodes, end } = sequence(first, rest, false);
+      return { nodes, end };
+    }
+
+// ── Expresii ────────────────────────────────────────────────────────────────
+// Precedență: not > comparații > and > or. Parantezele schimbă ordinea.
+
+Expr
+  = head:And tail:(_ "or" !IdentPart _ @And)* {
+      return tail.length ? { op: "or", args: [head, ...tail] } : head;
+    }
+
+And
+  = head:Not tail:(_ "and" !IdentPart _ @Not)* {
+      return tail.length ? { op: "and", args: [head, ...tail] } : head;
+    }
+
+Not
+  = "not" !IdentPart _ arg:Not { return { op: "not", arg }; }
+  / Compare
+
+Compare
+  = left:Primary right:(_ @Operator _ @Primary)? {
+      return right ? { op: right[0], left, right: right[1] } : left;
+    }
+
+Primary
+  = "(" _ @Expr _ ")"
+  / Value
+
+Operator "operator (==, !=, >, <, >=, <=, ~, has)"
+  = "==" / "!=" / ">=" / "<=" / ">" / "<" / "~" / @"has" !IdentPart
+
+// ── Valori ──────────────────────────────────────────────────────────────────
 
 Value
-  = StringValue
-  / RefValue
-  / NumberValue
-  / IdentValue
+  = Text
+  / String
+  / Number
+  / Boolean
+  / Path
 
-StringValue
-  = s:Pos value:(Text / String) { return { kind: "string", value, span: s }; }
+Path "referință (@ID)"
+  = "@" head:Ident tail:("::" "@" @Ident)* { return { ref: [head, ...tail] }; }
 
-RefValue "referință (💡id, 📄id, 🧬Nume)"
-  = s:Pos sigil:$("💡" / "📄" / "🧬") VS? id:Ident {
-      return { kind: "ref", refKind: REF_KINDS[sigil], id, span: s };
-    }
+Boolean
+  = value:("true" / "false") !IdentPart { return value === "true"; }
 
-NumberValue "număr"
-  = s:Pos n:$([0-9]+ ("." [0-9]+)?) !IdentPart { return { kind: "number", value: Number(n), span: s }; }
-
-IdentValue
-  = s:Pos value:Ident { return { kind: "ident", value, span: s }; }
-
-// Notă: dă nume (ex. `Ident "identificator"`) doar regulilor mici. Peggy raportează
-// o regulă cu nume ca un întreg, la poziția unde începe, deci un nume pe o regulă
-// mare (Declaration, Node) ar ascunde locul exact al erorii.
-
-// ── Cuvinte cheie ───────────────────────────────────────────────────────────
-// Emoji, cuvânt sau ambele: `🔀 select`, `🔀`, `select`.
-
-ConceptKw  "💡 concept"  = "💡" VS? (_ "concept"  !IdentPart)? / "concept"  !IdentPart
-PaperKw    "📄 paper"    = "📄" VS? (_ "paper"    !IdentPart)? / "paper"    !IdentPart
-AgentKw    "🧬 agent"    = "🧬" VS? (_ "agent"    !IdentPart)? / "agent"    !IdentPart
-PersonaKw  "📜 persona"  = "📜" VS? (_ "persona"  !IdentPart)? / "persona"  !IdentPart
-SelectKw   "🔀 select"   = "🔀" VS? (_ "select"   !IdentPart)? / "select"   !IdentPart
-SequenceKw "➡️ sequence" = "➡" VS? (_ "sequence" !IdentPart)? / "sequence" !IdentPart
-WhenKw     "❓ when"     = "❓" VS? (_ "when"     !IdentPart)? / "when"     !IdentPart
-DoKw       "⚡ do"       = "⚡" VS? (_ "do"       !IdentPart)? / "do"       !IdentPart
-
-// ── Lexical ─────────────────────────────────────────────────────────────────
-
-Ident "identificator"
-  = $(IdentStart (IdentPart / "." &IdentPart)*)
-
-IdentStart = [\p{L}_]u
-IdentPart  = [\p{L}\p{N}_-]u
+Number "număr"
+  = n:$("-"? [0-9]+ ("." [0-9]+)?) !IdentPart { return Number(n); }
 
 String "șir"
   = '"' chars:(Escape / [^"\\\n])* '"' { return chars.join(""); }
@@ -208,13 +221,32 @@ Text "text \"\"\"...\"\"\""
   = '"""' body:$(!'"""' .)* '"""' { return dedent(body); }
   / '"""' { error('Text neînchis (lipsește """)'); }
 
-Close "«}»"
-  = "}"
+// ── Lexical ─────────────────────────────────────────────────────────────────
 
-Pos = "" { return span(); }
+Emoji "emoji"
+  = e:$(!"➡" Pictographic VS? ("‍" Pictographic VS?)*) {
+      return e.replace(/️/g, "");
+    }
+
+Pictographic = [\p{Extended_Pictographic}]u
+
+Ident "identificator"
+  = $([\p{L}_]u IdentPart*)
+
+IdentPart = [\p{L}\p{N}_-]u
 
 VS = "️"
 
+// Spațiul dintre noduri: comentariile de aici se atașează de nodul următor.
+// Liniile `%%` (notițe Obsidian) sunt ignorate.
+Gap
+  = $([ \t\r\n] / Comment / "%%")*
+
+// Comentariul de pe același rând cu un nod.
+Trailing
+  = [ \t]* "#" text:$[^\n]* { return text.replace(/^\s/, "").trimEnd(); }
+
+// Spațiul din interiorul unei comenzi (comentariile de aici se pierd la rescriere).
 _ "spațiu"
   = ([ \t\r\n] / Comment)*
 

@@ -5,19 +5,40 @@
 
 ➡️ 📄(paper: "Jerusalem Protocol", id: @KRK_PAP_DIPLOMACY) {
     # --- IDENTITATE ȘI CANALE ---
-    🔑[ @Krakoa, @Jerusalem, @Diplomacy, @CollectiveConsciousness, @Terraforming, @BioInfrastructure, @Sovereignty ]
-    📝(type: "Description") [ "Zone speciale interconectate prin Conștiința Colectivă a Krakoa, capabile de terraformare pe orice sol." ]
+    🔑[
+        @Krakoa,
+        @Jerusalem,
+        @Diplomacy,
+        @CollectiveConsciousness,
+        @Terraforming,
+        @BioInfrastructure,
+        @Sovereignty
+    ]
+    📝(type: "Description") [
+        "Zone speciale interconectate prin Conștiința Colectivă a Krakoa, capabile de terraformare pe orice sol."
+    ]
     ⚖️(intent: "Policy") [ "Extinderea suveranității mutante prin infrastructură biologică." ]
     📌(set: "STATUS", value: "ACTIVE")
 
     # --- AGENȚI ȘI CANALE DE ASCULTARE ---
-    🛰️(listener: "On Meeting", id: @KRK_LST_MEETING) [ @KRK_AGT_MAGN, @KRK_AGT_AMBS, @KRK_AGT_CUCK ]
-    🛰️(listener: "On Negotiation", id: @KRK_LST_NEGOTIATION) [ @KRK_AGT_MAGN, @KRK_AGT_AMBS, @KRK_AGT_CUCK ]
+    🛰️(listener: "On Meeting", id: @KRK_LST_MEETING) [
+        @KRK_AGT_MAGN,
+        @KRK_AGT_AMBS,
+        @KRK_AGT_CUCK
+    ]
+    🛰️(listener: "On Negotiation", id: @KRK_LST_NEGOTIATION) [
+        @KRK_AGT_MAGN,
+        @KRK_AGT_AMBS,
+        @KRK_AGT_CUCK
+    ]
 
     # --- ENTITĂȚI ȘI ACTIVE ---
     📍(node: "Jerusalem Habitat", id: @KRK_NOD_JERU) {
         🔑[ @Israel, @JerusalemHabitat, @DiplomaticPoint, @NeutralGround, @Negotiation ]
-        🌍(coordinates: @Israel::@Jerusalem) [ "Punct de contact diplomatic.", "Teren neutru pentru negocieri între Krakoa și delegațiile umane." ]
+        🌍(coordinates: @Israel::@Jerusalem) [
+            "Punct de contact diplomatic.",
+            "Teren neutru pentru negocieri între Krakoa și delegațiile umane."
+        ]
     }
 
     📑(fragment: "The Flower Drugs Offer", id: @KRK_FRG_DRUG, source: "House of X #1") {
@@ -48,7 +69,7 @@
 
         🧠(concept: "The Cradle", id: @KRK_CON_CRDL) {
             🔑[ @Gestation, @MutantBirth, @NeuroMonitoring ]
-            📝 [ "Spațiu de gestație și replicare." ]
+            📝[ "Spațiu de gestație și replicare." ]
         }
 
         ➡️ 🧬(op: "MONITOR_BIRTH", target: @KRK_CON_CRDL)
@@ -96,7 +117,9 @@
     # --- ACTORI: OMENIREA ---
     ➡️ 👤(agent: "Ambassador", id: @KRK_AGT_AMBS) {
         🔑[ @Humanity, @Diplomat, @Skepticism, @Pragmatism ]
-        ☢️(critical: "High") [ "Reprezentantul Umanității negociază în fața unei puteri copleșitoare." ]
+        ☢️(critical: "High") [
+            "Reprezentantul Umanității negociază în fața unei puteri copleșitoare."
+        ]
         🧩(stance: "Skeptic") [ "Aprehensiv", "Pragmatic" ]
 
         # Reacție la ofertă: se declanșează când starea lui Magneto se schimbă
