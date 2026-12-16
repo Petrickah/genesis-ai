@@ -20,6 +20,7 @@ import {
   parseFrontmatter,
   Runtime,
   withIdOnly,
+  type RunResult,
 } from "../src/index.ts";
 
 // Workspace-ul de exemple din specificație
@@ -50,12 +51,19 @@ describe("workspace", () => {
       [...ws.agents.values()].map((a) => a.name),
       [
         "Cypher",
+        "Deadpool",
+        "Rob",
+        "Receptionist",
+        "Code Monkey",
         "Professor X",
         "Stepford Cuckoos",
         "Magneto",
         "Ambassador",
         "Wade Wilson",
         "Wuyang",
+        "My Team",
+        "Enemy D.Va",
+        "Kitsune",
       ],
     );
     assert.deepEqual([...ws.habitats.keys()], ["HAB_MUTANTS"]);
@@ -84,7 +92,7 @@ describe("workspace", () => {
     const dir = copyExamples();
     writeFileSync(
       join(dir, "index.kn"),
-      `📄(paper: "W") {\n    📄(file: "lipsa.kn")\n    📄(file: "cypher_console.kn")\n}\n`,
+      `📄(paper: "W") {\n    📄(file: "lipsa.kn")\n    📄(file: "agents/")\n}\n`,
     );
     const { ws } = await loadWorkspace(dir).then((ws) => ({ ws }));
     assert.equal(ws.problems.length, 1);
@@ -94,13 +102,13 @@ describe("workspace", () => {
 
   it("găsește fișierele nelegate", async () => {
     const dir = copyExamples();
-    writeFileSync(join(dir, "habitat-mutants/notes/portal.md"), "# Porți\n");
+    writeFileSync(join(dir, "habitats/mutants/notes/portal.md"), "# Porți\n");
     mkdirSync(join(dir, "archive"));
     writeFileSync(join(dir, "archive/vechi.md"), "# Doar referință\n");
     const { ws } = await runtime(dir);
     assert.deepEqual(
       (await ws.unlinkedFiles()).map((f) => ws.rel(f)),
-      ["habitat-mutants/notes/portal.md"],
+      ["habitats/mutants/notes/portal.md"],
     );
   });
 });
@@ -108,16 +116,41 @@ describe("workspace", () => {
 describe("runtime: Cypher în consolă", () => {
   const ask = async (input: string) => {
     const { ws, rt } = await runtime();
+    rt.habitat = "HAB_MUTANTS"; // ca /habitat mutants în consolă
     return rt.input(ws.findAgent("cypher")!, input);
   };
 
-  it("🔀 alege ramura care recunoaște un concept din glosar", async () => {
+  it("🔀 alege ramura care recunoaște ceva din habitatul activ", async () => {
     const r = await ask("Ce este insula vie?");
     assert.equal(r.status, "success");
-    assert.match(r.trace[0]!, /ramura 2\/3 \(@INPUT has @KRK_CON_KRAKOA\)/);
-    assert.match(r.messages[0]!.text, /Instrucțiune: Explică folosind/);
+    assert.match(r.trace[0]!, /ramura 2\/3 \(@INPUT has @HABITAT\)/);
+    assert.match(r.messages[0]!.text, /Instrucțiune: Răspunde folosind/);
     assert.match(r.messages[0]!.text, /Context: 1 element/);
     assert.equal(r.messages[0]!.to, "utilizator");
+  });
+
+  it("RECALL pe glosar aduce toate intrările menționate", async () => {
+    const r = await ask("Ce e insula vie și ce spune conspectul House of X?");
+    assert.ok(
+      r.trace.some((t) =>
+        t.includes("în context: @KRK_CON_KRAKOA, @KRK_FRG_HOX01"),
+      ),
+    );
+    const data = r.prompts[0]!.messages[0]!.content.split("Date:\n")[1]!;
+    const context = (
+      JSON.parse(data) as { context: { id: string; text: string }[] }
+    ).context;
+    assert.deepEqual(
+      context.map((c) => c.id),
+      ["KRK_CON_KRAKOA", "KRK_FRG_HOX01"],
+    );
+    assert.match(context[0]!.text, /insulă-mutant vie/); // conținutul .md
+  });
+
+  it("fără habitat activ, @HABITAT nu se potrivește", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.input(ws.findAgent("cypher")!, "Ce este insula vie?");
+    assert.match(r.trace[0]!, /ramura 3\/3 \(altfel\)/);
   });
 
   it("ramura de traducere (~)", async () => {
@@ -198,7 +231,7 @@ describe("runtime: scene", () => {
 
   it("fără temperatură mare, Wuyang nu reacționează", async () => {
     const dir = copyExamples();
-    const file = join(dir, "kernel_grill.kn");
+    const file = join(dir, "scenes/kernel_grill.kn");
     writeFileSync(
       file,
       readFileSync(file, "utf8").replace(
@@ -215,12 +248,7 @@ describe("runtime: scene", () => {
   });
 
   it("o operație 🧬 din ops/<nume>.ts", async () => {
-    const dir = copyExamples();
-    cpSync(
-      fileURLToPath(new URL("./fixtures/sign_treaty.ts", import.meta.url)),
-      join(dir, "ops/sign_treaty.ts"),
-    );
-    const { ws, rt } = await runtime(dir);
+    const { ws, rt } = await runtime();
     const r = await rt.run(ws.entities.get("KRK_PAP_DIPLOMACY")!);
     assert.equal(
       rt.stateOf("KRK_AGT_AMBS").TREATY,
@@ -229,6 +257,74 @@ describe("runtime: scene", () => {
     assert.ok(
       r.trace.some((t) => t.includes("Tratat semnat cu KRK_PAP_DIPLOMACY")),
     );
+  });
+});
+
+describe("runtime: scenele rescrise din fișierele vechi", () => {
+  const play = async (id: string) => {
+    const { ws, rt } = await runtime();
+    return { r: await rt.run(ws.entities.get(id)!), rt };
+  };
+  const lines = (r: RunResult) =>
+    r.messages.map((m) => `${m.from} → ${m.to}: ${m.text.split("\n")[0]}`);
+
+  it("Code Monkey: rutină, regulă cu condiție, eveniment, „altfel” ca pas", async () => {
+    const { r, rt } = await play("CORP_PAP_OFFICE");
+    assert.deepEqual(lines(r), [
+      "Code Monkey → sine: Poate vrei să scrii singur nenorocita aia de pagină de login!",
+      "Code Monkey → Receptionist: Puloverul tău arată bine.",
+      "Receptionist → Code Monkey: No thank you, soda makes you fat.",
+      "Code Monkey → sine: Code Monkey think maybe someday, somehow...",
+    ]);
+    assert.deepEqual(rt.stateOf("NEX_AGT_CMKY"), {
+      INTERNAL_RAGE: "HIGH",
+      LOCATION: "Cubicle",
+    });
+  });
+
+  it("Code Monkey: dacă recepționera nu e ocupată, ramura „altfel”", async () => {
+    const dir = copyExamples();
+    const file = join(dir, "scenes/code_monkey.kn");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8").replace(
+        '📌(set: "STATUS", value: "BUSY")',
+        '📌(set: "STATUS", value: "FREE")',
+      ),
+    );
+    const { ws, rt } = await runtime(dir);
+    const r = await rt.run(ws.entities.get("CORP_PAP_OFFICE")!);
+    assert.equal(r.messages.at(-1)!.text, "Code Monkey like you a lot.");
+  });
+
+  it("Deadpool: moștenire din alt fișier, regula se re-armează", async () => {
+    const { r, rt } = await play("NEX_PAP_OVERDRIVE");
+    assert.deepEqual(lines(r), [
+      "Deadpool → utilizator: Arhitectule, nu te uita la bug-uri! Sunt mici surprize de design.",
+    ]);
+    assert.equal(r.trace.filter((t) => t.includes("🧬 REGENERATE")).length, 2);
+    assert.equal(rt.stateOf("NEX_AGT_DEADPOOL").STATUS, "OK");
+    const { ws } = await runtime();
+    const prompt = buildPrompt({
+      ws,
+      agent: ws.findAgent("deadpool")!,
+      message: { kind: "command", step: true, emoji: "💬" },
+      to: { kind: "user" },
+      context: [],
+      state: {},
+    });
+    assert.match(prompt, /Atitudine: Maximum Effort/); // din @NEX_TPL_WADE
+    assert.match(prompt, /Anvil Slayer/); // 🔑 proprii înlocuiesc pe cele moștenite
+  });
+
+  it("Overwatch: 🔀 pe eveniment („altfel”), apoi regula cu condiție", async () => {
+    const { r, rt } = await play("OWA_PAP_DOMINA");
+    assert.deepEqual(lines(r), [
+      "Enemy D.Va → My Team: Boosters engaged!",
+      "Kitsune → My Team: D.Va has fly, stay close to backline.",
+      "Kitsune → My Team: D.Va is grounded! Advance now!",
+    ]);
+    assert.equal(rt.stateOf("OWA_AGT_DOMINA").STATUS, "Pushing");
   });
 });
 
@@ -360,8 +456,8 @@ Text.
 
   it("indexNote: adaugă intrarea în index, păstrează comentariile, lasă doar id: în .md", async () => {
     const dir = copyExamples();
-    const index = join(dir, "habitat-mutants/index.kn");
-    const note = join(dir, "habitat-mutants/notes/portal.md");
+    const index = join(dir, "habitats/mutants/index.kn");
+    const note = join(dir, "habitats/mutants/notes/portal.md");
     writeFileSync(note, NOTE);
     const before = readFileSync(index, "utf8");
 
@@ -393,8 +489,8 @@ Text.
 
   it("indexNote nu scrie nimic dacă id-ul există deja", async () => {
     const dir = copyExamples();
-    const index = join(dir, "habitat-mutants/index.kn");
-    const note = join(dir, "habitat-mutants/notes/dublura.md");
+    const index = join(dir, "habitats/mutants/index.kn");
+    const note = join(dir, "habitats/mutants/notes/dublura.md");
     writeFileSync(note, NOTE.replace("KRK_CON_PORTAL", "KRK_CON_KRAKOA"));
     const before = readFileSync(index, "utf8");
     await assert.rejects(

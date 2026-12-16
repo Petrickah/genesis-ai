@@ -66,7 +66,7 @@ O referință `@X` care nu e un `id` declarat e un **simbol**, adică o valoare 
 | -------------------------------- | ----------------------------------------------------- |
 | `==` `!=` `>` `<` `>=` `<=`      | comparație                                            |
 | `~`                              | potrivire cu o expresie regulată: `@INPUT ~ "^tradu"` |
-| `has`                            | textul menționează un concept (prin glosar)           |
+| `has`                            | textul menționează o intrare, prin glosar; pentru un habitat sau un `📄`, oricare dintre intrările lui: `@INPUT has @HABITAT` |
 | `and` `or` `not`                 | combinații logice                                     |
 
 ## 3. Declarație sau pas: `➡️`
@@ -142,8 +142,9 @@ dosar, comenzile de acolo sunt importate în corpul ei (§6).
 3. **Pași.** Un pas reușește sau eșuează. Într-un corp, pașii rulează până la primul eșec (`sequence`).
 4. **Reguli `⚓️`.** Sunt mereu active, nu doar când execuția „trece pe lângă” ele:
    - cu `event:`: se verifică la fiecare `📡` cu acel eveniment, dacă agentul e abonat la canal;
-   - doar cu `condition:`: se verifică după fiecare schimbare de stare și rulează **o dată**, când
-     condiția devine adevărată;
+   - doar cu `condition:`: se verifică după fiecare schimbare de stare și rulează când condiția
+     **devine** adevărată. Cât timp rămâne adevărată nu mai rulează; după ce devine falsă, se
+     re-armează (vezi Deadpool în `scenes/absurd_overdrive.kn`);
    - cu ambele: evenimentul o trezește, condiția decide;
    - fără niciuna, într-un `🔀`: ramura implicită;
    - fără niciuna, în afara unui `🔀`: o **ancoră descriptivă**, adică un principiu fix al
@@ -225,6 +226,8 @@ Reguli de încărcare:
   `/index add <fișier.md>` rulează hook-ul de mai jos și adaugă intrarea în habitatul activ.
 
 Exemplu complet: [`docs/examples/`](examples/), cu [`index.kn`](examples/index.kn) ca punct de pornire.
+Scenele din [`scenes/`](examples/scenes/) sunt rescrise după fișierele din proiectul vechi și
+servesc și ca teste pentru runtime: fiecare folosește altă parte a limbajului.
 
 ### Forma JSON: același program, în ambele sensuri
 
@@ -370,6 +373,11 @@ sau a modelului.
 
 **Operații `🧬` și TypeScript.** O operație caută un handler după `op`:
 - cele de bază vin cu GenesisAI: `RECALL`, iar altele se adaugă pe parcurs;
+- `RECALL` aduce intrări în contextul mesajelor următoare, în două forme:
+  `🧬(op: "RECALL", target: @ID)` aduce o intrare anume, iar
+  `🧬(op: "RECALL", query: @INPUT, from: @HABITAT, limit: 5)` aduce intrările pe care glosarul
+  le găsește în text (fără `from:`, din tot workspace-ul). Conținutul `.md` al fiecăreia ajunge
+  în blocul de date al promptului;
 - o operație fără handler e un **pas narativ**: reușește și apare doar în `/trace`. Așa o scenă
   rulează de la început, iar operațiile primesc cod când e nevoie;
 - cele proprii stau în workspace, în `ops/<nume>.ts`, de exemplu `ops/sign_treaty.ts`:
@@ -396,6 +404,7 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 | `@USER`    | utilizatorul din consolă                      |
 | `@INPUT`   | ultimul mesaj al utilizatorului               |
 | `@GLOBAL`  | toți agenții (ca destinatar `to:`)            |
+| `@HABITAT` | habitatul activ din consolă (`/habitat`)      |
 
 ## 9. Diferențe față de fișierele vechi
 

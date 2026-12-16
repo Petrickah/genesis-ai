@@ -1,11 +1,16 @@
 # Indexul workspace-ului de exemple (KN-DSL v0.2)
 #
 # Punctul de pornire: GenesisAI citește acest fișier și urmează legăturile file:.
-# Un fișier .kn nelegat de aici nu se încarcă.
+# Un fișier .kn sau .md nelegat de aici nu se încarcă (/index le arată).
+#
+#   agents/              👤 agenții: tot dosarul se importă
+#   habitats/<temă>/     📄 indexul temei + notes/*.md
+#   scenes/              📄 scene, rulate cu /run @ID
+#   ops/<nume>.ts        🧬 operații în TypeScript
+#   archive/             referințe care nu se încarcă (opțional)
 
-📄(paper: "Exemple KN-DSL", id: @WORKSPACE) {
-    📄(paper: "Mutants", file: "habitat-mutants/index.kn")
-    📄(paper: "Consola", file: "cypher_console.kn")
-    📄(paper: "Scena: Jerusalem Protocol", file: "jerusalem_protocol.kn")
-    📄(paper: "Scena: Kernel Grill", file: "kernel_grill.kn")
+📄(paper: "Workspace", id: @WORKSPACE) {
+    📄(paper: "Echipa", file: "agents/")
+    📄(paper: "Mutants", file: "habitats/mutants/index.kn")
+    📄(paper: "Scene", file: "scenes/")
 }

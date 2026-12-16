@@ -1,0 +1,50 @@
+# Absurd Overdrive — rescris după exemplu_agent.kn (KN-DSL v0.2)
+#
+# Ce arată: moștenire dintr-un template declarat în alt fișier (@NEX_TPL_WADE, din
+# kernel_grill.kn), o fațetă nouă (💉) fără cod, și o regulă pasivă care se
+# re-armează: factorul de vindecare rulează de fiecare dată când Deadpool e rănit.
+
+➡️ 📄(paper: "Absurd Overdrive", id: @NEX_PAP_OVERDRIVE) {
+    🔑[ @PsychologicalBuffer, @MetaHumor, @ChaosDefense ]
+    📝(type: "Logic") [ "Neutralizarea daunelor prin detașare de realitate." ]
+    📌(set: "PSYCHOLOGICAL_BUFFER", value: "ACTIVE")
+
+    🔓(asset: "Wade Gear", id: @NEX_AST_WADE_GEAR) {
+        🔑[ @Weaponry, @Teleportation ]
+        🩺(type: "Utility", status: "READY") [ "Eliminarea birocrației prin repoziționare rapidă." ]
+        💉(ability: "BYPASS_BUREAUCRACY") [ "Repoziționare rapidă prin teleportare." ]
+    }
+
+    ➡️ 👤(agent: "Deadpool", id: @NEX_AGT_DEADPOOL) {
+        🔗(type: "Inheritance") [ @NEX_TPL_WADE ]
+        🔑[ @MercWithAMouth, @HealingFactor, @AnvilSlayer ]
+        📌(set: "CURRENT_LOGIC", value: "Neutral Chaos")
+        📌(set: "ACTIVE_EQUIPMENT", value: @NEX_AST_WADE_GEAR)
+        📌(set: "STATUS", value: "OK")
+        📌(set: "HEALED", value: false)
+
+        # Factorul de vindecare: rulează când STATUS devine DAMAGED, de câte ori se întâmplă
+        ⚓️(condition: @SELF::@STATUS == "DAMAGED") {
+            ➡️ 🧬(op: "REGENERATE", power: "AUTO")
+            ➡️ 📌(set: "HEALED", value: true)
+            ➡️ 📌(set: "STATUS", value: "OK")
+        }
+
+        # Monitorizarea meta-realității: sparge al patrulea zid doar dacă buffer-ul e activ
+        ➡️ 🔀 {
+            ⚓️(condition: @NEX_PAP_OVERDRIVE::@PSYCHOLOGICAL_BUFFER == "ACTIVE") {
+                ➡️ 💬(type: "FourthWallBreach", to: @USER) {
+                    🎭(intent: "JEST", breakwall: true)
+                    📂(content: "Chimichanga Optimized") [
+                        "Arhitectule, nu te uita la bug-uri! Sunt mici surprize de design."
+                    ]
+                }
+                ➡️ 📡(event: "META_AWARENESS_TRIGGER")
+            }
+        }
+
+        # Două lovituri: vindecarea rulează de două ori
+        ➡️ 📌(set: "STATUS", value: "DAMAGED")
+        ➡️ 📌(set: "STATUS", value: "DAMAGED")
+    }
+}

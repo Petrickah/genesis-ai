@@ -79,7 +79,7 @@ export const commands: Record<string, Command> = {
       const habitat = name ? session.ws.findHabitat(name) : undefined;
       if (!habitat)
         return out(chalk.red(`Habitat necunoscut: ${name ?? "(lipsă)"}`));
-      session.habitat = habitat;
+      session.setHabitat(habitat);
       out(`Habitat activ: 📄 ${chalk.bold(habitat.name)}`);
     },
   },

@@ -1,0 +1,63 @@
+# Overwatch cu Domina — rescris după exemplu_overwatch.kn (KN-DSL v0.2)
+#
+# Ce arată: „what if” cu 🔀 legat de un eveniment (on:), plus o regulă cu condiție
+# care reacționează mai târziu, când starea adversarului se schimbă.
+# Kitsune vede dive-ul cu boosterele încă pornite (ramura „altfel”: stă lângă suport),
+# apoi, când boosterele expiră, cere push.
+
+➡️ 📄(paper: "Overwatch Game with Domina", id: @OWA_PAP_DOMINA) {
+    🛰️(listener: "On D.Va Dive Starting", id: @OWA_LST_DIVE) [ @OWA_AGT_TEAM, @OWA_AGT_DOMINA ]
+
+    👤(agent: "My Team", id: @OWA_AGT_TEAM) {
+        ⚠️(threat: "DVa_Dive", source: "Enemy_Tank")
+        🩺(type: "Health", status: "Critical")
+        📌(set: "STATUS", value: "Under Attack")
+    }
+
+    ➡️ 👤(agent: "Enemy D.Va", id: @OWA_AGT_DVA) {
+        📌(set: "BOOSTERS", value: "READY")
+        📌(set: "STATUS", value: "Is Diving")
+
+        ➡️ 🚀(action: "Dive", priority: "HIGH", target: @OWA_AGT_TEAM)
+        ➡️ 💬(type: "DIVE_IN", to: @OWA_AGT_TEAM) {
+            🎭(intent: "DIVE", isfreespace: true)
+            📂(content: "Message") [ "Boosters engaged!" ]
+        }
+        ➡️ 📡(event: "DVA_DIVE_START", listener: @OWA_LST_DIVE, target: @OWA_AGT_TEAM)
+        ➡️ 📌(set: "BOOSTERS", value: "EXPIRED")
+    }
+
+    ➡️ 👤(agent: "Kitsune", id: @OWA_AGT_DOMINA, role: "Tank", hero: "Domina") {
+        📌(set: "STATUS", value: "Holding Space")
+
+        # La dive: dacă D.Va și-a consumat boosterele, push; altfel, protejează suportul
+        🔀(on: "DVA_DIVE_START") {
+            ⚓️(condition: @OWA_AGT_DVA::@BOOSTERS == "EXPIRED") {
+                ➡️ 🚀(action: "FULL_PUSH", priority: "HIGH")
+                ➡️ 💬(type: "PUSH_REQUEST", to: @OWA_AGT_TEAM) {
+                    🎭(intent: "PUSH", isfreespace: true)
+                    📂(content: "Message") [ "D.Va is grounded! Advance now!" ]
+                }
+            }
+            ⚓️ {
+                ➡️ 🛡️(security: "PEEL_MODE") [ "Stay with supports." ]
+                ➡️ 📌(set: "STATUS", value: "Peeling")
+                ➡️ 💬(type: "FALLBACK", to: @OWA_AGT_TEAM) {
+                    🎭(intent: "PUSH", isfreespace: false)
+                    📂(content: "Message") [ "D.Va has fly, stay close to backline." ]
+                }
+            }
+        }
+
+        # Mai târziu: boosterele expiră → push
+        ⚓️(condition: @OWA_AGT_DVA::@BOOSTERS == "EXPIRED") {
+            ➡️ 📌(set: "STATUS", value: "Pushing")
+            ➡️ 💬(type: "PUSH_REQUEST", to: @OWA_AGT_TEAM) {
+                🎭(intent: "PUSH", isfreespace: true)
+                📂(content: "Message") [ "D.Va is grounded! Advance now!" ]
+            }
+        }
+    }
+
+    🔗(type: "Dependency") [ @OWA_AGT_DOMINA, @OWA_AGT_TEAM ]
+}

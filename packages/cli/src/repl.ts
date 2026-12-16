@@ -58,8 +58,16 @@ export class Session {
   }
 
   /** Implicit: primul habitat și primul agent care răspunde la mesaje (`INPUT`). */
+  /** Schimbă habitatul activ (și `@HABITAT` din runtime). */
+  setHabitat(habitat: Habitat | null): void {
+    this.habitat = habitat;
+    this.runtime.habitat = habitat?.id;
+  }
+
   private selectDefaults(): void {
-    this.habitat ??= this.ws.habitats.values().next().value ?? null;
+    this.setHabitat(
+      this.habitat ?? this.ws.habitats.values().next().value ?? null,
+    );
     const agents = [...this.ws.agents.values()];
     this.agent ??=
       agents.find((a) => a.events(this.ws).includes("INPUT")) ??

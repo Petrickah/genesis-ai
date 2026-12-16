@@ -176,6 +176,29 @@ export class Workspace {
     return findByName(this.entities, query, (e) => titleOf(e.cmd));
   }
 
+  /** Entitatea `id` și tot ce e declarat (sau importat) în ea. */
+  within(id: string): Entity[] {
+    const root = this.entities.get(id);
+    if (!root) return [];
+    return [...this.entities.values()].filter((e) => {
+      for (let p: Entity | null = e; p; p = p.parent)
+        if (p === root) return true;
+      return false;
+    });
+  }
+
+  /**
+   * Intrările menționate în text, după glosar (termenii lungi primii).
+   * Cu `scope`, doar cele din entitatea respectivă (de ex. un habitat).
+   */
+  mentioned(text: string, scope?: string): Entity[] {
+    const allowed = scope ? new Set(this.within(scope)) : null;
+    return this.glossary
+      .match(text)
+      .map((id) => this.entities.get(id)!)
+      .filter((e) => !allowed || allowed.has(e));
+  }
+
   /**
    * Fișierele .kn și .md din workspace pe care nu le leagă nimic. Nu se uită în
    * `archive/` (documente păstrate doar ca referință), `ops/`, `node_modules/` și dosarele ascunse.
@@ -260,7 +283,9 @@ export class Workspace {
       this.imports.set(cmd, await this.loadFile(target, stack));
     } else if (target.endsWith(".md")) {
       this.linked.add(target);
-      const { data, body } = parseFrontmatter(await readFile(target, "utf8"));
+      // terminațiile Windows (\r\n) nu au ce căuta în prompt
+      const md = (await readFile(target, "utf8")).replace(/\r\n?/g, "\n");
+      const { data, body } = parseFrontmatter(md);
       this.contents.set(cmd, { file: target, text: body.trim() });
       const id = getId(cmd);
       if (typeof data.id === "string" && id && data.id !== id)

@@ -1,10 +1,8 @@
 # Cypher în consolă — un agent practic pentru `genesis` (KN-DSL v0.2)
 #
 # Ce arată: reacția la mesajele utilizatorului (evenimentul INPUT), alegerea
-# primei reguli potrivite cu 🔀 și diferența dintre 📂 (text exact) și
-# 📝 (instrucțiuni pentru LLM).
-
-# @KRK_CON_KRAKOA vine din habitat-mutants/index.kn
+# primei reguli potrivite cu 🔀 și RECALL pe glosar: Cypher aduce în context
+# intrările din habitatul activ (@HABITAT) pe care mesajul le menționează.
 
 ➡️ 👤(agent: "Cypher", id: @GEN_AGT_CYPHER, model: "openai/gpt-4o-mini") {
     🔑[ @Limbaj, @Traducere, @Sinteză ]
@@ -17,10 +15,14 @@
                 📝[ "Tradu în română textul primit, păstrând sensul." ]
             }
         }
-        ⚓️(condition: @INPUT has @KRK_CON_KRAKOA) {
-            ➡️ 🧬(op: "RECALL", target: @KRK_CON_KRAKOA)
+        # Mesajul pomenește ceva din habitatul activ (un termen din glosar)
+        ⚓️(condition: @INPUT has @HABITAT) {
+            ➡️ 🧬(op: "RECALL", query: @INPUT, from: @HABITAT, limit: 5)
             ➡️ 💬(type: "Reply", to: @USER) {
-                📝[ "Explică folosind conceptele din context." ]
+                📝[
+                    "Răspunde folosind intrările din context.",
+                    "Spune din ce intrare (titlul ei) vine fiecare idee."
+                ]
             }
         }
         # Fără condiție: ramura implicită

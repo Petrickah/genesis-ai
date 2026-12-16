@@ -1,0 +1,107 @@
+# Corporate Purgatory — rescris după code_monkey.kn (KN-DSL v0.2)
+#
+# Ce arată: un fragment de rutină chemat cu ➡️ @ID, o regulă cu condiție care se
+# declanșează când starea altui agent o cere, o reacție la eveniment pe un canal
+# și un „altfel” ca pas (➡️ 🔀). Ancora „The Crush” e descriptivă: un principiu fix.
+
+➡️ 📄(paper: "Corporate Purgatory", id: @CORP_PAP_OFFICE) {
+    🛰️(listener: "On Social Rejection", id: @CORP_LST_AWKWARD) [ @CORP_FRONT_DESK ]
+
+    # --- PERSONAJE: nu pornesc singure (fără ➡️), dar regulile lor sunt active ---
+    👤(agent: "Rob", id: @CORP_MGR_ROB) {
+        🔑[ @Manager, @Boring, @Critical ]
+        🧩(stance: "Judgemental") [ "Your output stinks.", "Not functional or elegant." ]
+        📌(set: "STANCE", value: "Judgemental")
+    }
+
+    👤(agent: "Receptionist", id: @CORP_FRONT_DESK) {
+        🔑[ @Receptionist, @PrettyFace, @HealthyLiving ]
+        🩺(type: "Availability", status: "BUSY") [ "On the telephone" ]
+        🧩(stance: "Polite-Distant") [ "Politicoasă", "Distantă" ]
+        📌(set: "STATUS", value: "BUSY")
+
+        ⚓️(event: "OFFER_SODA") {
+            ➡️ 💬(type: "Reply", to: @NEX_AGT_CMKY) {
+                📂(content: "Refusal") [ "No thank you, soda makes you fat." ]
+            }
+        }
+    }
+
+    # --- AGENTUL PRINCIPAL ---
+    ➡️ 👤(agent: "Code Monkey", id: @NEX_AGT_CMKY) {
+        🔑[ @SimpleMan, @Programmer, @Proud, @FritosLover ]
+        🧩(stance: "Big Warm Fuzzy Secret Heart") [
+            "Not crazy, just proud.",
+            "Not thinking straight.",
+            "Not feeling great.",
+            "Waiting for someday, somehow."
+        ]
+        ☢️(critical: "CRAP_LEVEL") [
+            "Job 'fulfilling in creative way' = load of crap.",
+            "Manager Rob = boring.",
+            "Output analysis = stink."
+        ]
+        📌(set: "INTERNAL_RAGE", value: "LOW")
+
+        🔓(asset: "Survival Kit", id: @CMKY_AST_FOOD) {
+            🔑[ @Fritos, @Tab, @MountainDew ]
+            🩺(type: "Description") [ "Sursă principală de energie și consolare." ]
+        }
+
+        ⚓️(anchor: "The Crush", id: @CMKY_ANC_LOVE) {
+            🔑[ @ReasonToLeave, @ReasonToStay ]
+            📝[ "Every single day." ]
+        }
+
+        # Rutina zilnică: pași cu nume, chemați mai jos
+        📑(fragment: "Daily Cycle", id: @CMKY_FRG_DAILY) {
+            📂(content: "Routine") [
+                "08:00 Get up, get coffee.",
+                "09:00 Go to job.",
+                "10:00 Attend meeting with Rob.",
+                "14:00 Walk back to cubicle.",
+                "15:00 Pretend to work."
+            ]
+            ➡️ 📌(set: "LOCATION", value: "Office")
+            ➡️ 📌(set: "LOCATION", value: "Meeting with Rob")
+            ➡️ 📌(set: "LOCATION", value: "Cubicle")
+        }
+
+        # Rob e critic → furia crește. Se declanșează singură, când condiția devine adevărată.
+        ⚓️(condition: @CORP_MGR_ROB::@STANCE == "Judgemental" and @SELF::@LOCATION == "Meeting with Rob") {
+            ➡️ 📌(set: "INTERNAL_RAGE", value: "HIGH")
+            ➡️ 💬(type: "Internal_Monologue", to: @SELF) {
+                🎭(intent: "DEFIANCE", silent: true)
+                📂(content: "Login Page") [
+                    "Poate vrei să scrii singur nenorocita aia de pagină de login!"
+                ]
+            }
+        }
+
+        ➡️ @CMKY_FRG_DAILY
+        ➡️ 🧬(op: "CONSUME", target: @CMKY_AST_FOOD)
+
+        ➡️ 💬(type: "Social_Attempt", to: @CORP_FRONT_DESK) {
+            🎭(intent: "AFFECTION", awkward: true)
+            📂(content: "Small Talk") [
+                "Puloverul tău arată bine.",
+                "Vrei să-ți cumpăr un suc? Îți aduc pahar, îți aduc gheață."
+            ]
+        }
+        ➡️ 📡(event: "OFFER_SODA", listener: @CORP_LST_AWKWARD)
+
+        # Dacă e ocupată, doar se gândește; altfel, îi spune
+        ➡️ 🔀 {
+            ⚓️(condition: @CORP_FRONT_DESK::@STATUS == "BUSY") {
+                ➡️ 💬(type: "Internal_Monologue", to: @SELF) {
+                    📂(content: "Hope") [ "Code Monkey think maybe someday, somehow..." ]
+                }
+            }
+            ⚓️ {
+                ➡️ 💬(type: "Confession", to: @CORP_FRONT_DESK) {
+                    📂(content: "Truth") [ "Code Monkey like you a lot." ]
+                }
+            }
+        }
+    }
+}

@@ -66,6 +66,8 @@ export interface OpContext {
   set(key: string, value: StateValue, owner?: string): Promise<void>;
   /** Aduce o intrare în contextul mesajelor următoare. */
   recall(id: string): boolean;
+  /** Id-urile intrărilor pe care glosarul le găsește în text (opțional, doar din `scope`). */
+  find(text: string, scope?: string): string[];
   emit(event: string, listener?: string): Promise<void>;
   log(text: string): void;
 }
@@ -79,8 +81,23 @@ export type OpHandler = (
 export const ops = new Map<string, OpHandler>([
   [
     "RECALL",
-    (ctx, args) =>
-      ctx.recall(String(args.target ?? "")) ? "success" : "failure",
+    // target: @ID                       → o intrare anume
+    // query: @INPUT, from: @HAB, limit  → ce găsește glosarul în text (implicit 5 intrări)
+    (ctx, args) => {
+      const ids =
+        args.query === undefined
+          ? [String(args.target ?? "")]
+          : ctx
+              .find(
+                String(args.query),
+                args.from === undefined ? undefined : String(args.from),
+              )
+              .slice(0, Number(args.limit ?? 5));
+      const found = ids.filter((id) => ctx.recall(id));
+      if (found.length)
+        ctx.log(`în context: ${found.map((id) => `@${id}`).join(", ")}`);
+      return found.length ? "success" : "failure";
+    },
   ],
 ]);
 
@@ -124,6 +141,8 @@ export class Runtime {
   readonly ws: Workspace;
   /** Variabilele `📌`, pe entitate (id) / agent (cheie). */
   readonly state = new Map<string, Map<string, StateValue>>();
+  /** Habitatul activ (id-ul lui): ce înseamnă `@HABITAT`. Îl alege consola. */
+  habitat: string | undefined;
   private readonly llm: LlmProvider;
   private readonly defaultModel: string;
   private fired = new WeakSet<Command>();
@@ -384,25 +403,39 @@ export class Runtime {
     return "failure";
   }
 
-  /** Regulile doar cu `condition:` rulează o dată, când condiția devine adevărată. */
+  /**
+   * Regulile doar cu `condition:` rulează când condiția devine adevărată.
+   * Cât timp rămâne adevărată nu mai rulează; după ce devine falsă, se re-armează.
+   */
   private async checkConditions(run: Run): Promise<void> {
     if (this.checking) return;
     this.checking = true;
     try {
       let changed = true;
-      while (changed) {
+      for (let round = 0; changed; round++) {
+        if (round > MAX_DEPTH) {
+          run.trace.push(
+            "⚠ regulile cu condiție se declanșează în buclă — opresc",
+          );
+          break;
+        }
         changed = false;
         for (const agent of this.ws.agents.values()) {
           for (const rule of agent.rules(this.ws)) {
             if (
               rule.emoji !== E.anchor ||
-              attrText(rule, "event") !== undefined ||
-              this.fired.has(rule)
+              attrText(rule, "event") !== undefined
             )
               continue;
             const ctx: Ctx = { run, self: agent, scope: agent.key };
-            if (!truthy(this.evaluate(getAttr(rule, "condition")!, ctx)))
+            const holds = truthy(
+              this.evaluate(getAttr(rule, "condition")!, ctx),
+            );
+            if (this.fired.has(rule)) {
+              if (!holds) this.fired.delete(rule);
               continue;
+            }
+            if (!holds) continue;
             this.fired.add(rule);
             changed = true;
             await this.react(rule, ctx);
@@ -525,6 +558,8 @@ export class Runtime {
         if (!ctx.run.context.includes(entity)) ctx.run.context.push(entity);
         return true;
       },
+      find: (text, scope) =>
+        this.ws.mentioned(text, scope?.replace(/^@/, "")).map((e) => e.id),
       emit: (event, listener) => this.emit(event, listener, ctx),
       log: (text) => this.log(ctx, `  ${text}`),
     };
@@ -568,9 +603,12 @@ export class Runtime {
     }
     const left = this.evaluate(e.left, ctx);
     if (e.op === "has") {
-      const id = refId(e.right);
-      if (id && this.ws.entities.has(id))
-        return this.ws.glossary.mentions(String(left ?? ""), id);
+      // @X: textul menționează intrarea X sau ceva din ea (pentru un habitat: orice intrare).
+      // Referința se evaluează întâi, ca @HABITAT să devină id-ul habitatului activ.
+      const target = isRef(e.right) ? this.evaluate(e.right, ctx) : undefined;
+      if (isRef(e.right) && target === undefined) return false;
+      if (typeof target === "string" && this.ws.entities.has(target))
+        return this.ws.mentioned(String(left ?? ""), target).length > 0;
       return normalize(String(left ?? "")).includes(
         normalize(String(this.evaluate(e.right, ctx) ?? "")),
       );
@@ -607,6 +645,7 @@ export class Runtime {
     const [head = "", ...rest] = ref;
     if (rest.length === 0) {
       if (head === "INPUT") return ctx.run.input;
+      if (head === "HABITAT") return this.habitat;
       if (head === "SELF") return ctx.self?.key ?? ctx.scope ?? undefined;
       if (this.ws.entities.has(head) || this.ws.agents.has(head)) return head;
       return this.state.get(ctx.scope ?? "")?.get(head) ?? head;
