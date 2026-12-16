@@ -16,7 +16,7 @@ import {
   type Node,
   type Ref,
 } from "@genesis/kn-dsl";
-import { Agent } from "./agent.ts";
+import { Agent, isRule } from "./agent.ts";
 import type { ChatMessage, LlmProvider } from "./llm.ts";
 import {
   buildPrompt,
@@ -76,8 +76,11 @@ export interface OpContext {
   get(key: string, owner?: string): StateValue | undefined;
   /** Schimbă o variabilă `📌` (implicit a lui `self`). */
   set(key: string, value: StateValue, owner?: string): Promise<void>;
-  /** Aduce o intrare în contextul mesajelor următoare. */
-  recall(id: string): boolean;
+  /**
+   * Aduce o intrare în contextul mesajelor următoare. `@SCENE` aduce scena,
+   * `@JOURNAL` ultimele `limit` intrări din jurnalul sesiunii.
+   */
+  recall(id: string, limit?: number): boolean;
   /** Id-urile intrărilor pe care glosarul le găsește în text (opțional, doar din `scope`). */
   find(text: string, scope?: string): string[];
   emit(event: string, listener?: string): Promise<void>;
@@ -105,7 +108,8 @@ export const ops = new Map<string, OpHandler>([
                 args.from === undefined ? undefined : String(args.from),
               )
               .slice(0, Number(args.limit ?? 5));
-      const found = ids.filter((id) => ctx.recall(id));
+      const limit = Number(args.limit ?? 0) || undefined;
+      const found = ids.filter((id) => ctx.recall(id, limit));
       if (found.length)
         ctx.log(`în context: ${found.map((id) => `@${id}`).join(", ")}`);
       return found.length ? "success" : "failure";
@@ -124,10 +128,28 @@ const DEFAULT_REPLY: Command = {
   ],
 };
 
+/** O intrare din jurnalul sesiunii: ce s-a întâmplat și unde (în consolă sau în ce scenă). */
+export interface JournalEntry {
+  where: string;
+  text: string;
+}
+
+/** Câte intrări păstrează jurnalul și câte aduce implicit `RECALL @JOURNAL`. */
+const JOURNAL_MAX = 200;
+const JOURNAL_RECALL = 10;
+/** Cât dintr-o replică intră în jurnal. */
+const JOURNAL_TEXT = 280;
+
 /** Starea unei rulări (un mesaj din consolă sau `/run`). */
 interface Run {
   input: string;
   event: string;
+  /** Unde se petrece, pentru jurnal: „consolă” sau titlul scenei. */
+  where: string;
+  /** Jurnalul sesiunii (al runtime-ului): fiecare moment ajunge și acolo. */
+  journal: JournalEntry[];
+  /** `RECALL @JOURNAL`: câte intrări din jurnal intră în prompt. */
+  journalRecalled?: number;
   context: Entity[];
   trace: string[];
   messages: Message[];
@@ -173,7 +195,16 @@ export class Runtime {
   habitat: string | undefined;
   private readonly llm: LlmProvider;
   private readonly defaultModel: string;
+  /**
+   * Jurnalul sesiunii: replicile, stările și evenimentele tuturor rulărilor, în ordine.
+   * Așa un program află ce s-a întâmplat în altul (`RECALL @JOURNAL`, `@JOURNAL has @X`).
+   */
+  readonly journal: JournalEntry[] = [];
   private fired = new WeakSet<Command>();
+  /** Regulile care rulează acum: o regulă nu se trezește din nou cât încă rulează. */
+  private readonly active = new Set<Command>();
+  /** Regulile scenelor: `⚓️`/`🔀` cu eveniment sau condiție, direct în corpul unui 📄. */
+  private readonly sceneRules: { rule: Command; scope: string }[];
   private checking = false;
   private readonly opCache = new Map<string, OpHandler | null>();
 
@@ -181,14 +212,26 @@ export class Runtime {
     this.ws = ws;
     this.llm = opts.llm;
     this.defaultModel = opts.defaultModel;
+    this.sceneRules = [...ws.entities.values()]
+      .filter((e) => e.cmd.emoji === E.paper && !ws.agentOf(e.cmd))
+      .flatMap((e) =>
+        commandsOf(ws.children(e.cmd))
+          .filter((c) => !c.step && isRule(c))
+          .map((rule) => ({ rule, scope: e.id })),
+      );
     this.reset();
   }
 
-  /** Readuce starea la declarațiile `📌` inițiale. */
+  /** Readuce starea la declarațiile `📌` inițiale și golește jurnalul. */
   reset(): void {
     this.state.clear();
+    this.journal.length = 0;
     this.fired = new WeakSet();
-    const ctx: Ctx = { run: newRun("", "RESET"), self: null, scope: null };
+    const ctx: Ctx = {
+      run: newRun("", "RESET", "", []),
+      self: null,
+      scope: null,
+    };
     for (const entity of this.ws.entities.values()) {
       const agent = this.ws.agentOf(entity.cmd);
       const decls = agent
@@ -202,7 +245,7 @@ export class Runtime {
 
   /** Pornire (§5.2): comenzile de top cu `➡️` din `index.kn`. */
   async start(): Promise<RunResult> {
-    const run = newRun("", "START");
+    const run = newRun("", "START", "pornire", this.journal);
     const status = await this.steps(this.ws.body, {
       run,
       self: null,
@@ -213,8 +256,9 @@ export class Runtime {
 
   /** Un mesaj din consolă: evenimentul `INPUT`, trimis agentului activ. */
   async input(agent: Agent, text: string): Promise<RunResult> {
-    const run = newRun(text, "INPUT");
+    const run = newRun(text, "INPUT", "consolă", this.journal);
     const ctx: Ctx = { run, self: agent, scope: agent.key };
+    record(run, `${USER_NAME} → ${agent.name}: ${clip(text)}`);
     const rules = agent.rules(this.ws).filter((r) => eventOf(r) === "INPUT");
     let status: Status = "success";
     if (rules.length === 0) {
@@ -228,23 +272,23 @@ export class Runtime {
         if ((await this.react(rule, ctx)) === "failure") status = "failure";
       }
     }
-    // fiecare agent care i-a răspuns utilizatorului ține minte schimbul
-    for (const speaker of this.ws.agents.values()) {
-      const replies = run.messages.filter(
-        (m) => m.from === speaker.name && m.to === USER_NAME,
-      );
-      if (!replies.length) continue;
-      speaker.history.push({ role: "user", content: text });
+    // agentul întrebat ține minte schimbul; ce au spus ceilalți (reacțiile) e în jurnal
+    const replies = run.messages.filter(
+      (m) => m.from === agent.name && m.to === USER_NAME,
+    );
+    if (replies.length) {
+      agent.history.push({ role: "user", content: text });
       for (const m of replies)
-        speaker.history.push({ role: "assistant", content: m.text });
+        agent.history.push({ role: "assistant", content: m.text });
     }
     return result(status, run);
   }
 
   /** Rulează un agent (pașii lui) sau un 📄/📑 (pașii din corp). */
   async run(target: Agent | Entity): Promise<RunResult> {
-    const run = newRun("", "RUN");
-    run.scene = target instanceof Agent ? target.name : titleOf(target.cmd);
+    const scene = target instanceof Agent ? target.name : titleOf(target.cmd);
+    const run = newRun("", "RUN", scene, this.journal);
+    run.scene = scene;
     const ctx: Ctx = { run, self: null, scope: null };
     const status =
       target instanceof Agent
@@ -411,8 +455,13 @@ export class Runtime {
     // REPLY pleacă după fiecare mesaj către utilizator: e zgomot în scenă și în
     // trace, deci apare doar când cineva chiar îl ascultă, și nu schimbă evenimentul curent
     const automatic = event === REPLY_EVENT;
+    // regulile scenelor ascultă evenimentele trimise tuturor (nu pe un canal)
+    const scenes = listener
+      ? []
+      : this.sceneRules.filter(({ rule }) => eventOf(rule) === event);
     if (
       automatic &&
+      !scenes.length &&
       !recipients.some((a) =>
         a.rules(this.ws).some((r) => eventOf(r) === event),
       )
@@ -437,6 +486,8 @@ export class Runtime {
             });
         }
       }
+      for (const { rule, scope } of scenes)
+        await this.react(rule, { ...ctx, self: null, scope, event: data });
       return "success";
     });
     if (automatic) ctx.run.lastEvent = previous;
@@ -453,7 +504,11 @@ export class Runtime {
   private async react(rule: Command, ctx: Ctx): Promise<Status> {
     if (rule.emoji === E.select) return this.select(rule, ctx);
     const condition = getAttr(rule, "condition");
-    const who = ctx.self ? `${ctx.self.name} · ` : "";
+    const who = ctx.self
+      ? `${ctx.self.name} · `
+      : ctx.scope
+        ? `${this.nameOf(ctx.scope)} · `
+        : "";
     const label = [
       attrText(rule, "event") && `event ${attrText(rule, "event")}`,
       condition !== undefined && printExpr(condition),
@@ -464,8 +519,20 @@ export class Runtime {
       this.log(ctx, `⚓️ ${who}${label} ✗`);
       return "failure";
     }
+    if (this.active.has(rule)) {
+      // o reacție care s-ar trezi din propriul efect (de ex. REPLY la propriul mesaj)
+      this.log(ctx, `⚓️ ${who}${label}: rulează deja, nu o repet`);
+      return "success";
+    }
     this.log(ctx, `⚓️ ${who}${label || "fără condiție"} ✓`);
-    return this.nested(ctx, () => this.steps(this.ws.children(rule), ctx));
+    this.active.add(rule);
+    try {
+      return await this.nested(ctx, () =>
+        this.steps(this.ws.children(rule), ctx),
+      );
+    } finally {
+      this.active.delete(rule);
+    }
   }
 
   /** `🔀`: verifică ancorele în ordine și o rulează pe prima potrivită. */
@@ -505,26 +572,29 @@ export class Runtime {
           break;
         }
         changed = false;
-        for (const agent of this.ws.agents.values()) {
-          for (const rule of agent.rules(this.ws)) {
-            if (
-              rule.emoji !== E.anchor ||
-              attrText(rule, "event") !== undefined
-            )
-              continue;
-            const ctx: Ctx = { run, self: agent, scope: agent.key };
-            const holds = truthy(
-              this.evaluate(getAttr(rule, "condition")!, ctx),
-            );
-            if (this.fired.has(rule)) {
-              if (!holds) this.fired.delete(rule);
-              continue;
-            }
-            if (!holds) continue;
-            this.fired.add(rule);
-            changed = true;
-            await this.react(rule, ctx);
+        const rules = [
+          ...[...this.ws.agents.values()].flatMap((agent) =>
+            agent.rules(this.ws).map((rule) => ({
+              rule,
+              self: agent as Agent | null,
+              scope: agent.key,
+            })),
+          ),
+          ...this.sceneRules.map((r) => ({ ...r, self: null })),
+        ];
+        for (const { rule, self, scope } of rules) {
+          if (rule.emoji !== E.anchor || attrText(rule, "event") !== undefined)
+            continue;
+          const ctx: Ctx = { run, self, scope };
+          const holds = truthy(this.evaluate(getAttr(rule, "condition")!, ctx));
+          if (this.fired.has(rule)) {
+            if (!holds) this.fired.delete(rule);
+            continue;
           }
+          if (!holds) continue;
+          this.fired.add(rule);
+          changed = true;
+          await this.react(rule, ctx);
         }
       }
     } finally {
@@ -565,6 +635,11 @@ export class Runtime {
         state: this.stateOf(agent.key),
         ...(ctx.run.sceneRecalled && { scene: this.sceneData(ctx.run) }),
         ...(ctx.event && { event: this.eventData(ctx.event) }),
+        ...(ctx.run.journalRecalled && {
+          journal: this.journal
+            .slice(-ctx.run.journalRecalled)
+            .map((j) => `[${j.where}] ${j.text}`),
+        }),
       });
       // răspunde direct unui mesaj din consolă (nu reacționează la un eveniment)
       const direct = ctx.run.event === "INPUT" && !ctx.event;
@@ -627,6 +702,8 @@ export class Runtime {
         },
         agent,
       );
+    // o replică schimbă jurnalul: regulile cu `@JOURNAL has ...` pot deveni adevărate
+    await this.checkConditions(ctx.run);
     return "success";
   }
 
@@ -720,9 +797,13 @@ export class Runtime {
         this.changed(ctx, o, key, value, "  ");
         await this.checkConditions(ctx.run);
       },
-      recall: (id) => {
+      recall: (id, limit) => {
         if (id.replace(/^@/, "") === "SCENE") {
           ctx.run.sceneRecalled = true;
+          return true;
+        }
+        if (id.replace(/^@/, "") === "JOURNAL") {
+          ctx.run.journalRecalled = limit ?? JOURNAL_RECALL;
           return true;
         }
         const entity = this.ws.entities.get(id.replace(/^@/, ""));
@@ -773,7 +854,11 @@ export class Runtime {
       case "not":
         return !truthy(this.evaluate(e.arg, ctx));
     }
-    const left = this.evaluate(e.left, ctx);
+    // @JOURNAL, în stânga lui has / ~: tot ce s-a întâmplat în sesiune, ca text
+    const left =
+      isRef(e.left) && e.left.ref.join("::") === "JOURNAL"
+        ? this.journal.map((j) => j.text).join("\n")
+        : this.evaluate(e.left, ctx);
     if (e.op === "has") {
       // @X: textul menționează intrarea X sau ceva din ea (pentru un habitat: orice intrare).
       // Referința se evaluează întâi, ca @HABITAT să devină id-ul habitatului activ.
@@ -859,10 +944,17 @@ function recipientName(r: Recipient): string {
   }
 }
 
-function newRun(input: string, event: string): Run {
+function newRun(
+  input: string,
+  event: string,
+  where: string,
+  journal: JournalEntry[],
+): Run {
   return {
     input,
     event,
+    where,
+    journal,
     context: [],
     trace: [],
     messages: [],
@@ -893,6 +985,28 @@ type NewBeat = Beat extends infer B
 
 function beat(run: Run, b: NewBeat): void {
   run.beats.push({ ...b, n: run.beats.length + 1 } as Beat);
+  record(
+    run,
+    b.kind === "line"
+      ? `${b.from} → ${b.to}${b.type ? ` (${b.type})` : ""}: ${clip(b.text)}`
+      : b.kind === "state"
+        ? `${b.owner}: ${b.key} = ${String(b.value)}`
+        : `📡 ${b.event}`,
+  );
+}
+
+/** O intrare în jurnalul sesiunii (cele vechi ies când se umple). */
+function record(run: Run, text: string): void {
+  run.journal.push({ where: run.where, text });
+  if (run.journal.length > JOURNAL_MAX)
+    run.journal.splice(0, run.journal.length - JOURNAL_MAX);
+}
+
+function clip(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > JOURNAL_TEXT
+    ? `${flat.slice(0, JOURNAL_TEXT - 1)}…`
+    : flat;
 }
 
 /** `🎭(intent: "AFFECTION", awkward: true)` → „AFFECTION, awkward”. */

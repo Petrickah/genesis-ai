@@ -218,7 +218,7 @@ describe("evenimente între agenți: Deadpool ascultă", () => {
     const { ws, rt } = await runtime();
     const r = await rt.input(ws.findAgent("cypher")!, "salut");
     assert.equal(r.messages.length, 2);
-    assert.equal(r.trace.filter((t) => t.includes("📡 REPLY")).length, 1);
+    assert.equal(r.messages.filter((m) => m.from === "Deadpool").length, 1);
   });
 
   it("musicalul lui Cypher nu e un Reply: Deadpool tace", async () => {
@@ -272,6 +272,114 @@ describe("evenimente între agenți: Deadpool ascultă", () => {
     assert.deepEqual(ws.problems, []);
     await rt.run(ws.entities.get("T_PAP_ECHO")!);
     assert.equal(rt.stateOf("T_AGT_PONG").HEARD, "salut");
+  });
+});
+
+describe("jurnalul sesiunii: repercusiuni între programe", () => {
+  const dataOf = (r: RunResult, agent: string) => {
+    const p = r.prompts.find((p) => p.agent === agent)!;
+    return JSON.parse(p.messages[0]!.content.split("Date:\n")[1]!) as {
+      journal?: string[];
+      event?: Record<string, unknown>;
+    };
+  };
+
+  it("grătarul rulat cu /run ajunge la Deadpool; evantaiele o trezesc pe Wuyang", async () => {
+    const { ws, rt } = await runtime();
+    const deadpool = ws.findAgent("deadpool")!;
+    await rt.run(ws.entities.get("NEX_PAP_BBQ")!);
+    assert.equal(rt.stateOf("NEX_AGT_WADE").GRILL_TEMPERATURE, 95);
+
+    const text =
+      "Cum mă, urâtule, să iei evantaiele lui Anran și să faci grătar pe procesor?";
+    const r = await rt.input(deadpool, text);
+    assert.deepEqual(
+      r.messages.map((m) => `${m.from} (${m.type})`),
+      ["Deadpool (Reply)", "Wuyang (Intervention)"],
+    );
+    // Deadpool știe ce s-a întâmplat în scenă
+    const journal = dataOf(r, "Deadpool").journal!;
+    assert.ok(
+      journal.includes(
+        "[The Great Kernel Grill Disaster] Wade Wilson: GRILL_TEMPERATURE = 95",
+      ),
+    );
+    assert.ok(journal.includes(`[consolă] utilizator → Deadpool: ${text}`));
+    // Wuyang primește mesajul prin datele evenimentului și răcește procesorul
+    assert.equal(dataOf(r, "Wuyang").event!.input, text);
+    assert.equal(rt.stateOf("NEX_AGT_WADE").GRILL_TEMPERATURE, 40);
+
+    // procesorul e rece: a doua mențiune nu mai trezește scena
+    const again = await rt.input(deadpool, "Și evantaiele?");
+    assert.deepEqual(
+      again.messages.map((m) => m.from),
+      ["Deadpool"],
+    );
+  });
+
+  it("fără /run înainte, grătarul e rece și Wuyang tace", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.input(
+      ws.findAgent("deadpool")!,
+      "Unde sunt evantaiele?",
+    );
+    assert.deepEqual(
+      r.messages.map((m) => m.from),
+      ["Deadpool"],
+    );
+  });
+
+  it("istoricul unui agent are doar ce i s-a spus lui; reacțiile sunt în jurnal", async () => {
+    const { ws, rt } = await runtime();
+    const deadpool = ws.findAgent("deadpool")!;
+    await rt.input(ws.findAgent("cypher")!, "salut, Cypher");
+    assert.deepEqual(deadpool.history, []);
+    assert.ok(
+      rt.journal.some((j) =>
+        j.text.startsWith("Deadpool → utilizator (Heckle)"),
+      ),
+    );
+    const r = await rt.input(deadpool, "și tu?");
+    assert.deepEqual(
+      r.prompts[0]!.messages.map((m) => m.role),
+      ["system", "user"],
+    );
+  });
+
+  it("o regulă de scenă cu @JOURNAL has se declanșează din conversație", async () => {
+    const dir = copyExamples();
+    writeFileSync(
+      join(dir, "scenes/memo.kn"),
+      `📄(paper: "Memo", id: @T_PAP_MEMO) {
+    📌(set: "KRAKOA_DISCUSSED", value: false)
+    ⚓️(condition: @JOURNAL has @KRK_CON_KRAKOA) {
+        ➡️ 📌(set: "KRAKOA_DISCUSSED", value: true)
+    }
+}
+`,
+    );
+    const { ws, rt } = await runtime(dir);
+    assert.deepEqual(ws.problems, []);
+    await rt.input(ws.findAgent("wuyang")!, "salut");
+    assert.equal(rt.stateOf("T_PAP_MEMO").KRAKOA_DISCUSSED, false);
+    await rt.input(ws.findAgent("wuyang")!, "Ce mai e nou pe insula vie?");
+    assert.equal(rt.stateOf("T_PAP_MEMO").KRAKOA_DISCUSSED, true);
+  });
+
+  it("glosarul recunoaște terminațiile: „evantaiele”, nu și termeni scurți", async () => {
+    const { ws } = await runtime();
+    assert.ok(
+      ws.glossary.match("evantaiele lui Anran").includes("NEX_AST_FAN"),
+    );
+    assert.ok(!ws.glossary.match("evantaielelor mari").includes("NEX_AST_FAN"));
+  });
+
+  it("reset golește jurnalul", async () => {
+    const { ws, rt } = await runtime();
+    await rt.input(ws.findAgent("wuyang")!, "salut");
+    assert.ok(rt.journal.length > 0);
+    rt.reset();
+    assert.deepEqual(rt.journal, []);
   });
 });
 

@@ -66,7 +66,7 @@ O referință `@X` care nu e un `id` declarat e un **simbol**, adică o valoare 
 | -------------------------------- | ----------------------------------------------------- |
 | `==` `!=` `>` `<` `>=` `<=`      | comparație                                            |
 | `~`                              | potrivire cu o expresie regulată: `@INPUT ~ "^tradu"` |
-| `has`                            | textul menționează o intrare, prin glosar; pentru un habitat sau un `📄`, oricare dintre intrările lui: `@INPUT has @HABITAT` |
+| `has`                            | textul menționează o intrare, prin glosar; pentru un habitat sau un `📄`, oricare dintre intrările lui: `@INPUT has @HABITAT`. Un termen de cel puțin 5 litere acceptă o terminație scurtă: „evantai” găsește „evantaiele” |
 | `and` `or` `not`                 | combinații logice                                     |
 
 ## 3. Declarație sau pas: `➡️`
@@ -142,13 +142,19 @@ dosar, comenzile de acolo sunt importate în corpul ei (§6).
 3. **Pași.** Un pas reușește sau eșuează. Într-un corp, pașii rulează până la primul eșec (`sequence`).
 4. **Reguli `⚓️`.** Sunt mereu active, nu doar când execuția „trece pe lângă” ele:
    - cu `event:`: se verifică la fiecare `📡` cu acel eveniment, dacă agentul e abonat la canal;
-   - doar cu `condition:`: se verifică după fiecare schimbare de stare și rulează când condiția
+   - doar cu `condition:`: se verifică după fiecare schimbare de stare și după fiecare replică, și rulează când condiția
      **devine** adevărată. Cât timp rămâne adevărată nu mai rulează; după ce devine falsă, se
      re-armează (vezi Deadpool în `scenes/absurd_overdrive.kn`);
    - cu ambele: evenimentul o trezește, condiția decide;
    - fără niciuna, într-un `🔀`: ramura implicită;
    - fără niciuna, în afara unui `🔀`: o **ancoră descriptivă**, adică un principiu fix al
      părintelui („legea imuabilă” din designul vechi). Face parte din identitate și nu rulează.
+
+   Regulile stau de obicei într-un agent. O regulă pusă direct în corpul unui `📄`, în afara
+   agenților, e **o regulă a scenei**: ascultă evenimentele trimise tuturor (inclusiv `REPLY` și
+   `INPUT`-ul din datele lui) și condițiile, chiar dacă scena nu rulează acum. Așa o scenă
+   rulată o dată cu `/run` are urmări mai târziu, în consolă. O regulă nu se trezește din nou
+   cât timp încă rulează, deci un mesaj trimis din ea nu o pornește a doua oară.
 5. **Selecție `🔀`.** Verifică ancorele din corp în ordine și o rulează doar pe prima potrivită.
    `on: "INPUT"` leagă selecția de un eveniment. Așa se scrie și un „altfel” (mai jos).
 6. **Moștenire `🔗`.** `🔗(type: "Inheritance") [ @TEMPLATE ]` copiază identitatea template-ului în
@@ -185,6 +191,34 @@ Datele intră și în blocul de date al promptului (`Date.event`), deci LLM-ul �
 
 Agentul care vorbește nu-și aude propriul `REPLY`, iar adâncimea reacțiilor are o limită, deci
 două personaje care își răspund unul altuia nu blochează consola.
+
+### Jurnalul sesiunii: urmări între programe
+
+Fiecare replică, schimbare de stare și eveniment, din consolă sau dintr-o scenă rulată cu `/run`,
+intră într-un **jurnal al sesiunii** (`/journal` în consolă), cu locul unde s-a întâmplat. Starea
+`📌` se păstrează și ea între rulări. Un program află ce s-a întâmplat în altul în două feluri:
+
+- `🧬(op: "RECALL", target: @JOURNAL, limit: 10)` pune ultimele intrări în blocul de date
+  (`Date.journal`), ca LLM-ul să le lege între ele;
+- `@JOURNAL has @ID` și `@JOURNAL ~ "regex"` întreabă, într-o condiție, dacă s-a vorbit despre ceva.
+
+Istoricul de chat al unui agent are doar ce i s-a spus lui direct. Ce au spus ceilalți (de
+exemplu, glumele lui Deadpool după Cypher) se află din jurnal.
+
+Un lanț complet, în exemple: `/run @NEX_PAP_BBQ` încinge grătarul (95). Mai târziu,
+utilizatorul îi scrie lui Deadpool despre evantaie. Deadpool răspunde știind de grătar (din
+jurnal). Regula scenei Kernel Grill aude `REPLY`, vede că mesajul pomenește evantaiele și că
+grătarul e încă fierbinte, și emite `COOLING_REQUESTED`. Wuyang intervine și coboară temperatura
+la 40, deci a doua mențiune nu mai trezește nimic.
+
+```kn
+➡️ 📄(paper: "The Great Kernel Grill Disaster", id: @NEX_PAP_BBQ) {
+    # regulă a scenei: fără ➡️, în afara agenților
+    ⚓️(event: "REPLY", condition: @EVENT::@INPUT has @NEX_AST_FAN and @NEX_AGT_WADE::@GRILL_TEMPERATURE > 90) {
+        ➡️ 📡(event: "COOLING_REQUESTED", listener: @NEX_LST_THERMAL, input: @EVENT::@INPUT)
+    }
+}
+```
 
 ### Cum arată un „altfel”
 
@@ -442,7 +476,8 @@ primi ca date, fără să vadă KN:
   `🧬(op: "RECALL", target: @ID)` aduce o intrare anume, iar
   `🧬(op: "RECALL", query: @INPUT, from: @HABITAT, limit: 5)` aduce intrările pe care glosarul
   le găsește în text (fără `from:`, din tot workspace-ul). Conținutul `.md` al fiecăreia ajunge
-  în blocul de date al promptului;
+  în blocul de date al promptului. `target: @SCENE` aduce scena curentă, iar `target: @JOURNAL`
+  ultimele intrări din jurnalul sesiunii (§5);
 - o operație fără handler e un **pas narativ**: reușește și apare doar în `/trace`. Așa o scenă
   rulează de la început, iar operațiile primesc cod când e nevoie;
 - cele proprii stau în workspace, în `ops/<nume>.ts`, de exemplu `ops/sign_treaty.ts`:
@@ -472,6 +507,7 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 | `@HABITAT` | habitatul activ din consolă (`/habitat`)      |
 | `@SCENE`   | momentele rulării curente (pentru `RECALL`)   |
 | `@EVENT`   | evenimentul care a trezit regula; `@EVENT::@CHEIE` îi citește datele |
+| `@JOURNAL` | jurnalul sesiunii (pentru `RECALL`, `has`, `~`) |
 
 ## 9. Diferențe față de fișierele vechi
 

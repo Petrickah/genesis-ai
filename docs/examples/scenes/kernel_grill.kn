@@ -2,12 +2,15 @@
 #
 # Ce arată: un template moștenit cu 🔗, un fragment refolosibil chemat cu ➡️ @ID,
 # stare numerică și o reacție cu eveniment + condiție.
+#
+# Repercusiuni după /run: scena ascultă consola. Cât timp grătarul e fierbinte, oricine
+# pomenește evantaiele într-un mesaj o trezește, iar Wuyang intervine și răcește procesorul.
 
 ➡️ 📄(paper: "The Great Kernel Grill Disaster", id: @NEX_PAP_BBQ) {
     🛰️(listener: "On Thermal Spike", id: @NEX_LST_THERMAL) [ @NEX_AGT_WUYA ]
 
     🔓(asset: "Solar Flare Fans", id: @NEX_AST_FAN) {
-        🔑[ @ThermalArtifact, @FireElement, @HighValue ]
+        🔑[ @ThermalArtifact, @FireElement, @HighValue, @Evantai ]
         📝[
             "Artefact capabil să genereze fluxuri de aer mistic.",
             "Poate răci sau atiza flăcările grătarului."
@@ -18,6 +21,12 @@
     👤(template: "Wade Wilson Base", id: @NEX_TPL_WADE) {
         🔑[ @MercWithAMouth, @HealingFactor ]
         🧩(stance: "Maximum Effort") [ "Sarcastic", "Optimist", "Iresponsabil" ]
+    }
+
+    # Regulă a scenei (fără ➡️, în afara agenților): ascultă evenimentele trimise tuturor.
+    # REPLY vine după fiecare răspuns către utilizator; @EVENT::@INPUT e mesajul lui.
+    ⚓️(event: "REPLY", condition: @EVENT::@INPUT has @NEX_AST_FAN and @NEX_AGT_WADE::@GRILL_TEMPERATURE > 90) {
+        ➡️ 📡(event: "COOLING_REQUESTED", listener: @NEX_LST_THERMAL, input: @EVENT::@INPUT)
     }
 
     ➡️ 👤(agent: "Wade Wilson", id: @NEX_AGT_WADE) {
@@ -49,6 +58,20 @@
                 📂(content: "Alert") [ "Wade, procesorul are 95 de grade! Rozmarinul e în kernel!" ]
             }
             ➡️ 🧬(op: "INITIATE_COOLING", target: @NEX_PAP_BBQ)
+        }
+
+        # Cineva din consolă îi dă dreptate: de data asta chiar răcește procesorul
+        ⚓️(event: "COOLING_REQUESTED") {
+            ➡️ 🧬(op: "RECALL", target: @JOURNAL, limit: 8)
+            ➡️ 💬(type: "Intervention", to: @USER) {
+                🎭(intent: "RELIEF", alarm: true)
+                📝[
+                    "Utilizatorul tocmai a pomenit evantaiele (Date.event.input), iar grătarul lui Wade e încă fierbinte.",
+                    "Răspunde-i scurt, ținând cont de ce s-a întâmplat (Date.journal), și spune că răcești procesorul."
+                ]
+            }
+            ➡️ 🧬(op: "INITIATE_COOLING", target: @NEX_PAP_BBQ)
+            ➡️ 📌(target: @NEX_AGT_WADE, set: "GRILL_TEMPERATURE", value: 40)
         }
     }
 }

@@ -5,6 +5,8 @@
 # intrările din habitatul activ (@HABITAT) pe care mesajul le menționează.
 # La finalul unei scene (SCENE_END), Cypher o transformă în musical: primește
 # libretul (@SCENE) și răspunde cu strofe, pe care consola le împletește cu replicile.
+# Ce s-a întâmplat între timp în sesiune (alte discuții, scene rulate) îl află din
+# jurnal: RECALL @JOURNAL.
 
 ➡️ 👤(agent: "Cypher", id: @GEN_AGT_CYPHER, model: "openai/gpt-4o-mini") {
     🔑[ @Limbaj, @Traducere, @Sinteză ]
@@ -20,6 +22,7 @@
         # Mesajul pomenește ceva din habitatul activ (un termen din glosar)
         ⚓️(condition: @INPUT has @HABITAT) {
             ➡️ 🧬(op: "RECALL", query: @INPUT, from: @HABITAT, limit: 5)
+            ➡️ 🧬(op: "RECALL", target: @JOURNAL, limit: 6)
             ➡️ 💬(type: "Reply", to: @USER) {
                 📝[
                     "Răspunde folosind intrările din context.",
@@ -29,7 +32,12 @@
         }
         # Fără condiție: ramura implicită
         ⚓️ {
-            ➡️ 💬(type: "Reply", to: @USER)
+            ➡️ 🧬(op: "RECALL", target: @JOURNAL)
+            ➡️ 💬(type: "Reply", to: @USER) {
+                📝[
+                    "Dacă mesajul se leagă de ce s-a întâmplat în sesiune (Date.journal), folosește asta."
+                ]
+            }
         }
     }
 

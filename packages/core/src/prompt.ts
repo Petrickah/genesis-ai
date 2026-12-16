@@ -45,6 +45,8 @@ export interface PromptInput {
   scene?: SceneData;
   /** Evenimentul care a trezit agentul (de ex. REPLY: ce a spus altcineva). */
   event?: Record<string, StateValue>;
+  /** Ultimele intrări din jurnalul sesiunii, dacă a fost adus cu `RECALL @JOURNAL`. */
+  journal?: string[];
 }
 
 /** Cât text dintr-un .md intră în blocul de date. */
@@ -117,6 +119,7 @@ export function buildPrompt(p: PromptInput): string {
       title: titleOf(e.cmd),
       text: entityText(e),
     }));
+  if (p.journal?.length) data.journal = p.journal;
   if (Object.keys(p.state).length) data.state = p.state;
   if (p.event) data.event = p.event;
   if (p.scene) data.scene = p.scene;

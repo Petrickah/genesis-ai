@@ -449,14 +449,36 @@ export class Glossary {
     this.entries.sort((a, b) => b.term.length - a.term.length);
   }
 
-  /** Id-urile intrărilor menționate în text (fără duplicate, în ordinea găsirii). */
+  /**
+   * Id-urile intrărilor menționate în text (fără duplicate, în ordinea găsirii).
+   * Un termen de cel puțin 5 litere se potrivește și cu o terminație scurtă:
+   * „evantai” găsește „evantaiele”, „insula” găsește „insulei”.
+   */
   match(text: string): string[] {
     const haystack = ` ${normalize(text)} `;
     const found = new Set<string>();
     for (const entry of this.entries) {
-      if (haystack.includes(` ${entry.term} `)) found.add(entry.id);
+      if (
+        haystack.includes(` ${entry.term} `) ||
+        this.inflected(haystack, entry.term)
+      )
+        found.add(entry.id);
     }
     return [...found];
+  }
+
+  private inflected(haystack: string, term: string): boolean {
+    if (term.length < 5) return false;
+    for (
+      let i = haystack.indexOf(` ${term}`);
+      i >= 0;
+      i = haystack.indexOf(` ${term}`, i + 1)
+    ) {
+      const rest = haystack.slice(i + term.length + 1);
+      const suffix = rest.slice(0, rest.indexOf(" "));
+      if (suffix.length <= 4 && /^\p{L}*$/u.test(suffix)) return true;
+    }
+    return false;
   }
 
   mentions(text: string, id: string): boolean {

@@ -183,6 +183,22 @@ export const commands: Record<string, Command> = {
     },
   },
 
+  journal: {
+    usage: "/journal [n]",
+    description:
+      "Ce s-a întâmplat în sesiune (ultimele n intrări, implicit 20)",
+    async run(session, args) {
+      const { journal } = session.runtime;
+      if (!journal.length) return out(chalk.dim("  (jurnalul e gol)"));
+      const n = Number(args[0]) || 20;
+      let where = "";
+      for (const j of journal.slice(-n)) {
+        if (j.where !== where) out(chalk.bold(`  ${(where = j.where)}`));
+        out(`     ${j.text}`);
+      }
+    },
+  },
+
   trace: {
     usage: "/trace",
     description: "Arată/ascunde drumul prin behavior tree",

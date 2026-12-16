@@ -14,6 +14,7 @@ export {
   ops,
   REPLY_EVENT,
   Runtime,
+  type JournalEntry,
   type Message,
   type OpContext,
   type OpHandler,
