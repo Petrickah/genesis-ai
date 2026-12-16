@@ -305,6 +305,46 @@ instrucțiunea „Îți amintești ce s-a întâmplat înainte…”. Contează 
 fost de față nu primește amintiri, iar o temă fără termen în glosar nu aduce nimic (de aceea
 Kernel Grill are `🔑[ @Grătar, @Procesor ]`).
 
+### Din sesiune, o scenă
+
+`/session scene` compilează sesiunea curentă într-o scenă din `scenes/`: un libret liniar, cu
+momentele importante, pe care îl poți rula cu `/run`, edita sau transforma în musical.
+
+1. LLM-ul primește distribuția (agenții de față, cu id-uri, alias-uri și starea lor), rezumatul
+   și jurnalul, și răspunde cu **JSON**: titlu, personaje noi, faptele de la început și momentele
+   (replică, stare schimbată sau eveniment).
+2. Codul validează JSON-ul (un personaj necunoscut iese; cheile devin `CHEI_DE_STARE`) și scrie KN
+   cu printerul. Fiecare agent joacă în rolul lui; dialogul alternat înseamnă blocuri succesive:
+
+```kn
+➡️ 📄(paper: "Furtul evantaielor", id: @SCN_FURTUL_EVANTAIELOR) {
+    📝[ "Wade fură evantaiele lui Anran și face grătar pe procesor." ]
+    # Faptele de la început
+    ➡️ 👤(actor: @NEX_AGT_ANRAN) {
+        ➡️ 📌(set: "ZHUQUE_FANS", value: "la ea")
+    }
+    # Momentele, în ordine
+    ➡️ 👤(actor: @NEX_AGT_ANRAN) {
+        ➡️ 💬(type: "Line", to: @USER) {
+            📂(content: "Line") [ "Evantaiele sunt un dar de familie." ]
+        }
+    }
+    ➡️ 👤(actor: @NEX_AGT_DEADPOOL) {
+        ➡️ 💬(type: "Line", to: @USER) {
+            🎭(intent: "SCHEMING")
+            📂(content: "Line") [ "Ce frumos ar merge la grătar!" ]
+        }
+        ➡️ 📌(set: "HOLDING", value: @NEX_AST_FAN)
+    }
+}
+```
+
+3. Sesiunea se salvează, workspace-ul se reîncarcă (scena e imediat disponibilă), iar sesiunea
+   continuă de unde era.
+
+Prima formă e liniară: fără ramuri `🔀` și fără reguli `⚓️`. Cauzalitatea („dacă boosterele au
+expirat, push”) e greu de dedus corect automat; ramurile se adaugă de mână, în scena generată.
+
 ### O scenă pornită de conversație
 
 O regulă a scenei poate rula chiar scena, cu `➡️ @ID`. Cu o variabilă `📌` a scenei, povestea

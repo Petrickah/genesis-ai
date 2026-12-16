@@ -97,6 +97,19 @@ export class MockProvider implements LlmProvider {
         // blocul de date nu e JSON: nu contează pentru mock
       }
     }
+    // O scenă compilată dintr-o sesiune: fiecare replică din jurnal devine un moment
+    if (system.includes("Format: răspunde doar cu JSON, o scenă:")) {
+      const beats = user
+        .split("\n")
+        .map((l) => /^\[[^\]]*\] (.+?) → (.+?)(?: \([^)]*\))?: (.+)$/.exec(l))
+        .filter((m): m is RegExpExecArray => !!m && m[1] !== "utilizator")
+        .map((m) => ({
+          who: m[1],
+          to: m[2] === "utilizator" ? "user" : m[2],
+          say: m[3],
+        }));
+      return JSON.stringify({ title: "Sesiune", cast: [], facts: [], beats });
+    }
     // Strofe cerute (💬 format: "verses"): câte una după fiecare replică
     if (lines.some((l) => l.startsWith("Format: răspunde doar cu JSON"))) {
       const verses = (parsed.scene?.beats ?? [])

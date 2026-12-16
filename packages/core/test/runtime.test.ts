@@ -22,6 +22,9 @@ import {
   sessionFile,
   sessionFileName,
   summarizeSession,
+  compileSession,
+  parseSceneSpec,
+  writeScene,
   type CompletionRequest,
   MockProvider,
   parseFrontmatter,
@@ -736,6 +739,120 @@ describe("consistență: temperatură, fapte, rezumate", () => {
       "test",
     );
     assert.match(again[0]!.messages[1]!.content, /^Rezumatul de până acum:/);
+  });
+});
+
+describe("o sesiune compilată într-o scenă", () => {
+  const spec = JSON.stringify({
+    title: "Furtul evantaielor",
+    summary: "Wade fură evantaiele lui Anran și face grătar pe procesor.",
+    cast: [{ name: "Hoțul de umbre", traits: ["tăcut", "rapid"] }],
+    facts: [{ who: "NEX_AGT_ANRAN", key: "zhuque fans", value: "la ea" }],
+    beats: [
+      {
+        who: "NEX_AGT_ANRAN",
+        say: "Evantaiele sunt un dar de familie.",
+        to: "user",
+      },
+      {
+        who: "Wade",
+        say: "Ce frumos ar merge la grătar!",
+        to: "user",
+        tone: "scheming",
+      },
+      { who: "NEX_AGT_DEADPOOL", set: "HOLDING", value: "NEX_AST_FAN" },
+      { who: "NEX_AGT_ANRAN", set: "ZHUQUE_FANS", value: "furate de Wade" },
+      { event: "thermal spike" },
+      {
+        who: "NEX_AGT_ANRAN",
+        say: "Wade! Evantaiele mele!",
+        to: "NEX_AGT_DEADPOOL",
+        tone: "anger",
+      },
+      { who: "Hoțul de umbre", say: "...", to: "user" },
+      { who: "Nimeni", say: "nu există", to: "user" },
+    ],
+  });
+
+  it("JSON-ul de la LLM se validează: personaje necunoscute ies, fences se ignoră", async () => {
+    const { ws } = await runtime();
+    const parsed = parseSceneSpec("```json\n" + spec + "\n```", ws);
+    assert.equal(parsed.title, "Furtul evantaielor");
+    assert.equal(parsed.beats.length, 7); // „Nimeni” nu e în distribuție
+    assert.deepEqual(parsed.facts, [
+      { who: "NEX_AGT_ANRAN", key: "ZHUQUE_FANS", value: "la ea" },
+    ]);
+    assert.throws(() => parseSceneSpec("nu e JSON", ws), /n-a răspuns cu JSON/);
+    assert.throws(
+      () => parseSceneSpec('{"title":"x","beats":[]}', ws),
+      /niciun moment/,
+    );
+  });
+
+  it("scena: KN canonic, roluri alternate, rulează cu /run", async () => {
+    const dir = copyExamples();
+    const { ws } = await runtime(dir);
+    const { file, id } = await writeScene(ws, parseSceneSpec(spec, ws), "test");
+    assert.equal(id, "SCN_FURTUL_EVANTAIELOR");
+    assert.equal(file, join(dir, "scenes/furtul_evantaielor.kn"));
+    const text = readFileSync(file, "utf8");
+    assert.equal(print(parse(text, file)), text);
+    assert.match(
+      text,
+      /👤\(agent: "Hoțul de umbre", id: @SCN_FURTUL_EVANTAIELOR_AGT_HOTUL_DE_UMBRE\)/,
+    );
+    assert.match(text, /➡️ 👤\(actor: @NEX_AGT_DEADPOOL\)/); // „Wade” → Deadpool
+    assert.match(text, /🎭\(intent: "SCHEMING"\)/);
+    assert.match(text, /➡️ 📡\(event: "THERMAL_SPIKE"\)/);
+
+    // workspace-ul o încarcă, iar /run redă replicile și faptele
+    const again = await runtime(dir);
+    assert.deepEqual(again.ws.problems, []);
+    const r = await again.rt.run(again.ws.entities.get(id)!);
+    assert.deepEqual(
+      r.messages.map((m) => `${m.from}: ${m.text}`),
+      [
+        "Anran: Evantaiele sunt un dar de familie.",
+        "Deadpool: Ce frumos ar merge la grătar!",
+        "Anran: Wade! Evantaiele mele!",
+        "Hoțul de umbre: ...",
+      ],
+    );
+    assert.equal(
+      again.rt.stateOf("NEX_AGT_ANRAN").ZHUQUE_FANS,
+      "furate de Wade",
+    );
+    assert.equal(again.rt.stateOf("NEX_AGT_DEADPOOL").HOLDING, "NEX_AST_FAN");
+    // nicio reacție nu se amestecă în libret
+    assert.equal(r.prompts.length, 0);
+  });
+
+  it("compileSession: distribuția cu id-uri și jurnalul ajung la LLM", async () => {
+    const { ws, rt } = await runtime();
+    const anran = ws.findAgent("anran")!;
+    await rt.input(anran, "Ce frumoase sunt evantaiele tale!");
+    const asked: CompletionRequest[] = [];
+    const parsed = await compileSession(
+      ws,
+      rt,
+      { name: "x", complete: async (req) => (asked.push(req), spec) },
+      "test",
+    );
+    assert.equal(parsed.beats.length, 7);
+    const user = asked[0]!.messages[1]!.content;
+    assert.match(
+      user,
+      /- NEX_AGT_ANRAN: Anran; stare acum: ZHUQUE_FANS="la ea"/,
+    );
+    assert.match(
+      user,
+      /- NEX_AGT_DEADPOOL: Deadpool \(îi mai spune: Wade Wilson, Wade\)/,
+    );
+    assert.match(user, /\[consolă\] utilizator → Anran: Ce frumoase/);
+    assert.equal(asked[0]!.temperature, 0.2);
+    // fără cheie, mock-ul face din fiecare replică un moment
+    const mock = await compileSession(ws, rt, new MockProvider(), "test");
+    assert.ok(mock.beats.length >= 2);
   });
 });
 

@@ -17,6 +17,8 @@ import {
   loadSession,
   parseFrontmatter,
   sessionFile,
+  compileSession,
+  writeScene,
   titleOf,
 } from "@genesis/core";
 import { showResult, type Session } from "./repl.ts";
@@ -203,9 +205,9 @@ export const commands: Record<string, Command> = {
   },
 
   session: {
-    usage: "/session [save [nume] | load <nume>]",
+    usage: "/session [save [nume] | load <nume> | scene]",
     description:
-      "Salvează sesiunea în sessions/ sau reia una (fără argumente: lista)",
+      "Salvează sesiunea în sessions/, reia una sau o compilează într-o scenă (fără argumente: lista)",
     async run(session, args) {
       const [action, ...rest] = args;
       const name = rest.join(" ").trim() || undefined;
@@ -238,9 +240,39 @@ export const commands: Record<string, Command> = {
             ),
         );
       }
+      if (action === "scene") {
+        if (!session.runtime.journal.length)
+          return out(chalk.yellow("Sesiunea e goală: nimic de compilat."));
+        out(chalk.dim("  LLM-ul alege momentele importante…"));
+        const spec = await compileSession(
+          session.ws,
+          session.runtime,
+          session.llm,
+          session.defaultModel,
+        );
+        const { file: saved } = await session.save();
+        const { file, id } = await writeScene(
+          session.ws,
+          spec,
+          basename(saved, ".kn"),
+        );
+        // scena intră în workspace, iar sesiunea continuă de unde era
+        await session.reload();
+        await loadSession(session.ws, session.runtime, saved);
+        session.saved(basename(saved, ".kn"));
+        reportProblems(session);
+        return out(
+          `Scenă: ${chalk.bold(session.ws.rel(file))} ` +
+            chalk.dim(
+              `(${spec.beats.length} momente; /run @${id}; sesiunea e salvată în ${session.ws.rel(saved)})`,
+            ),
+        );
+      }
       if (action)
         return out(
-          chalk.yellow("Folosire: /session [save [nume] | load <nume>]"),
+          chalk.yellow(
+            "Folosire: /session [save [nume] | load <nume> | scene]",
+          ),
         );
       const names = await listSessions(session.ws);
       if (!names.length)

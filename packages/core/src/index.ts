@@ -54,3 +54,13 @@ export {
   type RestoredSession,
   type SessionPlace,
 } from "./session.ts";
+export {
+  compileRequest,
+  compileSession,
+  parseSceneSpec,
+  SCENE_FORMAT,
+  sceneProgram,
+  writeScene,
+  type SceneBeat,
+  type SceneSpec,
+} from "./compile.ts";
