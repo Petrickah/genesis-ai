@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Workspace-ul local de lucru (habitate, agenți personali)
+workspace/
+
+# Secrete
+.env
+.env.*
+!.env.example

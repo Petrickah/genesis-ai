@@ -1,0 +1,41 @@
+{
+  "name": "genesis-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GenesisAI — consolă multi-agent colaborativă, cu agenți definiți în Krakoa Nexus DSL (KN-DSL).",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "genesis": "node packages/cli/src/main.ts",
+    "test": "node --test \"packages/*/test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "format": "prettier --write \"./**/*.{js,jsx,ts,tsx,json}\""
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.29.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.29.0",
+  "devDependencies": {
+    "@eslint/css": "^2.0.1",
+    "@eslint/js": "^10.0.1",
+    "@eslint/json": "^2.1.2",
+    "@eslint/markdown": "^9.0.0",
+    "@eslint/shell": "^0.2.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "jiti": "^2.7.0",
+    "prettier": "^3.10.3",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

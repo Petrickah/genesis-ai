@@ -1,0 +1,13 @@
+{
+  "name": "@genesis/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runtime GenesisAI: workspace, habitate, glosar, behavior tree, LLM.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@genesis/kn-dsl": "workspace:*"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@genesis/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Consola GenesisAI (comanda `genesis`).",
+  "type": "module",
+  "bin": {
+    "genesis": "./src/main.ts"
+  },
+  "dependencies": {
+    "@genesis/core": "workspace:*",
+    "@genesis/kn-dsl": "workspace:*",
+    "chalk": "^5.4.1"
+  }
+}
