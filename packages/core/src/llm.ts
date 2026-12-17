@@ -28,30 +28,63 @@ export class DryRunProvider implements LlmProvider {
   }
 }
 
-/** OpenRouter dacă există cheie, altfel mock. */
+/**
+ * Providerul, după mediu:
+ * - `GENESIS_LLM_URL`: un server compatibil OpenAI (Ollama, LM Studio, llama.cpp…),
+ *   de exemplu `http://localhost:11434/v1`; `GENESIS_LLM_KEY` dacă cere cheie;
+ *   `GENESIS_LLM_MODEL` forțează modelul (agenții cu `model:` de OpenRouter nu-l au local);
+ * - altfel OpenRouter, dacă există `OPENROUTER_API_KEY`;
+ * - altfel mock.
+ */
 export function createProvider(
   env: NodeJS.ProcessEnv = process.env,
 ): LlmProvider {
+  const url = env.GENESIS_LLM_URL?.trim();
+  if (url)
+    return new OpenAICompatibleProvider({
+      url,
+      key: env.GENESIS_LLM_KEY?.trim() || undefined,
+      model: env.GENESIS_LLM_MODEL?.trim() || undefined,
+    });
   const key = env.OPENROUTER_API_KEY?.trim();
   return key ? new OpenRouterProvider(key) : new MockProvider();
 }
 
-// ── OpenRouter ───────────────────────────────────────────────────────────
+// ── API compatibil OpenAI (OpenRouter, Ollama, LM Studio…) ──────────────
 
-const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
-
-interface OpenRouterResponse {
+interface ChatResponse {
   choices?: { message?: { content?: string } }[];
-  error?: { message?: string };
+  error?: { message?: string } | string;
 }
 
-/** Client minimal pentru API-ul OpenRouter (compatibil OpenAI), fără SDK. */
-export class OpenRouterProvider implements LlmProvider {
-  readonly name = "openrouter";
-  private readonly apiKey: string;
+/** Client minimal pentru orice API `/chat/completions` compatibil OpenAI, fără SDK. */
+export class OpenAICompatibleProvider implements LlmProvider {
+  readonly name: string;
+  private readonly endpoint: string;
+  private readonly key: string | undefined;
+  private readonly model: string | undefined;
 
-  constructor(apiKey: string) {
-    this.apiKey = apiKey;
+  constructor({
+    url,
+    key,
+    model,
+    name,
+  }: {
+    /** Adresa de bază, de exemplu `http://localhost:11434/v1`. */
+    url: string;
+    key?: string | undefined;
+    /** Dacă e dat, înlocuiește modelul cerut de agent. */
+    model?: string | undefined;
+    name?: string;
+  }) {
+    const base = url.replace(/\/+$/, "");
+    this.endpoint = base.endsWith("/chat/completions")
+      ? base
+      : `${base}/chat/completions`;
+    this.key = key;
+    this.model = model;
+    this.name =
+      name ?? `${new URL(this.endpoint).host}${model ? ` · ${model}` : ""}`;
   }
 
   async complete({
@@ -59,25 +92,50 @@ export class OpenRouterProvider implements LlmProvider {
     messages,
     temperature = 0.4,
   }: CompletionRequest): Promise<string> {
-    const res = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        "Content-Type": "application/json",
-        "X-Title": "GenesisAI",
-      },
-      body: JSON.stringify({ model, messages, temperature }),
-    });
-    const body = (await res.json().catch(() => ({}))) as OpenRouterResponse;
-    if (!res.ok) {
+    let res: Response;
+    try {
+      res = await fetch(this.endpoint, {
+        method: "POST",
+        headers: {
+          ...(this.key && { Authorization: `Bearer ${this.key}` }),
+          "Content-Type": "application/json",
+          "X-Title": "GenesisAI",
+        },
+        body: JSON.stringify({
+          model: this.model ?? model,
+          messages,
+          temperature,
+        }),
+      });
+    } catch (err) {
       throw new Error(
-        `OpenRouter ${res.status}: ${body.error?.message ?? res.statusText}`,
+        `${this.name}: nu răspunde (${(err as Error).message}). Serverul e pornit?`,
+        { cause: err },
+      );
+    }
+    const body = (await res.json().catch(() => ({}))) as ChatResponse;
+    if (!res.ok) {
+      const message =
+        typeof body.error === "string" ? body.error : body.error?.message;
+      throw new Error(
+        `${this.name} ${res.status}: ${message ?? res.statusText}`,
       );
     }
     const content = body.choices?.[0]?.message?.content;
     if (content === undefined)
-      throw new Error("OpenRouter: răspuns fără conținut");
+      throw new Error(`${this.name}: răspuns fără conținut`);
     return content;
+  }
+}
+
+/** OpenRouter: API-ul compatibil OpenAI de la openrouter.ai. */
+export class OpenRouterProvider extends OpenAICompatibleProvider {
+  constructor(apiKey: string) {
+    super({
+      url: "https://openrouter.ai/api/v1",
+      key: apiKey,
+      name: "openrouter",
+    });
   }
 }
 

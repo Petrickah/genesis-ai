@@ -126,6 +126,20 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 
 Orice alt text merge la agentul activ, ca eveniment `INPUT`.
 
+## Model local (Ollama, LM Studio…)
+
+Orice server compatibil OpenAI merge în locul OpenRouter; nimic nu mai pleacă din calculator.
+În `.env`:
+
+```sh
+GENESIS_LLM_URL=http://localhost:11434/v1   # Ollama; LM Studio: http://localhost:1234/v1
+GENESIS_LLM_MODEL=qwen3:14b                 # forțat pentru toți agenții
+```
+
+`GENESIS_LLM_MODEL` înlocuiește și `model:` din fișele agenților (un model de pe OpenRouter nu
+există local). Cât de bine se descurcă un model local se măsoară cu `pnpm eval`, la fel ca
+pentru OpenRouter.
+
 ## Teste de consistență (cu modelul real)
 
 `pnpm test` verifică codul, fără LLM. `pnpm eval` verifică **agenții**, cu modelul real

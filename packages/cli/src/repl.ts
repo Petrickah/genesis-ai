@@ -278,7 +278,9 @@ export async function startRepl(session: Session): Promise<void> {
   reportProblems(session);
   const llmNote =
     session.llm.name === "mock"
-      ? chalk.yellow(" (fără OPENROUTER_API_KEY — răspunsuri simulate)")
+      ? chalk.yellow(
+          " (fără OPENROUTER_API_KEY sau GENESIS_LLM_URL — răspunsuri simulate)",
+        )
       : "";
   console.log(chalk.dim(`  LLM: ${session.llm.name}`) + llmNote + "\n");
 

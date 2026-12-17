@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { OpenRouterProvider } from "../src/index.ts";
+import { createProvider } from "../src/index.ts";
 import { runScenario, type ScenarioResult } from "./harness.ts";
 import { SCENARIOS } from "./scenarios.ts";
 
@@ -21,10 +21,10 @@ const { values } = parseArgs({
     "judge-model": { type: "string" },
   },
 });
-const key = process.env.OPENROUTER_API_KEY?.trim();
-if (!key) {
+const llm = createProvider();
+if (llm.name === "mock") {
   console.error(
-    "Testele de consistență au nevoie de modelul real: OPENROUTER_API_KEY în .env.",
+    "Testele de consistență au nevoie de modelul real: OPENROUTER_API_KEY (sau GENESIS_LLM_URL) în .env.",
   );
   process.exit(1);
 }
@@ -40,7 +40,6 @@ if (!scenarios.length) {
   process.exit(1);
 }
 
-const llm = new OpenRouterProvider(key);
 const opts = {
   llm,
   model,
