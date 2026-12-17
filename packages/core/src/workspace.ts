@@ -104,6 +104,8 @@ export class Workspace {
   readonly habitats = new Map<string, Habitat>();
   /** Fișierele .kn și .md legate din index (căi absolute). */
   readonly linked = new Set<string>();
+  /** Fiecare fișier .kn încărcat și locul `file:` care l-a importat. */
+  private readonly importedFrom = new Map<string, string>();
   /** Probleme la încărcare. Nu opresc încărcarea. */
   readonly problems: string[] = [];
   /** Comenzile de top din `index.kn`. */
@@ -289,13 +291,26 @@ export class Workspace {
 
   // ── Încărcare ─────────────────────────────────────────────────────────
 
-  private async loadFile(file: string, stack: string[]): Promise<Node[]> {
+  private async loadFile(
+    file: string,
+    stack: string[],
+    from = "",
+  ): Promise<Node[]> {
     if (stack.includes(file)) {
       this.problems.push(
         `Import circular: ${[...stack, file].map((f) => this.rel(f)).join(" → ")}`,
       );
       return [];
     }
+    // un fișier importat din două locuri s-ar declara de două ori: îl încarc o dată
+    const first = this.importedFrom.get(file);
+    if (first !== undefined) {
+      this.problems.push(
+        `${this.rel(file)} e importat de două ori: din ${first} și din ${from}; contează doar primul`,
+      );
+      return [];
+    }
+    this.importedFrom.set(file, from);
     this.linked.add(file);
     let body: Node[];
     try {
@@ -346,10 +361,12 @@ export class Workspace {
     if (statSync(target).isDirectory()) {
       const nodes: Node[] = [];
       for (const f of await knFiles(target))
-        nodes.push(...(await this.loadFile(f, stack)));
+        nodes.push(
+          ...(await this.loadFile(f, stack, `${where} (dosarul „${link}”)`)),
+        );
       this.imports.set(cmd, nodes);
     } else if (target.endsWith(".kn")) {
-      this.imports.set(cmd, await this.loadFile(target, stack));
+      this.imports.set(cmd, await this.loadFile(target, stack, where));
     } else if (target.endsWith(".md")) {
       this.linked.add(target);
       // terminațiile Windows (\r\n) nu au ce căuta în prompt

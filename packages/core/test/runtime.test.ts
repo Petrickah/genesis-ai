@@ -118,6 +118,24 @@ describe("workspace", () => {
     assert.ok(ws.findAgent("cypher"));
   });
 
+  it("un fișier importat din două locuri se încarcă o singură dată", async () => {
+    const dir = copyExamples();
+    // dosarul agents/ îl importă deja; Cypher îl importă încă o dată
+    const file = join(dir, "agents/cypher.kn");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8").replace(
+        /\{\n/,
+        '{\n    🔗(type: "Reference", file: "anran.kn")\n',
+      ),
+    );
+    const ws = await loadWorkspace(dir);
+    assert.deepEqual(ws.problems, [
+      "agents/anran.kn e importat de două ori: din index.kn:13 (dosarul „agents/”) și din agents/cypher.kn:12; contează doar primul",
+    ]);
+    assert.ok(ws.findAgent("anran"));
+  });
+
   it("găsește fișierele nelegate", async () => {
     const dir = copyExamples();
     writeFileSync(join(dir, "habitats/mutants/notes/portal.md"), "# Porți\n");
