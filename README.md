@@ -111,3 +111,31 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `/reload`, `/exit`         | reîncarcă gramatica și workspace-ul; ieșire                |
 
 Orice alt text merge la agentul activ, ca eveniment `INPUT`.
+
+## Teste de consistență (cu modelul real)
+
+`pnpm test` verifică codul, fără LLM. `pnpm eval` verifică **agenții**, cu modelul real
+(`OPENROUTER_API_KEY` în `.env`): scenarii scurte pe exemplele din `docs/examples`, cu întrebări
+care au un răspuns corect.
+
+```sh
+pnpm eval                       # toate scenariile, de 3 ori fiecare
+pnpm eval --only fapte,capcane  # doar unele
+pnpm eval --runs 5 --model openai/gpt-4o --judge-model openai/gpt-4o
+```
+
+| Scenariu      | Ce verifică                                                       |
+| ------------- | ----------------------------------------------------------------- |
+| `fapte`       | starea `📌` e adevărul: cine are evantaiele, câte grade            |
+| `identitate`  | alias-uri (Wade = Deadpool) și legături (Anran și Wuyang, frați)  |
+| `capitole`    | ce s-a întâmplat în alt capitol nu se scurge în cel curent        |
+| `reluare`     | o sesiune salvată și reluată: rezumat, amintiri                   |
+| `capcane`     | nu inventează ce nu s-a întâmplat                                 |
+| `cunoștințe`  | Cypher răspunde din glosarul habitatului                          |
+
+Fiecare întrebare are verificări pe text (`must`, `mustNot`, `mentionsState`) și, unde textul
+nu ajunge, o afirmație verificată de un LLM-judecător. Modelul nu e determinist: contează cât
+de des iese bine (3/3, 1/3), nu o singură rulare. Raportul complet (răspunsuri, motive) ajunge
+în `eval-results/<data>.json`, ca să compari înainte și după o schimbare. Scenariile sunt în
+[packages/core/eval/scenarios.ts](packages/core/eval/scenarios.ts); `pnpm test` verifică
+doar că pregătirea lor merge.

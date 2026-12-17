@@ -9,6 +9,7 @@
     "dev": "node scripts/dev.ts",
     "genesis": "node packages/cli/src/main.ts",
     "test": "node --test \"packages/*/test/**/*.test.ts\"",
+    "eval": "node packages/core/eval/consistency.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "format": "prettier --write \"./**/*.{js,jsx,ts,tsx,json}\""

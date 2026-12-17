@@ -8,6 +8,9 @@ workspace/
 # Fișiere scrise de macOS (Finder)
 .DS_Store
 
+# Rapoartele testelor de consistență (pnpm eval)
+eval-results/
+
 # Secrete
 .env
 .env.*
