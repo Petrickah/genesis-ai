@@ -1,3 +1,4 @@
+import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import chalk from "chalk";
@@ -22,8 +23,8 @@ import {
   compileSession,
   writeScene,
   titleOf,
-  draftCard,
-  writeCard,
+  markdownFiles,
+  triage,
   type PromptRecord,
 } from "@genesis/core";
 import { showResult, type Session } from "./repl.ts";
@@ -357,30 +358,84 @@ export const commands: Record<string, Command> = {
   },
 
   card: {
-    usage: "/card <fișă.md>",
+    usage: "/card <fișier.md|dosar>…",
     description:
-      "O fișă de personaj în proză → ciornă de agent .kn în drafts/, cu propoziția din fișă deasupra fiecărui rând",
+      "Triază notițe vechi: ce e agent, concept sau protocol, ce e balast; din rândurile păstrate scrie ciorne .kn în drafts/, cu sursa deasupra fiecărui rând",
     async run(session, args) {
-      const path = args.join(" ").trim();
-      if (!path) return out(chalk.red("Folosire: /card <fișă.md>"));
-      const file = resolve(session.ws.root, path);
-      const card = await readFile(file, "utf8");
-      out(chalk.dim("  LLM-ul sortează propozițiile fișei…"));
-      const spec = await draftCard(card, session.llm, session.defaultModel);
-      const written = await writeCard(session.ws, spec, basename(file));
-      out(
-        `Ciornă: ${chalk.bold(session.ws.rel(written.file))} ` +
-          chalk.dim(`(@${written.id})`),
-      );
-      if (written.existing)
-        out(
-          chalk.yellow(
-            `  ${written.existing} există deja în agents/: ciorna are același id; compar-o cu fișa lui, nu le ține pe amândouă.`,
-          ),
-        );
+      if (!args.length)
+        return out(chalk.red("Folosire: /card <fișier.md|dosar>…"));
+      // o cale cu spații vine în mai multe bucăți: întâi încerc totul ca o cale
+      const whole = resolve(session.ws.root, args.join(" "));
+      const paths = existsSync(whole)
+        ? [whole]
+        : args.map((a) => resolve(session.ws.root, a));
+      const files: string[] = [];
+      for (const path of paths) {
+        if (!existsSync(path))
+          return out(chalk.red(`Nu există ${session.ws.rel(path)}`));
+        if (statSync(path).isDirectory())
+          files.push(...(await markdownFiles(path)));
+        else files.push(path);
+      }
+      if (!files.length) return out(chalk.yellow("  Niciun fișier .md."));
       out(
         chalk.dim(
-          "  Verific-o (deasupra fiecărui rând e rândul din fișă), mut-o în agents/, apoi /dry <mesaj>.",
+          `  ${files.length} ${files.length === 1 ? "fișier" : "fișiere"}: trierea (un apel pe fișier), apoi o ciornă pe subiect…`,
+        ),
+      );
+      const kinds = {
+        agent: "agent",
+        concept: "concept",
+        protocol: "protocol",
+      };
+      const {
+        files: triaged,
+        drafts,
+        mentioned,
+        report,
+      } = await triage(session.ws, files, session.llm, session.defaultModel, {
+        progress: (e) => {
+          if (e.step === "triage") {
+            const r = e.result;
+            const what = r.error
+              ? chalk.red(`⚠ ${r.error}`)
+              : r.items.length
+                ? r.items.map((i) => `${i.name} (${kinds[i.kind]})`).join(", ")
+                : chalk.dim("numai balast");
+            out(
+              chalk.dim(`  [${e.done}/${e.total}] `) +
+                `${r.file} ` +
+                chalk.dim(`${r.kept}/${r.total} rânduri → `) +
+                what,
+            );
+          } else {
+            const d = e.result;
+            out(
+              d.error
+                ? chalk.red(`  ⚠ ${d.subject.name}: ${d.error}`)
+                : `  ${chalk.green("ciornă")} ${chalk.bold(session.ws.rel(d.file!))} ` +
+                    chalk.dim(`(${kinds[d.subject.kind]}, @${d.id})`) +
+                    (d.existing
+                      ? chalk.yellow(` există deja: ${d.existing}`)
+                      : ""),
+            );
+          }
+        },
+      });
+      if (mentioned.length)
+        out(
+          chalk.dim(
+            `  Pomenite într-un singur rând, fără ciornă: ${mentioned.map((m) => m.name).join(", ")}`,
+          ),
+        );
+      const total = triaged.reduce((n, f) => n + f.total, 0);
+      const kept = triaged.reduce((n, f) => n + f.kept, 0);
+      out(
+        `\n${drafts.filter((d) => !d.error).length} ciorne din ${triaged.length} fișiere; ` +
+          `păstrate ${kept} din ${total} rânduri.`,
+        chalk.dim(`\n  Raportul: ${session.ws.rel(report)}`),
+        chalk.dim(
+          "\n  Agenții: mută-i în agents/. Conceptele: într-un habitat, apoi /index add. Verifică cu /dry.",
         ),
       );
     },

@@ -105,24 +105,24 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 
 ## Consola
 
-| Comandă                                                             | Ce face                                                                                        |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `/agents`, `/agent <nume>`                                          | agenții; schimbă agentul activ                                                                 |
-| `/habitats`, `/habitat`                                             | habitatele; schimbă habitatul activ                                                            |
-| `/entries`, `/glossary`                                             | intrările și glosarul habitatului activ                                                        |
-| `/run <@id>`                                                        | rulează o scenă, un fragment sau un agent                                                      |
-| `/state`                                                            | variabilele 📌                                                                                 |
-| `/journal [n]`                                                      | ce s-a întâmplat în sesiune: replici, stări, evenimente                                        |
-| `/chapter [titlu]`                                                  | începe un capitol nou în sesiune (fără titlu: capitolele)                                      |
-| `/session [save [nume] \| load <nume> \| scene [capitol\|subiect]]` | salvează sesiunea, reia una (într-un capitol nou) sau compilează capitolul curent într-o scenă |
-| `@agent text`, `Agent, text`                                        | trimite doar acest mesaj altui agent decât cel activ                                           |
-| `/trace`                                                            | arată drumul prin behavior tree                                                                |
-| `/prompt`                                                           | ce s-a trimis la LLM ultima dată                                                               |
-| `/dry <mesaj>`, `/dry run <@id>`                                    | simulează fără LLM: drumul, ce s-ar schimba, promptul fiecărui agent                           |
-| `/card <fișă.md>`                                                   | traduce o fișă în proză într-o ciornă .kn în `drafts/`, cu sursa la fiecare rând               |
-| `/index [add <fișier.md\|.kn>…]`                                    | fișierele nelegate; leagă un .kn de index.kn sau indexează un .md                              |
-| `/parse <fișier> [json]`                                            | arborele unui .kn sau forma lui JSON                                                           |
-| `/reload`, `/exit`                                                  | reîncarcă gramatica și workspace-ul; ieșire                                                    |
+| Comandă                                                             | Ce face                                                                                                              |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `/agents`, `/agent <nume>`                                          | agenții; schimbă agentul activ                                                                                       |
+| `/habitats`, `/habitat`                                             | habitatele; schimbă habitatul activ                                                                                  |
+| `/entries`, `/glossary`                                             | intrările și glosarul habitatului activ                                                                              |
+| `/run <@id>`                                                        | rulează o scenă, un fragment sau un agent                                                                            |
+| `/state`                                                            | variabilele 📌                                                                                                       |
+| `/journal [n]`                                                      | ce s-a întâmplat în sesiune: replici, stări, evenimente                                                              |
+| `/chapter [titlu]`                                                  | începe un capitol nou în sesiune (fără titlu: capitolele)                                                            |
+| `/session [save [nume] \| load <nume> \| scene [capitol\|subiect]]` | salvează sesiunea, reia una (într-un capitol nou) sau compilează capitolul curent într-o scenă                       |
+| `@agent text`, `Agent, text`                                        | trimite doar acest mesaj altui agent decât cel activ                                                                 |
+| `/trace`                                                            | arată drumul prin behavior tree                                                                                      |
+| `/prompt`                                                           | ce s-a trimis la LLM ultima dată                                                                                     |
+| `/dry <mesaj>`, `/dry run <@id>`                                    | simulează fără LLM: drumul, ce s-ar schimba, promptul fiecărui agent                                                 |
+| `/card <fișier.md\|dosar>…`                                         | triază notițe vechi (agent, concept, protocol sau balast) și scrie ciorne .kn în `drafts/`, cu sursa la fiecare rând |
+| `/index [add <fișier.md\|.kn>…]`                                    | fișierele nelegate; leagă un .kn de index.kn sau indexează un .md                                                    |
+| `/parse <fișier> [json]`                                            | arborele unui .kn sau forma lui JSON                                                                                 |
+| `/reload`, `/exit`                                                  | reîncarcă gramatica și workspace-ul; ieșire                                                                          |
 
 Orice alt text merge la agentul activ, ca eveniment `INPUT`.
 

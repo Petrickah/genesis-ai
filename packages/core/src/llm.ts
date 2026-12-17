@@ -110,6 +110,23 @@ export class MockProvider implements LlmProvider {
         // blocul de date nu e JSON: nu contează pentru mock
       }
     }
+    // Trierea unei notițe (/card): un subiect, din numele fișierului, cu primele două
+    // rânduri; o notiță cu „balast” în nume e numai balast
+    if (system.includes("Format: răspunde doar cu JSON, o triere:")) {
+      const file = /^### Fișier: (.+)$/m.exec(user)?.[1] ?? "notita.md";
+      const base = file.split("/").at(-1)!.replace(/\.md$/, "");
+      const numbered = [...user.matchAll(/^\[(\d+)\] /gm)].map((m) =>
+        Number(m[1]),
+      );
+      if (/balast/i.test(base) || !numbered.length)
+        return JSON.stringify({ items: [] });
+      const [kind, name] = base.includes("_")
+        ? (base.split("_", 2) as [string, string])
+        : ["agent", base];
+      return JSON.stringify({
+        items: [{ kind, name, from: numbered.slice(0, 2) }],
+      });
+    }
     // O fișă de personaj (/card): numele din primul titlu, primele rânduri ca fapte
     if (system.includes("Format: răspunde doar cu JSON, o fișă:")) {
       const lines = user.split("\n");

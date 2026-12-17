@@ -1,14 +1,28 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parse, print } from "@genesis/kn-dsl";
 import {
   cardLines,
   cardProgram,
   draftCard,
+  gatherSubjects,
   loadWorkspace,
+  markdownFiles,
   MockProvider,
   parseCardSpec,
+  parseTriage,
+  triage,
+  workspaceResolver,
 } from "../src/index.ts";
 
 const EXAMPLES = fileURLToPath(
@@ -113,5 +127,137 @@ describe("/card: fișa în proză → ciornă de agent", () => {
     const spec = await draftCard(CARD, new MockProvider(), "test");
     assert.equal(spec.name, "ANRAN");
     assert.equal(spec.facts[0]!.source, "Nume Civil: Anran Ye");
+  });
+});
+
+describe("/card pe un dosar: trierea", () => {
+  const LINES = [
+    "Cypher traduce orice limbă.",
+    "STATUS: OK.",
+    "Fii serios: ton sec.",
+  ];
+
+  it("parseTriage: numere → rândurile exacte; tipuri și nume necunoscute ies", () => {
+    const items = parseTriage(
+      JSON.stringify({
+        items: [
+          { kind: "agent", name: "Cypher", from: [1, 1, 9] },
+          { kind: "protocol", name: "Ton", from: [3] },
+          { kind: "personaj", name: "X", from: [1] },
+          { kind: "concept", name: "Gol", from: [] },
+        ],
+      }),
+      LINES,
+    );
+    assert.deepEqual(items, [
+      { kind: "agent", name: "Cypher", lines: [LINES[0]] },
+      { kind: "protocol", name: "Ton", lines: [LINES[2]] },
+    ]);
+    assert.throws(() => parseTriage("nu", LINES), /JSON/);
+  });
+
+  it("gatherSubjects: același subiect din mai multe fișiere, sub numele din workspace", async () => {
+    const ws = await loadWorkspace(EXAMPLES);
+    const subjects = gatherSubjects(
+      [
+        {
+          file: "a.md",
+          total: 3,
+          kept: 2,
+          items: [
+            { kind: "concept", name: "Wade Wilson", lines: ["x"] },
+            { kind: "protocol", name: "Insula vie", lines: ["y"] },
+          ],
+        },
+        {
+          file: "b.md",
+          total: 2,
+          kept: 1,
+          items: [{ kind: "concept", name: "deadpool", lines: ["z", "x"] }],
+        },
+      ],
+      workspaceResolver(ws),
+    );
+    const cypher = subjects.find((s) => s.name === "Deadpool")!;
+    // un agent existent rămâne agent, oricum l-ar fi numit trierea
+    assert.equal(cypher.kind, "agent");
+    assert.deepEqual(cypher.sources, [
+      { file: "a.md", lines: ["x"] },
+      { file: "b.md", lines: ["z", "x"] },
+    ]);
+    // „insula vie” e o cheie a conceptului Krakoa: glosarul îl găsește
+    assert.equal(subjects.find((s) => s.kind === "protocol")!.name, "Krakoa");
+  });
+
+  it("triage: ciorne pe tip, raport, balastul numărat (mock)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "genesis-triage-"));
+    cpSync(EXAMPLES, dir, { recursive: true });
+    const notes = join(dir, "vault");
+    mkdirSync(notes);
+    const card = (title: string) =>
+      `# ${title}\n\nPrimul rând util.\n\nAl doilea rând util.\n\nBalast pompos.\n`;
+    writeFileSync(join(notes, "agent_Jean.md"), card("Jean"));
+    writeFileSync(join(notes, "protocol_Ton.md"), card("Ton"));
+    writeFileSync(join(notes, "balast.md"), card("Nimic"));
+    const ws = await loadWorkspace(dir);
+    const files = await markdownFiles(notes);
+    const { drafts, mentioned, report } = await triage(
+      ws,
+      files,
+      new MockProvider(),
+      "test",
+    );
+    assert.deepEqual(mentioned, []);
+    const byName = Object.fromEntries(
+      drafts.map((d) => [d.subject.name, ws.rel(d.file!)]),
+    );
+    assert.deepEqual(byName, {
+      Jean: "drafts/agents/jean.kn",
+      Ton: "drafts/concepts/ton.kn",
+    });
+    const ton = readFileSync(join(dir, "drafts/concepts/ton.kn"), "utf8");
+    assert.equal(print(parse(ton, "ton.kn")), ton);
+    assert.match(ton, /🧠\(concept: "Ton", id: @GEN_CON_TON\)/);
+    assert.doesNotMatch(ton, /👤|🧩/);
+    const text = readFileSync(report, "utf8");
+    assert.match(text, /3 fișiere, 9 rânduri; păstrate 4 \(44%\)/);
+    assert.match(
+      text,
+      /\| vault\/balast\.md \| 0\/3 \(0%\) \| numai balast \|/,
+    );
+  });
+
+  it("un protocol are ➡️ 🔀 cu ramura „altfel”; un concept nu rulează", async () => {
+    const ws = await loadWorkspace(EXAMPLES);
+    const spec = parseCardSpec(
+      JSON.stringify({
+        name: "Ton",
+        aliases: [{ value: "variator", from: [1] }],
+        keys: [{ value: "emoție", from: [1] }],
+        rules: [{ when: ["fii serios"], do: "Scrie sec.", from: [3] }],
+        guidance: [{ text: "Echilibrează tonul.", from: [1] }],
+      }),
+      LINES,
+    );
+    const protocol = print(
+      cardProgram(ws, spec, "x.md", undefined, "protocol"),
+    );
+    assert.equal(print(parse(protocol, "p.kn")), protocol);
+    assert.match(protocol, /🔑\[ @Emoție, "variator" \]/);
+    assert.match(
+      protocol,
+      /➡️ 🧬\(op: "RECALL", target: @GEN_CON_TON\)\n.*\n {4}➡️ 🔀 \{/,
+    );
+    assert.match(protocol, /⚓️ \{\n/);
+    assert.match(
+      protocol,
+      /⚓️\(condition: @INPUT has @GEN_CON_TON\) \{ ➡️ @GEN_CON_TON \}/,
+    );
+    const concept = print(cardProgram(ws, spec, "x.md", undefined, "concept"));
+    assert.doesNotMatch(concept, /🔀/);
+    assert.match(
+      concept,
+      /Instrucțiuni găsite.*\n# {3}dacă „fii serios”: Scrie sec\./,
+    );
   });
 });

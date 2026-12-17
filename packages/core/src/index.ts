@@ -65,8 +65,27 @@ export {
   draftCard,
   parseCardSpec,
   writeCard,
+  type CardKind,
   type CardSpec,
 } from "./card.ts";
+export {
+  gatherSubjects,
+  markdownFiles,
+  parseTriage,
+  subjectText,
+  triage,
+  triageFile,
+  triageReport,
+  triageRequest,
+  workspaceResolver,
+  type Resolver,
+  TRIAGE_FORMAT,
+  TRIAGE_REPORT,
+  type DraftResult,
+  type FileTriage,
+  type Subject,
+  type TriageItem,
+} from "./triage.ts";
 export {
   compileRequest,
   compileSession,
