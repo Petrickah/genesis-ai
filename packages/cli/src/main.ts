@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { cpSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import chalk from "chalk";
 import { createProvider, isWorkspace } from "@genesis/core";
 import pkg from "../package.json" with { type: "json" };
+import { configFile, locate, readHome, writeHome } from "./home.ts";
 import { Session, startRepl } from "./repl.ts";
 
 const EXAMPLE = fileURLToPath(
@@ -27,18 +29,36 @@ function banner(version: string): string {
   ].join("\n");
 }
 
+const USAGE = `Folosire:
+  genesis [-w <dosar>]     consola, în workspace-ul găsit (vezi mai jos)
+  genesis init             face un workspace în dosarul curent, din exemple
+  genesis home [dosar]     arată sau alege workspace-ul „acasă”
+
+Workspace-ul: -w <dosar>; altfel dosarul curent sau un părinte cu index.kn;
+altfel GENESIS_HOME; altfel „acasă” (${configFile()}).`;
+
 async function main(argv: string[]): Promise<void> {
-  const root = process.cwd();
-  const [command] = argv;
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      workspace: { type: "string", short: "w" },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  const cwd = process.cwd();
+  const [command, arg] = positionals;
+
+  if (values.help) return console.log(USAGE);
 
   if (command === "init") {
-    if (isWorkspace(root)) {
+    if (isWorkspace(cwd)) {
       console.log(
         chalk.yellow("Dosarul curent este deja un workspace GenesisAI."),
       );
       return;
     }
-    cpSync(EXAMPLE, root, { recursive: true });
+    cpSync(EXAMPLE, cwd, { recursive: true });
     console.log(
       chalk.green(
         "Workspace creat din exemplele KN-DSL (index.kn). Rulează `genesis`.",
@@ -47,6 +67,39 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (command === "home") {
+    if (!arg) {
+      const home = readHome();
+      return console.log(
+        home
+          ? `Acasă: ${home}`
+          : chalk.dim(
+              `Nu e ales niciun workspace „acasă” (genesis home <dosar>).`,
+            ),
+      );
+    }
+    const root = resolve(cwd, arg);
+    if (!isWorkspace(root)) {
+      console.log(chalk.red(`${root} nu e un workspace (lipsește index.kn).`));
+      process.exitCode = 1;
+      return;
+    }
+    console.log(
+      `Acasă: ${writeHome(root)} ${chalk.dim(`(în ${configFile()})`)}`,
+    );
+    return;
+  }
+
+  if (command) {
+    console.log(chalk.red(`Comandă necunoscută: ${command}\n`));
+    console.log(USAGE);
+    process.exitCode = 1;
+    return;
+  }
+
+  const found = locate(cwd, values.workspace);
+  const root = found?.root ?? cwd;
+
   // .env din workspace, apoi din rădăcina repo-ului (prima valoare găsită câștigă)
   for (const file of [join(root, ".env"), join(REPO_ROOT, ".env")]) {
     if (existsSync(file)) process.loadEnvFile(file);
@@ -54,16 +107,22 @@ async function main(argv: string[]): Promise<void> {
 
   console.log(banner(pkg.version));
 
-  if (!isWorkspace(root)) {
+  if (!found || !isWorkspace(root)) {
     console.log(
-      chalk.yellow(`Dosarul ${root} nu este un workspace GenesisAI.`),
+      chalk.yellow(
+        found
+          ? `${root} (${found.from}) nu este un workspace GenesisAI: lipsește index.kn.`
+          : `Nu găsesc un workspace GenesisAI aici sau mai sus.`,
+      ),
     );
     console.log(
-      `Lipsește ${chalk.cyan("index.kn")}. Creează unul sau rulează ${chalk.cyan("genesis init")}.`,
+      `Rulează ${chalk.cyan("genesis init")} aici, alege unul cu ${chalk.cyan("genesis home <dosar>")} sau ${chalk.cyan("genesis -w <dosar>")}.`,
     );
     process.exitCode = 1;
     return;
   }
+  if (root !== cwd)
+    console.log(chalk.dim(`  Workspace: ${root} (${found.from})\n`));
 
   const session = await Session.open(
     root,

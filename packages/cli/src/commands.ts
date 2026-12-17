@@ -413,10 +413,11 @@ export const commands: Record<string, Command> = {
   parse: {
     usage: "/parse <fișier> [json]",
     description: "Parsează un .kn: arborele, sau forma JSON",
-    async run(_session, [path, format]) {
+    async run(session, [path, format]) {
       if (!path) return out(chalk.red("Folosire: /parse <fișier.kn> [json]"));
       try {
-        const source = await readFile(resolve(path), "utf8");
+        // față de workspace: consola poate porni din alt dosar
+        const source = await readFile(resolve(session.ws.root, path), "utf8");
         const program = parse(source, path);
         out(
           format === "json"

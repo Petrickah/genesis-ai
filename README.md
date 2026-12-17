@@ -12,8 +12,16 @@ cp .env.example .env     # opțional: OPENROUTER_API_KEY (fără ea rulează cu 
 pnpm dev                 # creează ./workspace din docs/examples și deschide consola
 ```
 
-Comanda `genesis` global: `cd packages/cli && pnpm link --global`, apoi `genesis init` într-un
-dosar gol și `genesis` pentru a porni consola.
+Comanda `genesis` global: `cd packages/cli && pnpm link --global` (o singură dată). Apoi merge
+din orice dosar; workspace-ul îl alege așa:
+
+1. `genesis -w <dosar>`, dacă îl dai;
+2. dosarul curent sau un părinte al lui care are `index.kn`;
+3. variabila `GENESIS_HOME`;
+4. workspace-ul „acasă”, ales cu `genesis home <dosar>` (în `~/.config/genesis/config.json`).
+
+`genesis init` face un workspace nou în dosarul curent, din exemple; `genesis --help` arată
+comenzile. Cheia din `.env` se citește din workspace, apoi din rădăcina repo-ului.
 
 | Script           | Ce face                                     |
 | ---------------- | ------------------------------------------- |
