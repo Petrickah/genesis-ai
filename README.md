@@ -120,7 +120,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `/prompt`                                                           | ce s-a trimis la LLM ultima dată                                                               |
 | `/dry <mesaj>`, `/dry run <@id>`                                    | simulează fără LLM: drumul, ce s-ar schimba, promptul fiecărui agent                           |
 | `/card <fișă.md>`                                                   | traduce o fișă în proză într-o ciornă .kn în `drafts/`, cu sursa la fiecare rând               |
-| `/index [add <fișier.md>]`                                          | fișierele nelegate; indexează un .md după frontmatter                                          |
+| `/index [add <fișier.md\|.kn>…]`                                    | fișierele nelegate; leagă un .kn de index.kn sau indexează un .md                              |
 | `/parse <fișier> [json]`                                            | arborele unui .kn sau forma lui JSON                                                           |
 | `/reload`, `/exit`                                                  | reîncarcă gramatica și workspace-ul; ieșire                                                    |
 

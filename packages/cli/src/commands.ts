@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { basename, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import chalk from "chalk";
 import {
   KnSyntaxError,
@@ -12,6 +12,8 @@ import {
 import {
   frontmatterToEntry,
   indexNote,
+  INDEX_FILE,
+  linkKnFile,
   keysOf,
   listSessions,
   loadSession,
@@ -447,24 +449,42 @@ export const commands: Record<string, Command> = {
   },
 
   index: {
-    usage: "/index [add <fișier.md>]",
+    usage: "/index [add <fișier.md|fișier.kn>…]",
     description:
-      "Fișierele nelegate; add = indexează un .md în habitatul activ",
-    async run(session, [sub, path]) {
+      "Fișierele nelegate; add = leagă un .kn de index.kn sau indexează un .md în habitatul activ",
+    async run(session, [sub, ...paths]) {
       if (sub === "add") {
-        const habitat = requireHabitat(session);
-        if (!habitat) return;
-        if (!path) return out(chalk.red("Folosire: /index add <fișier.md>"));
-        const file = resolve(session.ws.root, path);
-        const { entry, indexFile } = await indexNote(
-          habitat.file,
-          habitat.id,
-          file,
-        );
-        out(
-          chalk.green(`Adăugat în ${session.ws.rel(indexFile)}:`),
-          printNode(entry, "    "),
-        );
+        if (!paths.length)
+          return out(chalk.red("Folosire: /index add <fișier.md|fișier.kn>…"));
+        for (const path of paths) {
+          const file = resolve(session.ws.root, path);
+          try {
+            if (file.endsWith(".kn")) {
+              const { entry, indexFile } = await linkKnFile(
+                join(session.ws.root, INDEX_FILE),
+                file,
+              );
+              out(
+                chalk.green(`Legat în ${session.ws.rel(indexFile)}:`),
+                printNode(entry, "    "),
+              );
+              continue;
+            }
+            const habitat = requireHabitat(session);
+            if (!habitat) return;
+            const { entry, indexFile } = await indexNote(
+              habitat.file,
+              habitat.id,
+              file,
+            );
+            out(
+              chalk.green(`Adăugat în ${session.ws.rel(indexFile)}:`),
+              printNode(entry, "    "),
+            );
+          } catch (err) {
+            out(chalk.red(`  ${path}: ${(err as Error).message}`));
+          }
+        }
         for (const p of await session.reload()) out(chalk.yellow(`  ⚠ ${p}`));
         return;
       }
@@ -491,7 +511,8 @@ export const commands: Record<string, Command> = {
       if (files.length > 30) out(chalk.dim(`  … și încă ${files.length - 30}`));
       out(
         chalk.dim(
-          "  Un .md cu frontmatter (concept/fragment, id, keys, summary) se adaugă cu /index add <fișier>.",
+          "  Un .kn se leagă cu /index add <fișier.kn> (intră în index.kn).\n" +
+            "  Un .md cu frontmatter (concept/fragment, id, keys, summary) se adaugă cu /index add <fișier.md>, în habitatul activ.",
         ),
       );
     },

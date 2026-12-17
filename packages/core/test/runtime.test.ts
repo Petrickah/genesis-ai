@@ -15,6 +15,7 @@ import {
   buildPrompt,
   frontmatterToEntry,
   indexNote,
+  linkKnFile,
   listSessions,
   loadSession,
   loadWorkspace,
@@ -1688,6 +1689,36 @@ Text.
       ws.findHabitat("mutants")!.glossary.match("Ce știi despre teleportare?"),
       ["KRK_CON_PORTAL"],
     );
+  });
+
+  it("linkKnFile: leagă un .kn de index.kn, o singură dată", async () => {
+    const dir = copyExamples();
+    const index = join(dir, "index.kn");
+    mkdirSync(join(dir, "lenses"));
+    const jean = join(dir, "lenses/jean.kn");
+    writeFileSync(
+      jean,
+      `➡️ 👤(agent: "Jean", id: @GEN_AGT_JEAN) {\n    🧩(stance: "Empatică")\n}\n`,
+    );
+    assert.equal((await loadWorkspace(dir)).findAgent("jean"), undefined);
+
+    await linkKnFile(index, jean);
+    const after = readFileSync(index, "utf8");
+    assert.match(
+      after,
+      / {4}📄\(paper: "Jean", file: "lenses\/jean\.kn"\)\n\}/,
+    );
+    assert.equal(print(parse(after)), after);
+    const ws = await loadWorkspace(dir);
+    assert.deepEqual(ws.problems, []);
+    assert.ok(ws.findAgent("jean"));
+
+    await assert.rejects(linkKnFile(index, jean), /deja legat/);
+    writeFileSync(jean, "➡️ 👤(agent: ");
+    const broken = join(dir, "lenses/broken.kn");
+    writeFileSync(broken, "➡️ 👤(agent: ");
+    await assert.rejects(linkKnFile(index, broken));
+    assert.equal(readFileSync(index, "utf8"), after);
   });
 
   it("indexNote nu scrie nimic dacă id-ul există deja", async () => {

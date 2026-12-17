@@ -4,7 +4,7 @@
 // LLM-ul nu vede și nu scrie niciodată sintaxă KN.
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, relative } from "node:path";
+import { basename, dirname, relative } from "node:path";
 import {
   getId,
   parse,
@@ -160,6 +160,61 @@ export async function indexNote(
   await writeFile(indexFile, source);
   await writeFile(mdFile, withIdOnly(md, id));
   return { entry, indexFile };
+}
+
+/**
+ * Leagă un .kn de indexul workspace-ului: adaugă `📄(paper: "Titlu", file: "cale")`
+ * în primul 📄 din index.kn. Fișierul trebuie să se parseze; indexul e verificat
+ * înainte de a fi scris, ca un index stricat să nu se salveze.
+ */
+export async function linkKnFile(
+  indexFile: string,
+  knFile: string,
+): Promise<IndexedNote> {
+  if (!existsSync(knFile)) throw new Error(`Nu există ${knFile}`);
+  if (!knFile.endsWith(".kn")) throw new Error(`${knFile} nu e un fișier .kn`);
+  const link = relative(dirname(indexFile), knFile).split("\\").join("/");
+  if (link.startsWith(".."))
+    throw new Error(`${knFile} e în afara workspace-ului`);
+  // un .kn cu greșeli de sintaxă nu se leagă: eroarea spune unde e problema
+  const first = parse(await readFile(knFile, "utf8"), link).body.find(
+    (n): n is Command => n.kind === "command",
+  );
+  const name = first?.attrs?.[0]?.value;
+  const title =
+    typeof name === "string" && name ? name : basename(knFile, ".kn");
+
+  const program = parse(await readFile(indexFile, "utf8"), indexFile);
+  if (linksTo(program.body, link))
+    throw new Error(`${link} e deja legat din index`);
+  const entry: Command = {
+    kind: "command",
+    step: false,
+    emoji: "📄",
+    attrs: [
+      { key: "paper", value: title },
+      { key: "file", value: link },
+    ],
+  };
+  const root = program.body.find(
+    (n): n is Command => n.kind === "command" && n.emoji === "📄" && !n.step,
+  );
+  if (root) root.body = [...(root.body ?? []), entry];
+  else program.body.push({ ...entry, blankBefore: true });
+
+  const source = print(program);
+  parse(source, indexFile); // validare
+  await writeFile(indexFile, source);
+  return { entry, indexFile };
+}
+
+function linksTo(nodes: Node[], link: string): boolean {
+  return nodes.some(
+    (n) =>
+      n.kind === "command" &&
+      (n.attrs?.some((a) => a.key === "file" && a.value === link) ||
+        linksTo(n.body ?? [], link)),
+  );
 }
 
 function findById(nodes: Node[], id: string): Command | undefined {
