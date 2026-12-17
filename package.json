@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "node scripts/dev.ts",
     "genesis": "node packages/cli/src/main.ts",
+    "link:global": "node scripts/link-global.ts",
     "test": "node --test \"packages/*/test/**/*.test.ts\"",
     "eval": "node packages/core/eval/consistency.ts",
     "typecheck": "tsc -p tsconfig.json",

@@ -12,8 +12,11 @@ cp .env.example .env     # opțional: OPENROUTER_API_KEY (fără ea rulează cu 
 pnpm dev                 # creează ./workspace din docs/examples și deschide consola
 ```
 
-Comanda `genesis` global: `cd packages/cli && pnpm link --global` (o singură dată). Apoi merge
-din orice dosar; workspace-ul îl alege așa:
+Comanda `genesis` global: `pnpm link:global` (o singură dată). Pune o legătură în
+`~/.local/bin` (sau în dosarul dat ca argument) către `packages/cli/src/main.ts`; Node rulează
+TypeScript-ul direct, deci modificările din repo se văd imediat. `pnpm link:global --remove` o
+scoate. (pnpm 12 nu mai are `pnpm link --global`: `pnpm link` doar adaugă o dependență locală.)
+Apoi `genesis` merge din orice dosar; workspace-ul îl alege așa:
 
 1. `genesis -w <dosar>`, dacă îl dai;
 2. dosarul curent sau un părinte al lui care are `index.kn`;
@@ -23,13 +26,14 @@ din orice dosar; workspace-ul îl alege așa:
 `genesis init` face un workspace nou în dosarul curent, din exemple; `genesis --help` arată
 comenzile. Cheia din `.env` se citește din workspace, apoi din rădăcina repo-ului.
 
-| Script           | Ce face                                     |
-| ---------------- | ------------------------------------------- |
-| `pnpm dev`       | consola pe `./workspace` (ignorat de git)   |
-| `pnpm test`      | teste (`node --test`)                       |
-| `pnpm typecheck` | `tsc` (fără emit — Node rulează TS direct)  |
-| `pnpm lint`      | eslint                                      |
-| `pnpm format`    | prettier                                    |
+| Script             | Ce face                                    |
+| ------------------ | ------------------------------------------ |
+| `pnpm dev`         | consola pe `./workspace` (ignorat de git)  |
+| `pnpm link:global` | comanda `genesis` din orice dosar          |
+| `pnpm test`        | teste (`node --test`)                      |
+| `pnpm typecheck`   | `tsc` (fără emit — Node rulează TS direct) |
+| `pnpm lint`        | eslint                                     |
+| `pnpm format`      | prettier                                   |
 
 ## Structură
 
@@ -101,22 +105,22 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 
 ## Consola
 
-| Comandă                    | Ce face                                                    |
-| -------------------------- | ---------------------------------------------------------- |
-| `/agents`, `/agent <nume>` | agenții; schimbă agentul activ                             |
-| `/habitats`, `/habitat`    | habitatele; schimbă habitatul activ                        |
-| `/entries`, `/glossary`    | intrările și glosarul habitatului activ                    |
-| `/run <@id>`               | rulează o scenă, un fragment sau un agent                  |
-| `/state`                   | variabilele 📌                                             |
-| `/journal [n]`             | ce s-a întâmplat în sesiune: replici, stări, evenimente    |
-| `/chapter [titlu]`         | începe un capitol nou în sesiune (fără titlu: capitolele)  |
+| Comandă                                                             | Ce face                                                                                        |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `/agents`, `/agent <nume>`                                          | agenții; schimbă agentul activ                                                                 |
+| `/habitats`, `/habitat`                                             | habitatele; schimbă habitatul activ                                                            |
+| `/entries`, `/glossary`                                             | intrările și glosarul habitatului activ                                                        |
+| `/run <@id>`                                                        | rulează o scenă, un fragment sau un agent                                                      |
+| `/state`                                                            | variabilele 📌                                                                                 |
+| `/journal [n]`                                                      | ce s-a întâmplat în sesiune: replici, stări, evenimente                                        |
+| `/chapter [titlu]`                                                  | începe un capitol nou în sesiune (fără titlu: capitolele)                                      |
 | `/session [save [nume] \| load <nume> \| scene [capitol\|subiect]]` | salvează sesiunea, reia una (într-un capitol nou) sau compilează capitolul curent într-o scenă |
-| `@agent text`, `Agent, text` | trimite doar acest mesaj altui agent decât cel activ     |
-| `/trace`                   | arată drumul prin behavior tree                            |
-| `/prompt`                  | ce s-a trimis la LLM ultima dată                           |
-| `/index [add <fișier.md>]` | fișierele nelegate; indexează un .md după frontmatter      |
-| `/parse <fișier> [json]`   | arborele unui .kn sau forma lui JSON                       |
-| `/reload`, `/exit`         | reîncarcă gramatica și workspace-ul; ieșire                |
+| `@agent text`, `Agent, text`                                        | trimite doar acest mesaj altui agent decât cel activ                                           |
+| `/trace`                                                            | arată drumul prin behavior tree                                                                |
+| `/prompt`                                                           | ce s-a trimis la LLM ultima dată                                                               |
+| `/index [add <fișier.md>]`                                          | fișierele nelegate; indexează un .md după frontmatter                                          |
+| `/parse <fișier> [json]`                                            | arborele unui .kn sau forma lui JSON                                                           |
+| `/reload`, `/exit`                                                  | reîncarcă gramatica și workspace-ul; ieșire                                                    |
 
 Orice alt text merge la agentul activ, ca eveniment `INPUT`.
 
@@ -132,14 +136,14 @@ pnpm eval --only fapte,capcane  # doar unele
 pnpm eval --runs 5 --model openai/gpt-4o --judge-model openai/gpt-4o
 ```
 
-| Scenariu      | Ce verifică                                                       |
-| ------------- | ----------------------------------------------------------------- |
-| `fapte`       | starea `📌` e adevărul: cine are evantaiele, câte grade            |
-| `identitate`  | alias-uri (Wade = Deadpool) și legături (Anran și Wuyang, frați)  |
-| `capitole`    | ce s-a întâmplat în alt capitol nu se scurge în cel curent        |
-| `reluare`     | o sesiune salvată și reluată: rezumat, amintiri                   |
-| `capcane`     | nu inventează ce nu s-a întâmplat                                 |
-| `cunoștințe`  | Cypher răspunde din glosarul habitatului                          |
+| Scenariu     | Ce verifică                                                      |
+| ------------ | ---------------------------------------------------------------- |
+| `fapte`      | starea `📌` e adevărul: cine are evantaiele, câte grade          |
+| `identitate` | alias-uri (Wade = Deadpool) și legături (Anran și Wuyang, frați) |
+| `capitole`   | ce s-a întâmplat în alt capitol nu se scurge în cel curent       |
+| `reluare`    | o sesiune salvată și reluată: rezumat, amintiri                  |
+| `capcane`    | nu inventează ce nu s-a întâmplat                                |
+| `cunoștințe` | Cypher răspunde din glosarul habitatului                         |
 
 Fiecare întrebare are verificări pe text (`must`, `mustNot`, `mentionsState`) și, unde textul
 nu ajunge, o afirmație verificată de un LLM-judecător. Modelul nu e determinist: contează cât
