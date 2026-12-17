@@ -279,7 +279,7 @@ export class Workspace {
       .map((e) => join(e.parentPath, e.name))
       .filter(
         (p) =>
-          !/(^|\/)(node_modules|ops|archive|sessions|\.[^/]+)\//.test(
+          !/(^|\/)(node_modules|ops|archive|sessions|drafts|\.[^/]+)\//.test(
             this.rel(p),
           ),
       )

@@ -20,6 +20,9 @@ import {
   compileSession,
   writeScene,
   titleOf,
+  draftCard,
+  writeCard,
+  type PromptRecord,
 } from "@genesis/core";
 import { showResult, type Session } from "./repl.ts";
 
@@ -347,14 +350,98 @@ export const commands: Record<string, Command> = {
     async run(session) {
       if (!session.lastPrompts.length)
         return out(chalk.dim("  (niciun apel la LLM până acum)"));
-      for (const p of session.lastPrompts) {
+      showPrompts(session.lastPrompts);
+    },
+  },
+
+  card: {
+    usage: "/card <fișă.md>",
+    description:
+      "O fișă de personaj în proză → ciornă de agent .kn în drafts/, cu propoziția din fișă deasupra fiecărui rând",
+    async run(session, args) {
+      const path = args.join(" ").trim();
+      if (!path) return out(chalk.red("Folosire: /card <fișă.md>"));
+      const file = resolve(session.ws.root, path);
+      const card = await readFile(file, "utf8");
+      out(chalk.dim("  LLM-ul sortează propozițiile fișei…"));
+      const spec = await draftCard(card, session.llm, session.defaultModel);
+      const written = await writeCard(session.ws, spec, basename(file));
+      out(
+        `Ciornă: ${chalk.bold(session.ws.rel(written.file))} ` +
+          chalk.dim(`(@${written.id})`),
+      );
+      if (written.existing)
         out(
-          chalk.cyan(
-            `── 👤 ${p.agent} · ${p.model}${p.temperature === undefined ? "" : ` · t=${p.temperature}`}`,
+          chalk.yellow(
+            `  ${written.existing} există deja în agents/: ciorna are același id; compar-o cu fișa lui, nu le ține pe amândouă.`,
           ),
         );
-        for (const m of p.messages)
-          out(chalk.dim(`[${m.role}]`), m.content, "");
+      out(
+        chalk.dim(
+          "  Verific-o (deasupra fiecărui rând e rândul din fișă), mut-o în agents/, apoi /dry <mesaj>.",
+        ),
+      );
+    },
+  },
+
+  dry: {
+    usage: "/dry <mesaj> | /dry run <@id>",
+    description:
+      "Simulează, fără LLM: ce ramură rulează, ce prompt primește fiecare agent, ce stare s-ar schimba (fișierele .kn citite din nou; sesiunea nu se schimbă)",
+    async run(session, args) {
+      const [first, target] = args;
+      if (!first)
+        return out(chalk.red("Folosire: /dry <mesaj> sau /dry run <@id>"));
+      const run = first === "run";
+      if (run && !target) return out(chalk.red("Folosire: /dry run <@id>"));
+      const text = args.join(" ");
+      let who = "";
+      const { result, problems } = await session.simulate(async (ws, rt) => {
+        if (run) {
+          const found = ws.findAgent(target!) ?? ws.findEntity(target!);
+          if (!found) throw new Error(`Nu găsesc «${target}»`);
+          who = target!;
+          rt.reset({ keepSession: true });
+          return rt.run(found);
+        }
+        // ca în consolă: „@agent …” sau „Nume, …”, altfel agentul activ
+        const addressed = ws.addressed(text);
+        const agent =
+          addressed?.agent ??
+          (session.agent && ws.agents.get(session.agent.key));
+        if (!agent) throw new Error("niciun agent activ");
+        who = agent.name;
+        return rt.input(agent, addressed?.text ?? text);
+      });
+      out(
+        chalk.magenta(
+          `── Simulare: ${run ? `/run ${who}` : `→ ${who}`} (LLM-ul nu e apelat; sesiunea rămâne neschimbată)`,
+        ),
+      );
+      for (const p of problems) out(chalk.yellow(`⚠ ${p}`));
+      out(chalk.bold("\nDrumul prin arbore:"));
+      out(chalk.dim(result.trace.join("\n") || "  (nimic)"));
+      const changes = result.beats.filter((b) => b.kind !== "line");
+      if (changes.length) {
+        out(chalk.bold("\nCe s-ar schimba:"));
+        for (const b of changes)
+          out(
+            b.kind === "state"
+              ? `  📌 ${b.owner}: ${b.key} = ${String(b.value)}`
+              : b.kind === "event"
+                ? `  📡 ${b.event}`
+                : "",
+          );
+      }
+      out(chalk.bold("\nCine ar vorbi:"));
+      if (!result.messages.length) out(chalk.dim("  (nimeni)"));
+      for (const m of result.messages)
+        out(
+          `  ${m.from} → ${m.to}${m.type ? ` (${m.type})` : ""}: ${m.generated ? chalk.dim("[generat de LLM]") : m.text}`,
+        );
+      if (result.prompts.length) {
+        out(chalk.bold(`\nPrompturile (${result.prompts.length}):`));
+        showPrompts(result.prompts);
       }
     },
   },
@@ -457,6 +544,18 @@ export const commands: Record<string, Command> = {
     },
   },
 };
+
+/** Prompturile, așa cum pleacă la LLM (sau ar pleca, la /dry). */
+function showPrompts(prompts: PromptRecord[]): void {
+  for (const p of prompts) {
+    out(
+      chalk.cyan(
+        `── 👤 ${p.agent} · ${p.model}${p.temperature === undefined ? "" : ` · t=${p.temperature}`}`,
+      ),
+    );
+    for (const m of p.messages) out(chalk.dim(`[${m.role}]`), m.content, "");
+  }
+}
 
 export function reportProblems(session: Session): void {
   for (const problem of session.ws.problems) out(chalk.yellow(`⚠ ${problem}`));

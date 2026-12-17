@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import chalk from "chalk";
 import { commands, reportProblems } from "./commands.ts";
 import {
+  DryRunProvider,
   loadWorkspace,
   Runtime,
   restoreSession,
@@ -107,6 +108,36 @@ export class Session {
     const title = `Reluare ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
     this.runtime.newChapter(title);
     return this.runtime.chapters.at(-1)!.title;
+  }
+
+  /**
+   * O simulare: workspace-ul citit din nou de pe disc (cu ce ai schimbat în .kn),
+   * sesiunea copiată în el și un LLM care nu răspunde. Sesiunea adevărată nu se schimbă.
+   */
+  async simulate(
+    act: (ws: Workspace, rt: Runtime) => Promise<RunResult>,
+  ): Promise<{ result: RunResult; ws: Workspace; problems: string[] }> {
+    const ws = await loadWorkspace(this.ws.root);
+    const rt = new Runtime(ws, {
+      llm: new DryRunProvider(),
+      defaultModel: this.defaultModel,
+    });
+    rt.habitat = this.habitat?.id;
+    const problems = [...ws.problems];
+    if (this.runtime.journal.length) {
+      const paper = sessionProgram(
+        this.ws,
+        this.runtime,
+        this.place(),
+        "simulare",
+        new Date(),
+      ).body[0];
+      if (paper?.kind === "command")
+        problems.push(...restoreSession(ws, rt, paper).problems);
+      const chapter = this.runtime.chapters.at(-1)!.title;
+      if (rt.chapters.at(-1)!.title !== chapter) rt.newChapter(chapter);
+    }
+    return { result: await act(ws, rt), ws, problems };
   }
 
   /**

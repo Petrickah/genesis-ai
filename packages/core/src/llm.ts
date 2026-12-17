@@ -15,6 +15,19 @@ export interface LlmProvider {
   complete(request: CompletionRequest): Promise<string>;
 }
 
+/**
+ * Simularea (`/dry`): nu apelează nimic, doar ține locul răspunsului. Promptul a fost
+ * deja construit și înregistrat de runtime când ajunge aici.
+ */
+export class DryRunProvider implements LlmProvider {
+  readonly name = "simulare";
+  static readonly ANSWER = "(simulat: LLM-ul n-a fost apelat)";
+
+  async complete(): Promise<string> {
+    return DryRunProvider.ANSWER;
+  }
+}
+
 /** OpenRouter dacă există cheie, altfel mock. */
 export function createProvider(
   env: NodeJS.ProcessEnv = process.env,
@@ -96,6 +109,21 @@ export class MockProvider implements LlmProvider {
       } catch {
         // blocul de date nu e JSON: nu contează pentru mock
       }
+    }
+    // O fișă de personaj (/card): numele din primul titlu, primele rânduri ca fapte
+    if (system.includes("Format: răspunde doar cu JSON, o fișă:")) {
+      const lines = user.split("\n");
+      const title = lines.find((l) => l.startsWith("###")) ?? "Personaj";
+      const name =
+        title.replace(/^#+/, "").split(":").at(-1)!.trim() || "Personaj";
+      const numbered = lines
+        .map((l) => /^\[(\d+)\] (.+)$/.exec(l))
+        .filter((m): m is RegExpExecArray => !!m)
+        .slice(0, 2);
+      return JSON.stringify({
+        name,
+        facts: numbered.map((m) => ({ text: m[2], from: [Number(m[1])] })),
+      });
     }
     // O scenă compilată dintr-o sesiune: fiecare replică din jurnal devine un moment
     if (system.includes("Format: răspunde doar cu JSON, o scenă:")) {

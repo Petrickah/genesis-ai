@@ -57,6 +57,17 @@ export {
   type SessionPlace,
 } from "./session.ts";
 export {
+  CARD_FORMAT,
+  cardLines,
+  cardProgram,
+  cardRequest,
+  DRAFTS_DIR,
+  draftCard,
+  parseCardSpec,
+  writeCard,
+  type CardSpec,
+} from "./card.ts";
+export {
   compileRequest,
   compileSession,
   parseSceneSpec,

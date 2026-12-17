@@ -118,6 +118,8 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `@agent text`, `Agent, text`                                        | trimite doar acest mesaj altui agent decât cel activ                                           |
 | `/trace`                                                            | arată drumul prin behavior tree                                                                |
 | `/prompt`                                                           | ce s-a trimis la LLM ultima dată                                                               |
+| `/dry <mesaj>`, `/dry run <@id>`                                    | simulează fără LLM: drumul, ce s-ar schimba, promptul fiecărui agent                           |
+| `/card <fișă.md>`                                                   | traduce o fișă în proză într-o ciornă .kn în `drafts/`, cu sursa la fiecare rând               |
 | `/index [add <fișier.md>]`                                          | fișierele nelegate; indexează un .md după frontmatter                                          |
 | `/parse <fișier> [json]`                                            | arborele unui .kn sau forma lui JSON                                                           |
 | `/reload`, `/exit`                                                  | reîncarcă gramatica și workspace-ul; ieșire                                                    |
