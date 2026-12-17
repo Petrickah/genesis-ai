@@ -112,6 +112,25 @@ export function voiceLines(ws: Workspace, agent: Agent): string[] {
   return lines.slice(0, MAX_VOICE);
 }
 
+/**
+ * Trecutul are surse: jurnalul, amintirile, rezumatul și conversația. Ce nu e acolo nu
+ * s-a întâmplat (pentru agent): spune că nu-și amintește, nu inventează.
+ */
+function pastLine(p: PromptInput): string {
+  const sources = [
+    ...(p.journal?.length ? ["Date.journal"] : []),
+    ...(p.memory?.length ? ["Date.memory"] : []),
+    ...(p.summary ? ["Date.summary"] : []),
+  ];
+  const known = sources.length
+    ? `din ${sources.join(", ")} și din conversația de mai sus`
+    : "din conversația de mai sus";
+  return (
+    `Ce s-a întâmplat înainte știi ${known}: folosește de acolo tot ce e relevant, cu detalii (cine, ce, de ce). ` +
+    "Ce nu apare acolo (o întâmplare, o discuție, o cifră) nu s-a întâmplat pentru tine: spune că nu-ți amintești, nu inventa. Identitatea ta nu e o întâmplare."
+  );
+}
+
 export function buildPrompt(p: PromptInput): string {
   const identity = identityLines(p.ws, p.agent);
   const voice = voiceLines(p.ws, p.agent);
@@ -140,6 +159,9 @@ export function buildPrompt(p: PromptInput): string {
           "Îți amintești ce s-a întâmplat înainte despre ce se vorbește acum (Date.memory); folosește-te de asta dacă e relevant.",
         ]
       : []),
+    // fără asta, un agent întrebat de ceva ce n-a trăit inventează (pnpm eval, „capcane”)
+    // (doar când îi răspunde utilizatorului: o scenă care cere o replică nu întreabă de trecut)
+    ...(p.to.kind === "user" ? [pastLine(p)] : []),
     ...messageLines(p.message),
   ];
 

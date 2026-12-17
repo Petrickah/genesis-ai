@@ -1550,6 +1550,26 @@ describe("constructorul de prompt", () => {
   });
 });
 
+describe("trecutul are surse: agenții nu inventează", () => {
+  it("răspunsul către utilizator numește sursele trecutului", async () => {
+    const { ws, rt } = await runtime();
+    const r = await rt.input(ws.findAgent("cypher")!, "Bună!");
+    const prompt = r.prompts[0]!.messages[0]!.content;
+    // Cypher face RECALL @JOURNAL: jurnalul e printre surse
+    assert.match(
+      prompt,
+      /Ce s-a întâmplat înainte știi din Date\.journal și din conversația de mai sus/,
+    );
+    assert.match(prompt, /spune că nu-ți amintești, nu inventa/);
+    // Anran n-are jurnal în prompt: doar conversația
+    const a = await rt.input(ws.findAgent("anran")!, "salut");
+    assert.match(
+      a.prompts[0]!.messages[0]!.content,
+      /știi din conversația de mai sus:/,
+    );
+  });
+});
+
 describe("replicile 📂 ca exemple de stil (few-shot)", () => {
   it("vin din mesajele agentului, inclusiv din reguli și ramuri", async () => {
     const { ws } = await runtime();
