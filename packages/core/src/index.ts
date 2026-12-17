@@ -63,6 +63,8 @@ export {
   cardRequest,
   DRAFTS_DIR,
   draftCard,
+  isEmptySpec,
+  newOnly,
   parseCardSpec,
   writeCard,
   type CardKind,
@@ -71,6 +73,7 @@ export {
 export {
   gatherSubjects,
   markdownFiles,
+  nameKey,
   parseTriage,
   subjectText,
   triage,
@@ -100,3 +103,4 @@ export {
   type SceneBeat,
   type SceneSpec,
 } from "./compile.ts";
+export * from "./merge.ts";

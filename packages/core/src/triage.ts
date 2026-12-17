@@ -50,6 +50,7 @@ export interface Subject {
 }
 
 export interface DraftResult {
+  /** Fără `file`, dar cu `existing`: subiectul există și n-a ieșit nimic nou. */
   subject: Subject;
   file?: string;
   id?: string;
@@ -181,8 +182,18 @@ export function gatherSubjects(
   for (const t of triaged)
     for (const item of t.items) {
       const known = resolve(item.name);
-      const key = normalize(known.name);
+      const key = nameKey(known.name);
       let subject = byName.get(key);
+      // între două forme ale aceluiași nume, cea scurtă („Diamond-Veil”, nu
+      // „Protocolul Diamond-Veil”); un nume din workspace rămâne cum e
+      if (
+        subject &&
+        known.name === item.name &&
+        resolve(subject.name).name === subject.name &&
+        !subject.fixed &&
+        item.name.length < subject.name.length
+      )
+        subject.name = item.name;
       if (!subject) {
         subject = {
           kind: item.kind,
@@ -208,6 +219,51 @@ export function gatherSubjects(
         (a, b) => b[1] - a[1] || rank.indexOf(a[0]) - rank.indexOf(b[0]),
       )[0]![0],
   }));
+}
+
+/** Cuvinte care doar spun ce fel de lucru e: „Protocolul Diamond-Veil” = „Diamond-Veil”. */
+const GENERIC = new Set(["protocolul", "protocol", "conceptul", "the"]);
+
+/**
+ * Cheia sub care se unesc numele apropiate: fără diacritice, fără cuvântul generic de
+ * la început și fără terminații („Neurodiversitatea” = „neurodiversitate”).
+ */
+export function nameKey(name: string): string {
+  const words = normalize(name).split(" ").filter(Boolean);
+  // „Protocolul Odin” = „Odin Protocol”
+  while (words.length > 1 && GENERIC.has(words[0]!)) words.shift();
+  while (words.length > 1 && GENERIC.has(words.at(-1)!)) words.pop();
+  return words.map(stem).join(" ");
+}
+
+/** Fără terminații, până nu mai e nimic de scos: „războiul” = „război” = „razbo”. */
+function stem(word: string): string {
+  let w = word;
+  for (;;) {
+    if (w.length <= 5) return w;
+    const next = w.replace(/(ului|elor|ilor|lui|ul|ea|ei|le|[aeiu])$/, "");
+    if (next === w) return w;
+    w = next;
+  }
+}
+
+/**
+ * Un alias care e numele altui subiect din triere sau al altui agent („Wade” la Cypher,
+ * când Wade Wilson e alt subiect) nu e un alias: ar trimite mesajele lui la altcineva.
+ */
+function aliasesTaken(
+  ws: Workspace,
+  self: Subject,
+  subjects: Subject[],
+): (alias: string) => boolean {
+  const own = nameKey(self.name);
+  const others = subjects.map((s) => nameKey(s.name)).filter((k) => k !== own);
+  return (alias) => {
+    const key = nameKey(alias);
+    const agent = ws.findAgent(alias);
+    if (agent && nameKey(agent.name) !== own) return true;
+    return others.some((o) => o === key || o.split(" ")[0] === key);
+  };
 }
 
 /** Textul unui subiect pentru ciornă: rândurile păstrate, cu fișierul ca titlu. */
@@ -325,6 +381,13 @@ export async function triage(
       );
       // numele îl dă trierea (același în toate fișierele), nu ciorna
       spec.name = subject.name;
+      const taken = aliasesTaken(ws, subject, all);
+      spec.dropped.push(
+        ...spec.aliases
+          .filter((a) => taken(a.value))
+          .map((a) => ({ ...a, why: `„${a.value}” e numele altui subiect` })),
+      );
+      spec.aliases = spec.aliases.filter((a) => !taken(a.value));
       const from = subject.sources.map((s) => s.file).join(", ");
       const written = await writeCard(
         ws,
@@ -373,7 +436,9 @@ export function triageReport(
         `| ${d.subject.name} | ${kind[d.subject.kind]} | ${
           d.error
             ? `⚠ ${d.error.replace(/\|/g, "/")}`
-            : `${ws.rel(d.file!)}${d.existing ? ` (există deja: ${d.existing}, @${d.id})` : ""}`
+            : d.file
+              ? `${ws.rel(d.file)}${d.existing ? ` (completare pentru ${d.existing}, @${d.id})` : ""}`
+              : `nimic nou față de ${d.existing} (@${d.id})`
         } | ${d.subject.sources.map((s) => `${s.file} (${s.lines.length})`).join(", ")} |`,
     ),
     "",

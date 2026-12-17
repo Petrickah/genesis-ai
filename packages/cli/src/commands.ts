@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import chalk from "chalk";
 import {
@@ -24,6 +24,8 @@ import {
   writeScene,
   titleOf,
   markdownFiles,
+  mergeDraft,
+  MERGE_MARK,
   triage,
   type PromptRecord,
 } from "@genesis/core";
@@ -358,12 +360,13 @@ export const commands: Record<string, Command> = {
   },
 
   card: {
-    usage: "/card <fișier.md|dosar>…",
+    usage: "/card <fișier.md|dosar>… | /card merge <ciornă.kn|dosar>…",
     description:
-      "Triază notițe vechi: ce e agent, concept sau protocol, ce e balast; din rândurile păstrate scrie ciorne .kn în drafts/, cu sursa deasupra fiecărui rând",
+      "Triază notițe vechi: ce e agent, concept sau protocol, ce e balast; din rândurile păstrate scrie ciorne .kn în drafts/ (pentru ce există deja: doar ce lipsește). merge = pune completările în fișele existente",
     async run(session, args) {
       if (!args.length)
         return out(chalk.red("Folosire: /card <fișier.md|dosar>…"));
+      if (args[0] === "merge") return mergeDrafts(session, args.slice(1));
       // o cale cu spații vine în mai multe bucăți: întâi încerc totul ca o cale
       const whole = resolve(session.ws.root, args.join(" "));
       const paths = existsSync(whole)
@@ -413,11 +416,10 @@ export const commands: Record<string, Command> = {
             out(
               d.error
                 ? chalk.red(`  ⚠ ${d.subject.name}: ${d.error}`)
-                : `  ${chalk.green("ciornă")} ${chalk.bold(session.ws.rel(d.file!))} ` +
-                    chalk.dim(`(${kinds[d.subject.kind]}, @${d.id})`) +
-                    (d.existing
-                      ? chalk.yellow(` există deja: ${d.existing}`)
-                      : ""),
+                : !d.file
+                  ? chalk.dim(`  nimic nou: ${d.existing} (@${d.id})`)
+                  : `  ${chalk.green(d.existing ? "completare" : "ciornă")} ${chalk.bold(session.ws.rel(d.file))} ` +
+                    chalk.dim(`(${kinds[d.subject.kind]}, @${d.id})`),
             );
           }
         },
@@ -435,7 +437,7 @@ export const commands: Record<string, Command> = {
           `păstrate ${kept} din ${total} rânduri.`,
         chalk.dim(`\n  Raportul: ${session.ws.rel(report)}`),
         chalk.dim(
-          "\n  Agenții: mută-i în agents/. Conceptele: într-un habitat, apoi /index add. Verifică cu /dry.",
+          "\n  Completările: șterge ce nu vrei, apoi /card merge drafts.\n  Subiectele noi: agenții în agents/, conceptele într-un habitat + /index add. Verifică cu /dry.",
         ),
       );
     },
@@ -620,6 +622,44 @@ export const commands: Record<string, Command> = {
     },
   },
 };
+
+/** `/card merge`: completările (ciorne pentru subiecte existente) intră în fișe. */
+async function mergeDrafts(session: Session, args: string[]): Promise<void> {
+  if (!args.length)
+    return out(chalk.red("Folosire: /card merge <ciornă.kn|dosar>…"));
+  const files: string[] = [];
+  for (const arg of args) {
+    const path = resolve(session.ws.root, arg);
+    if (!existsSync(path))
+      return out(chalk.red(`Nu există ${session.ws.rel(path)}`));
+    if (statSync(path).isDirectory())
+      files.push(
+        ...(await readdir(path, { recursive: true, withFileTypes: true }))
+          .filter((e) => e.isFile() && e.name.endsWith(".kn"))
+          .map((e) => join(e.parentPath, e.name))
+          .sort(),
+      );
+    else files.push(path);
+  }
+  let merged = 0;
+  for (const file of files) {
+    try {
+      const r = await mergeDraft(session.ws, file);
+      merged++;
+      out(
+        `  ${chalk.green("✓")} ${session.ws.rel(file)} → ${chalk.bold(session.ws.rel(r.file))} ` +
+          chalk.dim(
+            `(${r.added} ${r.added === 1 ? "element" : "elemente"}, marcate „${MERGE_MARK}”)`,
+          ),
+      );
+    } catch (err) {
+      out(chalk.dim(`  · ${session.ws.rel(file)}: ${(err as Error).message}`));
+    }
+  }
+  if (merged)
+    for (const p of await session.reload()) out(chalk.yellow(`  ⚠ ${p}`));
+  out(chalk.dim(`  ${merged} din ${files.length} ciorne puse în fișe.`));
+}
 
 /** Prompturile, așa cum pleacă la LLM (sau ar pleca, la /dry). */
 function showPrompts(prompts: PromptRecord[]): void {

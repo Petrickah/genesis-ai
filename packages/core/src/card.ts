@@ -7,6 +7,8 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  getAttr,
+  normalizeEmoji,
   print,
   type Attribute,
   type Command,
@@ -18,7 +20,7 @@ import {
 import { parseFrontmatter } from "./frontmatter.ts";
 import type { LlmProvider } from "./llm.ts";
 import type { StateValue } from "./prompt.ts";
-import { normalize, titleOf, type Workspace } from "./workspace.ts";
+import { keysOf, normalize, titleOf, type Workspace } from "./workspace.ts";
 
 /** Ce cere LLM-ului: marcajul după care îl recunoaște și mock-ul. */
 export const CARD_FORMAT = "Format: răspunde doar cu JSON, o fișă:";
@@ -261,9 +263,18 @@ export function cardProgram(
   from: string,
   id?: string,
   kind: CardKind = "agent",
+  /** Fișierul subiectului existent: ciorna e o completare (doar ce lipsește). */
+  complementOf?: string,
 ): Program {
   if (kind !== "agent")
-    return conceptProgram(ws, spec, from, id ?? conceptId(spec.name), kind);
+    return conceptProgram(
+      ws,
+      spec,
+      from,
+      id ?? conceptId(spec.name),
+      kind,
+      complementOf,
+    );
   id ??= agentId(spec.name);
   const body: Node[] = [];
   const add = (node: Command, comments: string[]) => {
@@ -316,13 +327,15 @@ export function cardProgram(
 
   return {
     file: "",
-    header: [
-      `${spec.name} — ciornă de agent, din ${from}`,
-      "",
-      "Scrisă de /card: LLM-ul a sortat propozițiile fișei, codul a scris KN-ul. Deasupra",
-      "fiecărui rând KN e rândul din fișă din care vine; ⚠ = LLM-ul n-a spus de unde vine.",
-      "Verific-o cu /dry după ce o muți în agents/; ciorna din drafts/ nu se încarcă.",
-    ],
+    header: complementOf
+      ? complementHeader(spec.name, from, id, complementOf)
+      : [
+          `${spec.name} — ciornă de agent, din ${from}`,
+          "",
+          "Scrisă de /card: LLM-ul a sortat propozițiile fișei, codul a scris KN-ul. Deasupra",
+          "fiecărui rând KN e rândul din fișă din care vine; ⚠ = LLM-ul n-a spus de unde vine.",
+          "Verific-o cu /dry după ce o muți în agents/; ciorna din drafts/ nu se încarcă.",
+        ],
     body: [agent],
     footer: tail,
   };
@@ -338,6 +351,7 @@ function conceptProgram(
   from: string,
   id: string,
   kind: CardKind,
+  complementOf?: string,
 ): Program {
   const body: Node[] = [];
   const add = (node: Command, comments: string[]) => {
@@ -395,13 +409,15 @@ function conceptProgram(
   ];
   return {
     file: "",
-    header: [
-      `${spec.name} — ciornă de ${kind === "protocol" ? "protocol" : "concept"}, din ${from}`,
-      "",
-      "Scrisă de /card: LLM-ul a sortat propozițiile, codul a scris KN-ul. Deasupra",
-      "fiecărui rând KN e rândul din care vine; ⚠ = LLM-ul n-a spus de unde vine.",
-      "Mut-o într-un habitat, leag-o cu /index add, apoi verific-o cu /dry.",
-    ],
+    header: complementOf
+      ? complementHeader(spec.name, from, id, complementOf)
+      : [
+          `${spec.name} — ciornă de ${kind === "protocol" ? "protocol" : "concept"}, din ${from}`,
+          "",
+          "Scrisă de /card: LLM-ul a sortat propozițiile, codul a scris KN-ul. Deasupra",
+          "fiecărui rând KN e rândul din care vine; ⚠ = LLM-ul n-a spus de unde vine.",
+          "Mut-o într-un habitat, leag-o cu /index add, apoi verific-o cu /dry.",
+        ],
     body: [
       cmd(
         "🧠",
@@ -504,28 +520,163 @@ function dropped(spec: CardSpec): string[] {
     : [];
 }
 
-/** Scrie ciorna în `drafts/[dosar/]<nume>.kn` (fără să suprascrie) și întoarce calea și id-ul. */
+/**
+ * Scrie ciorna în `drafts/[dosar/]<nume>.kn` (fără să suprascrie) și întoarce calea și
+ * id-ul. Dacă subiectul există deja, ciorna e o completare: are doar ce lipsește din
+ * fișa existentă; dacă nu lipsește nimic, nu se scrie nicio ciornă (`file` lipsește).
+ */
 export async function writeCard(
   ws: Workspace,
   spec: CardSpec,
   from: string,
   kind: CardKind = "agent",
   subdir = "",
-): Promise<{ file: string; id: string; existing?: string }> {
+): Promise<{ file?: string; id: string; existing?: string }> {
+  const agent = kind === "agent" ? ws.findAgent(spec.name) : undefined;
+  const entity =
+    kind === "agent"
+      ? agent && ws.entities.get(agent.key)
+      : ws.findEntity(spec.name);
+  const id =
+    agent?.key ??
+    entity?.id ??
+    (kind === "agent" ? agentId(spec.name) : conceptId(spec.name));
+  const existing = agent?.name ?? (entity && titleOf(entity.cmd));
+  if (entity) {
+    spec = newOnly(
+      ws,
+      spec,
+      entity.cmd,
+      agent ? [agent.name, ...agent.aliases] : [],
+    );
+    if (isEmptySpec(spec)) return { id, existing: existing! };
+  }
   const dir = join(ws.root, DRAFTS_DIR, subdir);
   await mkdir(dir, { recursive: true });
   const slug = identifier(spec.name).toLowerCase() || kind;
   let file = join(dir, `${slug}.kn`);
   for (let i = 2; existsSync(file); i++) file = join(dir, `${slug}-${i}.kn`);
-  const agent = kind === "agent" ? ws.findAgent(spec.name) : undefined;
-  const entity = kind === "agent" ? undefined : ws.findEntity(spec.name);
-  const id =
-    agent?.key ??
-    entity?.id ??
-    (kind === "agent" ? agentId(spec.name) : conceptId(spec.name));
-  await writeFile(file, print(cardProgram(ws, spec, from, id, kind)));
-  const existing = agent?.name ?? (entity && titleOf(entity.cmd));
+  await writeFile(
+    file,
+    print(cardProgram(ws, spec, from, id, kind, entity && ws.rel(entity.file))),
+  );
   return { file, id, ...(existing && { existing }) };
+}
+
+function complementHeader(
+  name: string,
+  from: string,
+  id: string,
+  file: string,
+): string[] {
+  return [
+    `${name} — completare pentru @${id} (${file}), din ${from}`,
+    "",
+    "Doar ce lipsește din fișa existentă. Deasupra fiecărui rând KN e rândul din care",
+    "vine; ⚠ = LLM-ul n-a spus de unde vine. Șterge ce nu vrei, apoi:",
+    "  /card merge <această ciornă>   → intră în fișa existentă, marcat „+ /card”.",
+  ];
+}
+
+/**
+ * Doar ce nu e deja în fișa existentă: alias-uri, chei, fapte, stări, legături, reguli și
+ * instrucțiuni noi. Un text e „deja acolo” dacă apare (fără diacritice și semne) într-un
+ * text al fișei sau fișa îl conține; 🧩 rămâne doar dacă fișa n-are atitudine.
+ */
+export function newOnly(
+  ws: Workspace,
+  spec: CardSpec,
+  existing: Command,
+  names: string[] = [],
+): CardSpec {
+  const texts = new Set<string>();
+  const states = new Set<string>();
+  const links = new Set<string>();
+  /** Textele din condiții: declanșatorii regulilor existente. */
+  const conditions: string[] = [];
+  let stance = false;
+  const visit = (cmd: Command) => {
+    for (const v of cmd.data ?? []) {
+      if (typeof v === "string") texts.add(normalize(v));
+      else if (typeof v === "object") links.add(v.ref.join("::"));
+    }
+    for (const a of cmd.attrs ?? [])
+      leaves(a.value, (t) => {
+        texts.add(normalize(t));
+        if (a.key === "condition") conditions.push(normalize(t));
+      });
+    const emoji = normalizeEmoji(cmd.emoji);
+    if (emoji === "🧩") stance = true;
+    if (emoji === "📌") {
+      const key = getAttr(cmd, "set");
+      if (typeof key === "string") states.add(key.toUpperCase());
+    }
+    for (const n of ws.children(cmd)) if (n.kind === "command") visit(n);
+  };
+  visit(existing);
+  for (const n of names) texts.add(normalize(n));
+  const keys = new Set(keysOf(existing).map(normalize));
+  const known = (text: string) => {
+    const t = normalize(text);
+    if (!t) return true;
+    if (texts.has(t)) return true;
+    // un text lung inclus în altul (sau invers) e același lucru, spus altfel
+    return (
+      t.length >= 20 &&
+      [...texts].some((x) => x.length >= 20 && (x.includes(t) || t.includes(x)))
+    );
+  };
+  const linked = (to: string) => {
+    const agent = ws.findAgent(to);
+    return !!agent && links.has(agent.key);
+  };
+  return {
+    ...spec,
+    aliases: spec.aliases.filter((a) => !known(a.value)),
+    ...(stance ? { stance: undefined } : {}),
+    keys: spec.keys.filter(
+      (k) =>
+        !keys.has(normalize(k.value)) && !keys.has(normalize(keyName(k.value))),
+    ),
+    facts: spec.facts.filter((f) => !known(f.text)),
+    state: spec.state.filter((s) => !states.has(s.key)),
+    links: spec.links.filter((l) => !linked(l.to)),
+    // o regulă e deja acolo dacă instrucțiunea e acolo sau toți declanșatorii ei sunt
+    rules: spec.rules.filter(
+      (r) =>
+        !known(r.do) &&
+        !r.when.every((w) => conditions.some((c) => c.includes(normalize(w)))),
+    ),
+    guidance: spec.guidance.filter((g) => !known(g.text)),
+    voice: spec.voice.filter((v) => !known(v.line)),
+  };
+}
+
+/** Ciorna n-are nimic de adăugat (ce e lăsat deoparte nu contează). */
+export function isEmptySpec(spec: CardSpec): boolean {
+  return (
+    !spec.aliases.length &&
+    !spec.stance &&
+    !spec.keys.length &&
+    !spec.facts.length &&
+    !spec.state.length &&
+    !spec.links.length &&
+    !spec.rules.length &&
+    !spec.guidance.length &&
+    !spec.voice.length
+  );
+}
+
+/** Textele dintr-o expresie (`@INPUT ~ "a|b"` → „a|b”). */
+function leaves(e: Expr, add: (text: string) => void): void {
+  if (typeof e === "string") add(e);
+  else if (typeof e !== "object" || "ref" in e) return;
+  else if ("args" in e) e.args.forEach((a) => leaves(a, add));
+  else if ("arg" in e) leaves(e.arg, add);
+  else {
+    leaves(e.left, add);
+    leaves(e.right, add);
+  }
 }
 
 // ── Ajutoare ─────────────────────────────────────────────────────────────

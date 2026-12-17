@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -16,13 +17,18 @@ import {
   cardProgram,
   draftCard,
   gatherSubjects,
+  isEmptySpec,
   loadWorkspace,
   markdownFiles,
+  mergeDraft,
+  nameKey,
+  newOnly,
   MockProvider,
   parseCardSpec,
   parseTriage,
   triage,
   workspaceResolver,
+  writeCard,
 } from "../src/index.ts";
 
 const EXAMPLES = fileURLToPath(
@@ -259,5 +265,116 @@ describe("/card pe un dosar: trierea", () => {
       concept,
       /Instrucțiuni găsite.*\n# {3}dacă „fii serios”: Scrie sec\./,
     );
+  });
+});
+
+describe("/card: completări pentru ce există deja", () => {
+  const LINES = [
+    "Cypher traduce orice limbă.",
+    "Doug e numele lui civil.",
+    "Dacă cineva cere un rezumat, scrie trei puncte.",
+    "Fii concis.",
+  ];
+  const json = JSON.stringify({
+    name: "Cypher",
+    aliases: [
+      { value: "Doug", from: [2] },
+      { value: "Cypher", from: [1] },
+    ],
+    stance: { value: "Calm", traits: ["Atent"], from: [1] },
+    keys: [
+      { value: "Traducere", from: [1] },
+      { value: "Rezumat", from: [3] },
+    ],
+    facts: [{ text: "Cypher înțelege orice limbă.", from: [1] }],
+    rules: [
+      { when: ["tradu"], do: "Tradu textul.", from: [1] },
+      { when: ["rezumat"], do: "Scrie trei puncte.", from: [3] },
+    ],
+    guidance: [{ text: "Fii concis.", from: [4] }],
+  });
+
+  it("nameKey: forme apropiate ale aceluiași nume", () => {
+    const same = (a: string, b: string) => assert.equal(nameKey(a), nameKey(b));
+    same("Neurodiversitatea", "neurodiversitate");
+    same("Războiul cognitiv", "război cognitiv");
+    same("Protocolul Diamond-Veil", "Diamond-Veil");
+    same("Protocolul Odin", "Odin Protocol");
+    assert.notEqual(nameKey("Cypher"), nameKey("Cyclops"));
+  });
+
+  it("newOnly: rămâne doar ce lipsește din fișă", async () => {
+    const ws = await loadWorkspace(EXAMPLES);
+    const cypher = ws.findAgent("cypher")!;
+    const spec = newOnly(ws, parseCardSpec(json, LINES), cypher.cmd, [
+      cypher.name,
+      ...cypher.aliases,
+    ]);
+    assert.deepEqual(
+      spec.aliases.map((a) => a.value),
+      ["Doug"],
+    );
+    assert.equal(spec.stance, undefined); // fișa are deja 🧩
+    assert.deepEqual(
+      spec.keys.map((k) => k.value),
+      ["Rezumat"],
+    );
+    // „tradu” e deja declanșatorul unei reguli
+    assert.deepEqual(
+      spec.rules.map((r) => r.when),
+      [["rezumat"]],
+    );
+    assert.equal(spec.facts.length, 1);
+    assert.equal(isEmptySpec(spec), false);
+    assert.equal(
+      isEmptySpec(
+        newOnly(ws, parseCardSpec('{"name": "Cypher"}', []), cypher.cmd),
+      ),
+      true,
+    );
+  });
+
+  it("merge: completarea intră în fișă, marcată; ciorna se șterge", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "genesis-merge-"));
+    cpSync(EXAMPLES, dir, { recursive: true });
+    const ws = await loadWorkspace(dir);
+    const written = await writeCard(ws, parseCardSpec(json, LINES), "x.md");
+    assert.equal(written.existing, "Cypher");
+    const draft = readFileSync(written.file!, "utf8");
+    assert.match(
+      draft,
+      /^# Cypher — completare pentru @GEN_AGT_CYPHER \(agents\/cypher\.kn\)/,
+    );
+    assert.doesNotMatch(draft, /🧩/);
+
+    const result = await mergeDraft(ws, written.file!);
+    assert.equal(result.file, join(dir, "agents/cypher.kn"));
+    assert.ok(!existsSync(written.file!));
+    const text = readFileSync(result.file, "utf8");
+    assert.equal(print(parse(text, "cypher.kn")), text);
+    // un singur 🔑, cu cheia nouă la final
+    assert.equal(text.match(/🔑\[/g)!.length, 1);
+    assert.match(
+      text,
+      /# \+ \/card: @Rezumat\n.*\n {4}🔑\[ @Limbaj, @Traducere, @Sinteză, @Rezumat \]/,
+    );
+    assert.match(text, /\[ "Doug" \] \{/);
+    // regula nouă vine înaintea ramurii „altfel”, instrucțiunea nouă în răspunsul ei
+    const rule = text.indexOf('⚓️(condition: @INPUT ~ "rezumat")');
+    const fallback = text.indexOf("        ⚓️ {");
+    assert.ok(rule > 0 && rule < fallback);
+    assert.match(text.slice(fallback), /# \+ \/card\n +📝\[ "Fii concis\." \]/);
+
+    const after = await loadWorkspace(dir);
+    assert.deepEqual(after.problems, []);
+    assert.deepEqual(after.findAgent("doug")?.name, "Cypher");
+
+    // un subiect nou nu e o completare
+    const other = await writeCard(
+      after,
+      parseCardSpec('{"name": "Jean", "facts": [{"text": "Empatică."}]}', []),
+      "y.md",
+    );
+    await assert.rejects(mergeDraft(after, other.file!), /nu există încă/);
   });
 });
