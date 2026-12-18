@@ -875,7 +875,7 @@ LLM-ul nu trebuie să știe sintaxa KN, iar asta e regulă, nu doar preferință
 - **De la LLM** vin markdown cu frontmatter YAML, sau JSON, validate după o schemă. Codul
   GenesisAI le transformă în KN.
 
-Exemplu: un agent creează o notiță `.md` într-un habitat cu pasul `🧬(op: "WRITE", în: @GAMING)` (§7). LLM-ul dă JSON, codul scrie fișierul cu frontmatter, iar indexarea e pasul de mai jos.
+Exemplu: un agent creează o notiță `.md` într-un habitat cu pasul `🧬(op: "WRITE", in: @GAMING)` (§7). LLM-ul dă JSON, codul scrie fișierul cu frontmatter, iar indexarea e pasul de mai jos.
 
 1. LLM-ul scrie un fișier markdown, cu intrarea de index în frontmatter, în formă simplă:
    ```markdown
@@ -1033,9 +1033,9 @@ primi ca date, fără să vadă KN:
     ➡️ 🧬(op: "CARVE", din: @INPUT, eveniment: "FRAGMENT", canal: @GEN_LST_CEREBRO)
 }
 ```
-- `WRITE` notează ceva din mijlocul conversației. Modul îl dă `în:` (unde scrie):
-  - fără `în:` (sau `în:` memoria): o **amintire** în habitatul cu `memorie: true`;
-  - `în: @GAMING` (un habitat) sau `în: @HABITAT` (cel activ): o **notiță `.md`** în dosarul
+- `WRITE` notează ceva din mijlocul conversației. Modul îl dă `in:` (unde scrie):
+  - fără `in:` (sau `in:` memoria): o **amintire** în habitatul cu `memorie: true`;
+  - `in: @GAMING` (un habitat) sau `in: @HABITAT` (cel activ): o **notiță `.md`** în dosarul
     habitatului, cu frontmatter (`concept`, `id: GEN_NOT_…`, `keys`, `summary`). Ciorna e
     fișierul nelegat (îl arată `/index`); `/index add <fișier>` îl pune în indexul habitatului
     din dosarul lui, iar `direct: true` îl pune pe loc. Dacă n-o vrei, ștergi fișierul.
@@ -1056,7 +1056,7 @@ primi ca date, fără să vadă KN:
     🧬(op: "WRITE", direct: true, grup: @MV_PAP_PROIECTE)
 }
 ⚓️(condition: @INPUT ~ "fă o notiță") {
-    🧬(op: "WRITE", în: @HABITAT)
+    🧬(op: "WRITE", in: @HABITAT)
 }
 ```
 - o operație fără handler e un **pas narativ**: reușește și apare doar în `/trace`. Așa o scenă

@@ -47,10 +47,10 @@ function workspace(): string {
     "agents/storm.kn": `👤(agent: "Storm", id: @T_AGT_STORM) {
     🔀(on: "INPUT") {
         ⚓️(condition: @INPUT ~ "notă directă") {
-            🧬(op: "WRITE", în: @T_HAB_GAMING, direct: true)
+            🧬(op: "WRITE", in: @T_HAB_GAMING, direct: true)
         }
         ⚓️(condition: @INPUT ~ "fă o notiță") {
-            🧬(op: "WRITE", în: @T_HAB_GAMING)
+            🧬(op: "WRITE", in: @T_HAB_GAMING)
         }
         ⚓️(condition: @INPUT ~ "direct") {
             🧬(op: "WRITE", direct: true, grup: @TM_PAP_PROIECTE)
@@ -141,7 +141,7 @@ describe("WRITE: o notiță în memorie", () => {
     assert.ok(!existsSync(join(dir, "drafts")));
   });
 
-  it("în: un habitat → o notiță .md în dosarul lui; ciorna e nelegată până la /index add", async () => {
+  it("in: un habitat → o notiță .md în dosarul lui; ciorna e nelegată până la /index add", async () => {
     const { dir, rt, storm } = await setup();
     const r = await rt.input(storm, "fă o notiță despre tank-uri");
     const file = join(dir, "gaming/fa-o-notita.md");
@@ -165,7 +165,7 @@ describe("WRITE: o notiță în memorie", () => {
     );
   });
 
-  it("în: un habitat, direct: true → notița intră și în indexul habitatului", async () => {
+  it("in: un habitat, direct: true → notița intră și în indexul habitatului", async () => {
     const { dir, rt, storm } = await setup();
     const r = await rt.input(storm, "notă directă: ban pe Widow");
     assert.match(

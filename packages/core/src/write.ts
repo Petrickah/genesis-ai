@@ -1,7 +1,7 @@
-// WRITE: o notiță, din mijlocul conversației. Modul îl dă locul (`în:`):
+// WRITE: o notiță, din mijlocul conversației. Modul îl dă locul (`in:`):
 //
-//   memoria (implicit, sau `în:` habitatul cu memorie: true): o amintire 🧠 în memorie;
-//   alt habitat (`în: @GAMING`, `în: @HABITAT` = cel activ): o notiță .md în dosarul lui,
+//   memoria (implicit, sau `in:` habitatul cu memorie: true): o amintire 🧠 în memorie;
+//   alt habitat (`in: @GAMING`, `in: @HABITAT` = cel activ): o notiță .md în dosarul lui,
 //     cu frontmatter, pe care /index add (sau direct: true) o pune în indexul habitatului.
 //
 //   🧬(op: "WRITE")                     ciornă în drafts/memorie/ (o accepți cu /amintiri)
@@ -153,7 +153,7 @@ async function writeNote(
   const ws = ctx.workspace;
   const habitat = ws.habitats.get(id);
   if (!habitat) {
-    ctx.log(`✍️ WRITE: în: @${id} nu e un habitat (un 📄 cu index propriu)`);
+    ctx.log(`✍️ WRITE: in: @${id} nu e un habitat (un 📄 cu index propriu)`);
     return "failure";
   }
   const direct = args.direct === true || args.direct === "true";
