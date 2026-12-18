@@ -301,9 +301,11 @@ export function cardProgram(
     );
   knowledge(ws, spec, add, body);
 
-  // comportamentul: reguli pe ce scrie utilizatorul, apoi instrucțiunile generale
+  // comportamentul: reguli pe ce scrie utilizatorul (un tabel de tactici), apoi
+  // instrucțiunile generale
+  const tactics = tacticsFor(ws, spec, id);
   if (spec.rules.length || spec.guidance.length)
-    add(cmd("🔀", [["on", "INPUT"]], undefined, branches(spec)), [
+    add(cmd("🔀", [["on", "INPUT"]], undefined, branches(spec, tactics)), [
       "Ce face când îi scrii",
     ]);
 
@@ -340,7 +342,7 @@ export function cardProgram(
           "fiecărui rând KN e rândul din fișă din care vine; ⚠ = LLM-ul n-a spus de unde vine.",
           "Verific-o cu /dry după ce o muți în agents/; ciorna din drafts/ nu se încarcă.",
         ],
-    body: [agent],
+    body: [agent, ...tactics.nodes],
     footer: tail,
   };
 }
@@ -374,6 +376,7 @@ function conceptProgram(
     ]);
   knowledge(ws, spec, add, body);
   const protocol = kind === "protocol" && spec.rules.length > 0;
+  const tactics = tacticsFor(ws, protocol ? spec : { ...spec, rules: [] }, id);
   if (protocol) {
     add(
       cmd(
@@ -388,7 +391,7 @@ function conceptProgram(
       ),
       ["Cine îl cheamă primește și textul protocolului"],
     );
-    add(cmd("🔀", [], undefined, branches(spec), true), [
+    add(cmd("🔀", [], undefined, branches(spec, tactics), true), [
       "Rulează cu vocea agentului care îl cheamă",
     ]);
   }
@@ -432,6 +435,7 @@ function conceptProgram(
         undefined,
         body,
       ),
+      ...tactics.nodes,
     ],
     footer: tail,
   };
@@ -490,15 +494,9 @@ function knowledge(
   }
 }
 
-/** Ramurile: câte una pe regulă, apoi „altfel”, cu instrucțiunile generale. */
-function branches(spec: CardSpec): Command[] {
-  const rules: Command[] = spec.rules.map((r) => {
-    const branch = cmd("⚓️", [["condition", matches(r.when)]], undefined, [
-      reply([r.do]),
-    ]);
-    branch.comments = { before: [quote(r)] };
-    return branch;
-  });
+/** Ramurile: apelul tacticilor (un rând de tabel pe regulă), apoi „altfel”. */
+function branches(spec: CardSpec, tactics: Tactics): Node[] {
+  const rules: Node[] = tactics.call ? [tactics.call] : [];
   // o ramură „altfel” mereu: fără ea, un mesaj nepotrivit rămâne fără răspuns
   const fallback = cmd("⚓️", [], undefined, [
     cmd(
@@ -620,7 +618,9 @@ export function newOnly(
     for (const a of cmd.attrs ?? [])
       leaves(a.value, (t) => {
         texts.add(normalize(t));
-        if (canonicalKey(a.key) === "condition") conditions.push(normalize(t));
+        // declanșatorii: condițiile ramurilor și semnalele din tabelele de tactici
+        if (["condition", "semnal"].includes(canonicalKey(a.key)))
+          conditions.push(normalize(t));
       });
     const emoji = normalizeEmoji(cmd.emoji);
     if (emoji === "🧩") stance = true;
@@ -628,7 +628,18 @@ export function newOnly(
       const key = getAttr(cmd, "set");
       if (typeof key === "string") states.add(key.toUpperCase());
     }
-    for (const n of ws.children(cmd)) if (n.kind === "command") visit(n);
+    for (const n of ws.children(cmd)) {
+      if (n.kind === "command") visit(n);
+      // @GEN_FRG_TACTICA(fiecare: @TAB): tacticile din tabel sunt deja ale fișei
+      const each =
+        n.kind === "call" &&
+        n.args?.find((a) => canonicalKey(a.key) === "each")?.value;
+      const table =
+        each && typeof each === "object" && "ref" in each
+          ? ws.entities.get(each.ref.at(-1)!)
+          : undefined;
+      if (table) visit(table.cmd);
+    }
   };
   visit(existing);
   for (const n of names) texts.add(normalize(n));
@@ -696,6 +707,141 @@ function leaves(e: Expr, add: (text: string) => void): void {
   }
 }
 
+// ── Tacticile: un tabel și un apel, nu o ramură pe regulă ────────────────
+
+/** Funcția de tactici: un 📑 cu parametrii `semnal` și `replica`. */
+export const TACTIC_FUNCTION = "GEN_FRG_TACTICA";
+
+interface Tactics {
+  /** `@FUNCȚIE(fiecare: @TABEL)`, în 🔀; lipsește dacă nu sunt reguli. */
+  call?: Node;
+  /** Tabelul (și funcția, dacă workspace-ul n-o are), după subiect. */
+  nodes: Command[];
+}
+
+/** Id-ul funcției de tactici din workspace: un 📑 cu parametrii `semnal` și `replica`. */
+export function tacticFunction(ws: Workspace): string | undefined {
+  for (const [id, entity] of ws.entities) {
+    if (normalizeEmoji(entity.cmd.emoji) !== "📑") continue;
+    const params = (entity.cmd.body ?? [])
+      .filter(
+        (n): n is Command =>
+          n.kind === "command" && normalizeEmoji(n.emoji) === "📥",
+      )
+      .map((p) => String(p.attrs?.[0]?.value ?? ""));
+    if (params.includes("semnal") && params.includes("replica")) return id;
+  }
+  return undefined;
+}
+
+/** Tabelul de tactici al unui subiect: `GEN_AGT_X` → `GEN_TAB_X_TACTICI`. */
+export function tacticTableId(id: string): string {
+  return `${id.replace(/^GEN_(AGT|CON)_/, "GEN_TAB_")}_TACTICI`;
+}
+
+function tacticsFor(ws: Workspace, spec: CardSpec, id: string): Tactics {
+  if (!spec.rules.length) return { nodes: [] };
+  const existing = tacticFunction(ws);
+  const fn = existing ?? TACTIC_FUNCTION;
+  const table = tacticTableId(id);
+  const used = new Set<string>();
+  const rows = spec.rules.map((r) => {
+    const right = matches(r.when) as { right: string };
+    // cheia: eticheta din instrucțiune („Cleanse: …”) sau primul cuvânt-semnal
+    const head = /^([^:]{2,30}):/.exec(r.do)?.[1] ?? r.when[0] ?? "";
+    const base =
+      identifier(head).split("_").filter(Boolean).slice(0, 3).join("_") ||
+      "TACTICA";
+    let key = base;
+    for (let n = 2; used.has(key); n++) key = `${base}_${n}`;
+    used.add(key);
+    const row = cmd("🔹", [
+      ["cheie", ref(key)],
+      ["semnal", right.right],
+      ["replica", r.do],
+    ]);
+    row.comments = { before: [quote(r)] };
+    return row;
+  });
+  const tab = cmd(
+    "🗂️",
+    [
+      ["tabel", `Tactici ${spec.name}`],
+      ["id", ref(table)],
+    ],
+    undefined,
+    rows,
+  );
+  tab.comments = {
+    before: [
+      `Tacticile: semnalul (regex pe mesaj) și ce face; le rulează @${fn}. Una nouă = un rând.`,
+    ],
+  };
+  const nodes = [tab];
+  if (!existing) {
+    const def = tacticDefinition(fn);
+    def.comments = {
+      before: [
+        `Funcția de tactici nu e încă în workspace: mut-o o singură dată într-un fișier comun`,
+        "(de exemplu habitats/protocols/common.kn) și șterge-o din celelalte ciorne.",
+      ],
+    };
+    nodes.push(def);
+  }
+  return {
+    call: {
+      kind: "call",
+      step: false,
+      target: { ref: [fn] },
+      args: [{ key: "fiecare", value: ref(table) }],
+    },
+    nodes,
+  };
+}
+
+/** Funcția de tactici: dacă mesajul se potrivește cu semnalul, răspunde după replică. */
+function tacticDefinition(id: string): Command {
+  return cmd(
+    "📑",
+    [
+      ["fragment", "Tactică"],
+      ["id", ref(id)],
+    ],
+    undefined,
+    [
+      cmd("📥", [["parametru", "semnal"]]),
+      cmd("📥", [["parametru", "replica"]]),
+      cmd(
+        "⚓️",
+        [
+          [
+            "condition",
+            {
+              op: "~",
+              left: { ref: ["INPUT"] },
+              right: { ref: ["ARGS", "SEMNAL"] },
+            },
+          ],
+        ],
+        undefined,
+        [
+          cmd(
+            "🧬",
+            [
+              ["op", "RECALL"],
+              ["target", ref("JOURNAL")],
+            ],
+            undefined,
+            undefined,
+            true,
+          ),
+          reply([{ ref: ["ARGS", "REPLICA"] }]),
+        ],
+      ),
+    ],
+  );
+}
+
 // ── Ajutoare ─────────────────────────────────────────────────────────────
 
 /** `@INPUT ~ "amân|mâine"`: un cuvânt din listă, oriunde în mesaj. */
@@ -707,7 +853,7 @@ function matches(words: string[]): Expr {
   };
 }
 
-function reply(instructions: string[]): Command {
+function reply(instructions: Value[]): Command {
   return cmd(
     "💬",
     [

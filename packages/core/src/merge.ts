@@ -5,14 +5,17 @@
 // înainte de a fi scrisă, iar ciorna se șterge abia după.
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import {
+  canonicalKey,
   getAttr,
   getId,
   isRef,
   normalizeEmoji,
   parse,
   print,
+  type Call,
   type Command,
   type Node,
+  type Program,
 } from "@genesis/kn-dsl";
 import type { Workspace } from "./workspace.ts";
 
@@ -51,6 +54,17 @@ export async function mergeDraft(
       `@${id} e declarat în ${ws.rel(entity.file)} printr-un import; pune ciorna de mână`,
     );
 
+  // tabelele de tactici ale ciornei (după subiect): intră odată cu apelul lor
+  const tables = new Map(
+    draft.body
+      .filter(
+        (n): n is Command =>
+          n.kind === "command" && normalizeEmoji(n.emoji) === "🗂" && !!getId(n),
+      )
+      .map((t) => [getId(t)!, t]),
+  );
+  const tactics: TacticMerge = { tables, program, placed: new Set() };
+
   let added = 0;
   // alias-urile: în datele comenzii (👤 [ "..." ])
   for (const v of source.data ?? [])
@@ -64,7 +78,7 @@ export async function mergeDraft(
     if (node.kind !== "command") continue;
     const emoji = normalizeEmoji(node.emoji);
     if (emoji === "🔀") {
-      added += mergeTree(target.body, node);
+      added += mergeTree(target.body, node, tactics);
       continue;
     }
     // chei și fapte: în lista existentă (un singur „Domeniile tale” în prompt), cu
@@ -102,6 +116,16 @@ export async function mergeDraft(
     insert(target.body, node);
     added++;
   }
+  // funcția de tactici, dacă workspace-ul n-o are încă: intră odată cu apelul
+  if (tactics.placed.size)
+    for (const n of draft.body) {
+      const fid =
+        n.kind === "command" && normalizeEmoji(n.emoji) === "📑" && getId(n);
+      if (fid && !ws.entities.has(fid) && n.kind === "command") {
+        mark(n);
+        program.body.push(n);
+      }
+    }
   if (!added) throw new Error("ciorna n-are nimic de adăugat");
 
   const text = print(program);
@@ -111,12 +135,82 @@ export async function mergeDraft(
   return { file: entity.file, id, added };
 }
 
+interface TacticMerge {
+  tables: Map<string, Command>;
+  program: Program;
+  /** Tabelele ciornei puse deja în fișă. */
+  placed: Set<string>;
+}
+
+/** Tabelul unui apel `@FUNCȚIE(fiecare: @TAB)`. */
+function eachTable(call: Call): string | undefined {
+  const each = call.args?.find((a) => canonicalKey(a.key) === "each")?.value;
+  return isRef(each) ? each.ref.at(-1) : undefined;
+}
+
+/** Tabelul ciornei intră în fișă, la final (o singură dată). */
+function placeTable(id: string, tactics: TacticMerge): number {
+  const table = tactics.tables.get(id);
+  if (!table || tactics.placed.has(id)) return 0;
+  tactics.placed.add(id);
+  mark(table);
+  tactics.program.body.push(table);
+  return 1;
+}
+
+/**
+ * Apelul de tactici al ciornei: dacă fișa cheamă deja aceeași funcție, rândurile noi intră
+ * în tabelul ei (din același fișier); altfel apelul intră înaintea lui „altfel”, iar
+ * tabelul ciornei la finalul fișei.
+ */
+function mergeTactics(
+  existing: Command,
+  call: Call,
+  fallback: Command | undefined,
+  tactics: TacticMerge,
+): number {
+  const fn = call.target.ref.join("::");
+  const draftTable = eachTable(call);
+  const mine = (existing.body ?? []).find(
+    (n): n is Call => n.kind === "call" && n.target.ref.join("::") === fn,
+  );
+  const tableId = mine && eachTable(mine);
+  if (!mine || !tableId) {
+    mark(call);
+    const at = fallback ? existing.body!.indexOf(fallback) : -1;
+    if (at >= 0) existing.body!.splice(at, 0, call);
+    else existing.body!.push(call);
+    return 1 + (draftTable ? placeTable(draftTable, tactics) : 0);
+  }
+  const table = findById(tactics.program.body, tableId);
+  if (!table)
+    throw new Error(
+      `tabelul @${tableId} nu e în același fișier cu fișa; pune rândurile de mână`,
+    );
+  const rows = draftTable ? (tactics.tables.get(draftTable)?.body ?? []) : [];
+  const signals = new Set(
+    (table.body ?? []).map((r) =>
+      r.kind === "command" ? String(getAttr(r, "semnal") ?? "") : "",
+    ),
+  );
+  let added = 0;
+  for (const row of rows) {
+    if (row.kind !== "command") continue;
+    if (signals.has(String(getAttr(row, "semnal") ?? ""))) continue;
+    mark(row);
+    (table.body ??= []).push(row);
+    added++;
+  }
+  if (draftTable) tactics.placed.add(draftTable);
+  return added;
+}
+
 /**
  * Regulile unui 🔀 din ciornă intră în 🔀-ul la fel din fișă (același `on:`, sau pasul
  * `➡️ 🔀` al unui protocol), înaintea ramurii „altfel”. Instrucțiunile noi din „altfel”
  * intră în răspunsul ramurii „altfel” existente. Fără 🔀 în fișă, intră tot.
  */
-function mergeTree(body: Node[], tree: Command): number {
+function mergeTree(body: Node[], tree: Command, tactics: TacticMerge): number {
   const on = getAttr(tree, "on");
   const existing = body.find(
     (n): n is Command =>
@@ -128,7 +222,13 @@ function mergeTree(body: Node[], tree: Command): number {
   if (!existing) {
     mark(tree);
     insert(body, tree);
-    return 1;
+    let added = 1;
+    for (const n of tree.body ?? [])
+      if (n.kind === "call") {
+        const t = eachTable(n);
+        if (t) added += placeTable(t, tactics);
+      }
+    return added;
   }
   existing.body ??= [];
   let added = 0;
@@ -139,7 +239,10 @@ function mergeTree(body: Node[], tree: Command): number {
     getAttr(n, "event") === undefined;
   const fallback = existing.body.find(isFallback);
   for (const branch of tree.body ?? []) {
-    if (branch.kind !== "command") continue;
+    if (branch.kind === "call") {
+      added += mergeTactics(existing, branch, fallback, tactics);
+      continue;
+    }
     if (!isFallback(branch)) {
       mark(branch);
       const at = fallback ? existing.body.indexOf(fallback) : -1;
@@ -211,7 +314,7 @@ function insert(body: Node[], node: Command): void {
   else body.splice(at, 0, node);
 }
 
-function mark(node: Command): void {
+function mark(node: Command | Call): void {
   node.comments = {
     ...node.comments,
     before: [MERGE_MARK, ...(node.comments?.before ?? [])],

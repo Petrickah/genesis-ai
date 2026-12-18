@@ -121,7 +121,20 @@ describe("/card: fișa în proză → ciornă de agent", () => {
     assert.match(text, /Nimeni Cunoscut nu e încă agent/);
     assert.match(text, /📌\(set: "SUBJECT_NUMBER", value: 8\)/);
     assert.match(text, /# ⚠ LLM-ul n-a spus din ce rând vine/);
-    assert.match(text, /⚓️\(condition: @INPUT ~ "amân\|mâine"\)/);
+    // regulile: un rând în tabelul de tactici și un apel în 🔀
+    assert.match(
+      text,
+      /🔀\(on: "INPUT"\) \{\n {8}@GEN_FRG_TACTICA\(fiecare: @GEN_TAB_ANRAN_TEST_TACTICI\)/,
+    );
+    assert.match(
+      text,
+      /🗂️\(tabel: "Tactici Anran", id: @GEN_TAB_ANRAN_TEST_TACTICI\) \{\n.*\n {4}🔹\(cheie: @\w+, semnal: "amân\|mâine", replica: /,
+    );
+    // exemplele n-au funcția de tactici: ciorna o aduce, cu sfatul s-o muți
+    assert.match(
+      text,
+      /mut-o o singură dată[^]*📑\(fragment: "Tactică", id: @GEN_FRG_TACTICA\)/,
+    );
     assert.match(
       text,
       /Lăsate deoparte:\n# {3}„STATUS: INTEGRAT\.” — status de sistem/,
@@ -334,6 +347,67 @@ describe("/card: completări pentru ce există deja", () => {
     );
   });
 
+  it("tacticile: o regulă nouă e un rând în tabelul existent, nu un apel în plus", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "genesis-tactics-"));
+    cpSync(EXAMPLES, dir, { recursive: true });
+    writeFileSync(
+      join(dir, "scenes", "common.kn"),
+      `📄(paper: "Comune", id: @GEN_PAP_COMMON) {
+    📑(fragment: "Tactică", id: @GEN_FRG_TACTICA) {
+        📥(parametru: "semnal")
+        📥(parametru: "replica")
+        ⚓️(condition: @INPUT ~ @ARGS::@SEMNAL) {
+            ➡️ 💬(type: "Reply", to: @USER) {
+                📝[ @ARGS::@REPLICA ]
+            }
+        }
+    }
+}
+`,
+    );
+    writeFileSync(
+      join(dir, "agents", "storm.kn"),
+      `➡️ 👤(agent: "Storm", id: @GEN_AGT_STORM) {
+    📝[ "Controlează vremea." ]
+    🔀(on: "INPUT") {
+        @GEN_FRG_TACTICA(fiecare: @GEN_TAB_STORM_TACTICI)
+        ⚓️ {
+            ➡️ 💬(type: "Reply", to: @USER)
+        }
+    }
+}
+🗂️(tabel: "Tactici Storm", id: @GEN_TAB_STORM_TACTICI) {
+    🔹(cheie: @LINISTE, semnal: "haos", replica: "Impune liniștea.")
+}
+`,
+    );
+    const ws = await loadWorkspace(dir);
+    assert.deepEqual(ws.problems, []);
+    const spec = parseCardSpec(
+      JSON.stringify({
+        name: "Storm",
+        rules: [
+          { when: ["haos"], do: "Impune liniștea.", from: [1] },
+          { when: ["furtun"], do: "Calmează furtuna.", from: [3] },
+        ],
+      }),
+      LINES,
+    );
+    const written = await writeCard(ws, spec, "x.md");
+    const draft = readFileSync(written.file!, "utf8");
+    // ce e deja în tabel nu se propune din nou; funcția există, deci nu e în ciornă
+    assert.doesNotMatch(draft, /semnal: "haos"/);
+    assert.doesNotMatch(draft, /📑/);
+    await mergeDraft(ws, written.file!);
+    const text = readFileSync(join(dir, "agents", "storm.kn"), "utf8");
+    assert.equal(text.match(/@GEN_FRG_TACTICA\(/g)!.length, 1);
+    assert.match(
+      text,
+      /semnal: "haos".*\n {4}# \+ \/card\n.*\n {4}🔹\(cheie: @FURTUN, semnal: "furtun", replica: "Calmează furtuna\."\)/,
+    );
+    assert.deepEqual((await loadWorkspace(dir)).problems, []);
+  });
+
   it("merge: completarea intră în fișă, marcată; ciorna se șterge", async () => {
     const dir = mkdtempSync(join(tmpdir(), "genesis-merge-"));
     cpSync(EXAMPLES, dir, { recursive: true });
@@ -360,9 +434,14 @@ describe("/card: completări pentru ce există deja", () => {
     );
     assert.match(text, /\[ "Doug" \] \{/);
     // regula nouă vine înaintea ramurii „altfel”, instrucțiunea nouă în răspunsul ei
-    const rule = text.indexOf('⚓️(condition: @INPUT ~ "rezumat")');
+    // regula nouă: apelul tacticilor înaintea ramurii „altfel”, tabelul și funcția la final
+    const rule = text.indexOf(
+      "@GEN_FRG_TACTICA(fiecare: @GEN_TAB_CYPHER_TACTICI)",
+    );
     const fallback = text.indexOf("        ⚓️ {");
     assert.ok(rule > 0 && rule < fallback);
+    assert.match(text, /🔹\(cheie: @\w+, semnal: "rezumat"/);
+    assert.match(text, /📑\(fragment: "Tactică", id: @GEN_FRG_TACTICA\)/);
     assert.match(text.slice(fallback), /# \+ \/card\n +📝\[ "Fii concis\." \]/);
 
     const after = await loadWorkspace(dir);

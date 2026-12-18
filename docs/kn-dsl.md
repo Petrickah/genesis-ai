@@ -615,6 +615,46 @@ agent care să vorbească.
 - **`/dry` și `/trace`** văd regulile deja desfăcute: trierea `≈` le judecă pe toate într-un apel,
   ca înainte. Un fragment care se cheamă pe sine e oprit, cu o problemă la încărcare.
 
+**Tacticile: un tabel în loc de ramuri.** Cele mai multe ramuri ale unui agent au aceeași formă:
+dacă mesajul se potrivește cu un regex, răspunde după o instrucțiune. Funcția stă o singură dată
+într-un fișier comun, iar fiecare agent are doar un tabel și un rând în `🔀`. O tactică nouă e
+un rând nou:
+
+```kn
+# habitats/protocols/common.kn, o singură dată
+📑(fragment: "Tactică", id: @GEN_FRG_TACTICA) {
+    📥(parametru: "semnal")
+    📥(parametru: "replica")
+    ⚓️(condition: @INPUT ~ @ARGS::@SEMNAL) {
+        ➡️ 🧬(op: "RECALL", target: @JOURNAL)
+        ➡️ 💬(type: "Reply", to: @USER) {
+            📝[ @ARGS::@REPLICA ]
+        }
+    }
+}
+
+# în fișa agentului: apelul în 🔀, tabelul după 👤 (în corpul lui ar intra în identitate)
+➡️ 👤(agent: "Kiriko", id: @GEN_AGT_KIRIKO) {
+    🔀(on: "INPUT") {
+        @GEN_FRG_TACTICA(fiecare: @GEN_TAB_KIRIKO_TACTICI)
+        ⚓️ {
+            ➡️ 💬(type: "Reply", to: @USER)
+        }
+    }
+}
+🗂️(tabel: "Tactici Kiriko", id: @GEN_TAB_KIRIKO_TACTICI) {
+    🔹(cheie: @CLEANSE, semnal: "stabiliz|clutch|nu mai pot", replica: "Cleanse: numește ce te trage în jos, apoi un pas mic.")
+}
+```
+
+`/card` (și `CARVE`) scriu regulile găsite exact așa: un tabel `GEN_TAB_<NUME>_TACTICI` și un
+apel la funcția din workspace (orice `📑` cu parametrii `semnal` și `replica`). Dacă workspace-ul
+n-o are încă, ciorna o aduce, cu sfatul s-o muți o singură dată într-un fișier comun.
+`/card merge` pune rândurile noi în tabelul existent al agentului, fără un al doilea apel.
+
+Un `🔀(on: "INPUT")` nu se pune într-un template moștenit dacă agentul are și el unul: un
+agent rulează toate arborii lui `INPUT`, cei proprii și cei moșteniți, deci ar răspunde de două ori.
+
 ### Tabele
 
 Un tabel `🗂️` asociază chei (agenți, concepte, texte) cu valori. Fiecare rând e o comandă `🔹`,
