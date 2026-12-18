@@ -388,7 +388,9 @@ async function autosave(session: Session): Promise<void> {
 async function handle(session: Session, line: string): Promise<"exit" | void> {
   if (line.startsWith("/")) {
     const [name = "", ...args] = line.slice(1).split(/\s+/);
-    const command = commands[name];
+    // „/explică” și „/explica”: comenzile sunt scrise fără diacritice
+    const command =
+      commands[name] ?? commands[name.normalize("NFD").replace(/\p{M}/gu, "")];
     if (!command)
       return void console.log(
         chalk.red(`Comandă necunoscută: /${name}. Vezi /help.`),

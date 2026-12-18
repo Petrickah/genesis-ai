@@ -226,8 +226,12 @@ dosar, comenzile de acolo sunt importate în corpul ei (§6).
    cât timp încă rulează, deci un mesaj trimis din ea nu o pornește a doua oară.
 5. **Selecție `🔀`.** Verifică ancorele din corp în ordine și o rulează doar pe prima potrivită.
    `on: "INPUT"` leagă selecția de un eveniment. Așa se scrie și un „altfel” (mai jos).
-6. **Moștenire `🔗`.** `🔗(type: "Inheritance") [ @TEMPLATE ]` copiază identitatea template-ului în
-   agent. Ce declară agentul are prioritate.
+6. **Moștenire `🔗`.** `🔗(type: "Inheritance") [ @TEMPLATE ]` copiază în agent declarațiile
+   template-ului (identitatea) și regulile lui. Ce declară agentul are prioritate: o declarație
+   proprie de același fel (aceeași primă cheie, ca `🧩(stance:)`, sau aceeași variabilă `📌`) o
+   înlocuiește pe cea moștenită. Legăturile `🔗` și regulile se adună. **Pașii `➡️` nu se
+   moștenesc**: ei rulează doar la `/run`, pentru entitatea în care sunt scriși. Ce primește un
+   agent, de unde și ce s-a ignorat arată `/explică <nume>`.
 
 `/trace` din consolă arată exact acest drum: ce pas a rulat, ce ancoră s-a declanșat și de ce.
 
@@ -1183,6 +1187,7 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 | Comandă         | Ce afli                                                              |
 | --------------- | -------------------------------------------------------------------- |
 | `/dry <mesaj>`  | ce ramură rulează și ce prompt primește fiecare agent, fără replici reale (doar trierea `≈` e reală) |
+| `/explică <nume>` | cum e alcătuit un agent, fără să ruleze: fișa cu sursa fiecărei declarații, pașii ➡️ ignorați la moștenire, ramurile fiecărei reguli, ce face `/run` |
 | `/trace`        | drumul ultimului mesaj prin arbore, cu scorurile `≈`                 |
 | `/prompt`       | exact ce a primit modelul la ultimul răspuns                         |
 | `/cost`         | cât a consumat sesiunea                                              |

@@ -11,12 +11,14 @@ import {
   stripSpans,
 } from "@genesis/kn-dsl";
 import {
+  explain,
   frontmatterToEntry,
   indexNote,
   INDEX_FILE,
   linkKnFile,
   keysOf,
   listSessions,
+  loadWorkspace,
   loadSession,
   parseFrontmatter,
   sessionFile,
@@ -481,6 +483,30 @@ export const commands: Record<string, Command> = {
     usage: "/memorie …",
     description: "La fel ca /amintiri",
     run: (session, args) => memoryCommand(session, args),
+  },
+
+  explica: {
+    usage: "/explică <nume|@id>",
+    description:
+      "Cum e alcătuit un agent, fără să ruleze nimic: ce are din fișă și ce din template, ce a înlocuit, ce ignoră moștenirea, la ce se trezește (cu ramurile) și ce face /run (fișierele .kn citite din nou)",
+    async run(session, args) {
+      const query = args.join(" ");
+      if (!query) return out(chalk.red("Folosire: /explică <nume|@id>"));
+      const ws = await loadWorkspace(session.ws.root);
+      const lines = explain(ws, query);
+      if (!lines) return out(chalk.red(`Nu găsesc «${query}»`));
+      const [head, ...rest] = lines;
+      out(chalk.bold(head!));
+      for (const line of rest)
+        out(
+          /^\S/.test(line)
+            ? chalk.bold(line)
+            : line.includes("⚠")
+              ? chalk.yellow(line)
+              : line.replace(/( {3}(?:←|\().*)$/, (m) => chalk.dim(m)),
+        );
+      for (const p of ws.problems) out(chalk.yellow(`⚠ ${p}`));
+    },
   },
 
   dry: {

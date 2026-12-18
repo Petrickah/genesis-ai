@@ -1,0 +1,254 @@
+// /explică: cum e alcătuit un agent (sau o entitate) fără să ruleze nimic.
+// Fișa cu sursa fiecărei declarații (proprie sau din template), ce a înlocuit agentul,
+// ce ignoră moștenirea (pașii ➡️), la ce evenimente ascultă, cu ramurile desfăcute,
+// și ce face `/run`.
+import {
+  displayEmoji,
+  expr,
+  getAttr,
+  getId,
+  type Command,
+  type Node,
+} from "@genesis/kn-dsl";
+import { isRule, lineageOf, type Agent } from "./agent.ts";
+import {
+  attrText,
+  commandsOf,
+  E,
+  show,
+  titleOf,
+  type Workspace,
+} from "./workspace.ts";
+
+/** Rândurile explicației pentru `query` (nume, alias sau @id), sau `undefined` dacă nu există. */
+export function explain(ws: Workspace, query: string): string[] | undefined {
+  const agent = ws.findAgent(query);
+  if (agent) return explainAgent(ws, agent);
+  const entity =
+    ws.entities.get(query.replace(/^@/, "")) ?? ws.findEntity(query);
+  if (!entity) return undefined;
+  if (entity.cmd.emoji === E.agent) return explainTemplate(ws, entity.cmd);
+  return explainEntity(ws, entity.cmd);
+}
+
+function explainAgent(ws: Workspace, agent: Agent): string[] {
+  const lines = [header(ws, agent.cmd)];
+  const lineage = lineageOf(agent.cmd, ws);
+  const templates = agent.sources(ws).slice(1);
+  if (templates.length)
+    lines.push(`Moștenește din: ${templates.map(name).join(", ")}`);
+
+  lines.push("", "Fișa (ce intră în prompt):");
+  for (const { cmd, from } of lineage.kept.filter((k) => !isRule(k.cmd)))
+    lines.push(`  ${label(cmd)}${from ? `   ← din ${name(from)}` : ""}`);
+  if (lineage.replaced.length) {
+    lines.push("", "Din template, înlocuite de ale agentului:");
+    for (const r of lineage.replaced)
+      lines.push(
+        `  ${label(r.cmd)}   (${name(r.from)}) → înlocuit de rândul ${r.by.span?.line ?? "?"}`,
+      );
+  }
+  if (lineage.ignored.length) {
+    lines.push("", "Din template, ignorate (pașii ➡️ nu se moștenesc):");
+    for (const i of lineage.ignored)
+      lines.push(
+        `  ${label(i.node)}   (${name(i.from)}, ${where(ws, i.node)})`,
+      );
+  }
+
+  const rules = lineage.kept.filter((k) => isRule(k.cmd));
+  const roles = ws.rolesOf(agent).flatMap((role) =>
+    commandsOf(ws.children(role))
+      .filter((c) => !c.step && isRule(c))
+      .map((cmd) => ({ cmd, role })),
+  );
+  lines.push("", "Când se trezește:");
+  if (!rules.length && !roles.length)
+    lines.push("  nicio regulă: la un mesaj răspunde direct, fără arbore");
+  for (const { cmd, from } of rules)
+    lines.push(
+      ...rule(
+        ws,
+        cmd,
+        from ? `din ${name(from)}` : `proprie, ${where(ws, cmd)}`,
+      ),
+    );
+  for (const { cmd, role } of roles)
+    lines.push(...rule(ws, cmd, `rol în scenă, ${where(ws, role)}`));
+  const inputs = [
+    ...rules.map((r) => r.cmd),
+    ...roles.map((r) => r.cmd),
+  ].filter((c) => c.emoji === E.select && attrText(c, "on") === "INPUT").length;
+  if (inputs > 1)
+    lines.push(
+      `  ⚠ ${inputs} arbori pentru INPUT: rulează toți, deci la un mesaj răspunde de ${inputs} ori`,
+    );
+
+  lines.push("", `La /run @${agent.key}:`, ...steps(agent.steps(ws)));
+  return lines;
+}
+
+function explainTemplate(ws: Workspace, cmd: Command): string[] {
+  const lines = [header(ws, cmd), "E un template: nu rulează singur."];
+  const heirs = [...ws.agents.values()].filter((a) =>
+    a.sources(ws).slice(1).includes(cmd),
+  );
+  lines.push(
+    "",
+    heirs.length
+      ? `Îl moștenesc: ${heirs.map((a) => a.name).join(", ")} (/explică <nume> arată ce primește fiecare)`
+      : "Nu-l moștenește niciun agent.",
+  );
+  const lineage = lineageOf(cmd, ws);
+  lines.push(
+    "",
+    "Ce dă (un agent îl înlocuiește dacă scrie același fel de declarație):",
+  );
+  for (const { cmd: c } of lineage.kept) lines.push(`  ${label(c)}`);
+  const own = ws.children(cmd).filter((n) => n.kind === "call" || n.step);
+  if (own.length) {
+    lines.push("", "Ignorate la moștenire (pașii ➡️ nu se moștenesc):");
+    for (const n of own) lines.push(`  ${label(n)}   (${where(ws, n)})`);
+  }
+  return lines;
+}
+
+function explainEntity(ws: Workspace, cmd: Command): string[] {
+  const lines = [header(ws, cmd)];
+  const body = ws.children(cmd);
+  const decls = commandsOf(body).filter((c) => !c.step);
+  if (decls.length) {
+    lines.push("", "Conține:");
+    for (const c of decls) lines.push(`  ${label(c)}`);
+  }
+  const rules = decls.filter(isRule);
+  if (rules.length) {
+    lines.push("", "Reguli:");
+    for (const r of rules) lines.push(...rule(ws, r, where(ws, r)));
+  }
+  const id = getId(cmd);
+  lines.push(
+    "",
+    `La /run ${id ? `@${id}` : titleOf(cmd)}:`,
+    ...steps(
+      body.filter((n) => n.kind === "call" || n.step),
+      ws,
+    ),
+  );
+  if (cmd.step && ws.body.includes(cmd))
+    lines.push("", "Are ➡️ în index.kn: rulează și la pornire.");
+  return lines;
+}
+
+// ── Bucăți ─────────────────────────────────────────────────────────────
+
+function header(ws: Workspace, cmd: Command): string {
+  const id = getId(cmd);
+  return `${displayEmoji(cmd.emoji)} ${titleOf(cmd)}${id ? ` · @${id}` : ""} · ${where(ws, cmd)}`;
+}
+
+function where(ws: Workspace, node: Node): string {
+  const file = node.kind === "command" ? ws.rel(ws.fileOf(node)) : "";
+  const line = node.span?.line;
+  if (!file) return line === undefined ? "" : `rândul ${line}`;
+  return line === undefined ? file : `${file}:${line}`;
+}
+
+function name(cmd: Command): string {
+  const id = getId(cmd);
+  return `${titleOf(cmd)}${id ? ` (@${id})` : ""}`;
+}
+
+/** O comandă pe un rând: emoji, atributele și datele, scurtate. */
+function label(node: Node): string {
+  const step = node.step ? "➡️ " : "";
+  if (node.kind === "call") {
+    const args = (node.args ?? [])
+      .map((a) => `${a.key}: ${expr(a.value)}`)
+      .join(", ");
+    return short(
+      `${step}@${node.target.ref.join("::")}${args ? `(${args})` : ""}`,
+    );
+  }
+  const emoji = displayEmoji(node.emoji);
+  if (node.emoji === E.link)
+    return `${step}${emoji} ${attrText(node, "type") ?? ""} → ${(node.data ?? []).map((v) => show(v)).join(", ")}`;
+  const attrs = (node.attrs ?? [])
+    .filter((a) => a.key !== "id")
+    .map((a) => `${a.key}: ${expr(a.value)}`);
+  const data = node.data?.length
+    ? [`[${node.data.map((v) => show(v)).join(", ")}]`]
+    : [];
+  const inner =
+    node.body?.length && !attrs.length && !data.length
+      ? [
+          `{ ${node.body.length === 1 ? "1 rând" : `${node.body.length} rânduri`} }`,
+        ]
+      : [];
+  return short([`${step}${emoji}`, ...attrs, ...data, ...inner].join(" "));
+}
+
+/** Un pas pe scurt: `🧬 RECALL @X`, `💬 Reply`, `➡️ @X`. */
+function stepLabel(node: Node): string {
+  if (node.kind === "call") return label(node);
+  if (node.emoji === E.op) {
+    const target = getAttr(node, "target");
+    return `🧬 ${attrText(node, "op") ?? "?"}${target === undefined ? "" : ` ${expr(target)}`}`;
+  }
+  if (node.emoji === E.message)
+    return `💬 ${attrText(node, "type") ?? ""}`.trim();
+  return label({ ...node, step: false });
+}
+
+/** O regulă: evenimentul sau condiția, apoi ramurile (pentru 🔀) sau pașii. */
+function rule(ws: Workspace, cmd: Command, source: string): string[] {
+  if (cmd.emoji === E.select) {
+    const anchors = commandsOf(ws.children(cmd)).filter(
+      (c) => c.emoji === E.anchor,
+    );
+    return [
+      `  🔀 on: ${attrText(cmd, "on") ?? "?"}  (${source}) — prima ramură potrivită câștigă:`,
+      ...anchors.map((a, i) => `    ${i + 1}. ${branch(ws, a)}`),
+    ];
+  }
+  const event = attrText(cmd, "event");
+  const trigger =
+    event !== undefined
+      ? `event: ${event}`
+      : `condition: ${expr(getAttr(cmd, "condition")!)}`;
+  return [`  ⚓️ ${trigger}  (${source}) → ${body(ws, cmd)}`];
+}
+
+function branch(ws: Workspace, anchor: Command): string {
+  const condition = getAttr(anchor, "condition");
+  const event = attrText(anchor, "event");
+  const when =
+    condition !== undefined
+      ? expr(condition)
+      : event !== undefined
+        ? `event: ${event}`
+        : "altfel";
+  return `${short(when, 70)} → ${body(ws, anchor)}`;
+}
+
+function body(ws: Workspace, cmd: Command): string {
+  const run = ws.children(cmd).filter((n) => n.kind === "call" || n.step);
+  return run.length ? run.map(stepLabel).join(", ") : "(nimic)";
+}
+
+function steps(nodes: Node[], ws?: Workspace): string[] {
+  if (!nodes.length) return ["  niciun pas ➡️: /run nu face nimic"];
+  return nodes.map((n) => {
+    if (ws && n.kind === "command" && n.emoji === E.agent) {
+      const agent = ws.agentOf(n);
+      const own = agent?.steps(ws).length ?? 0;
+      return `  ${label(n)}  → ${agent ? (own ? `pașii lui ➡️ (${own})` : "n-are pași ➡️: nu face nimic") : "template, nu rulează"}`;
+    }
+    return `  ${stepLabel(n)}`;
+  });
+}
+
+function short(text: string, max = 90): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}

@@ -1,4 +1,5 @@
-export { Agent, isRule } from "./agent.ts";
+export { Agent, isRule, lineageOf, type Lineage } from "./agent.ts";
+export { explain } from "./explain.ts";
 export * from "./frontmatter.ts";
 export * from "./llm.ts";
 export * from "./scene.ts";

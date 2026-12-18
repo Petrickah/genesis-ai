@@ -129,12 +129,70 @@ function isInheritance(cmd: Command): boolean {
 /**
  * Semnătura după care o declarație proprie o înlocuiește pe cea moștenită:
  * același emoji și aceeași primă cheie (`🧩(stance: ...)`), sau aceeași variabilă `📌`.
- * Regulile și intrările cu `id` nu se înlocuiesc, se adună.
+ * O legătură `🔗` se înlocuiește doar cu aceeași legătură (același tip, aceleași ținte):
+ * legăturile se adună. Regulile și intrările cu `id` nu se înlocuiesc, se adună.
  */
 function signature(cmd: Command): string | null {
   if (cmd.emoji === E.state) return `${E.state}:${attrText(cmd, "set") ?? ""}`;
+  if (cmd.emoji === E.link)
+    return `${E.link}:${attrText(cmd, "type") ?? ""}:${(cmd.data ?? [])
+      .map((v) => (isRef(v) ? v.ref.join("::") : String(v)))
+      .join(",")}`;
   if (getId(cmd) || isRule(cmd) || cmd.emoji === E.anchor) return null;
   return `${cmd.emoji}:${canonicalKey(cmd.attrs?.[0]?.key ?? "")}`;
+}
+
+/** De unde vine fiecare declarație a unui agent (vezi `/explică`). */
+export interface Lineage {
+  /** Ce intră în fișă, în ordine; `from` e template-ul, sau `null` dacă e proprie. */
+  kept: { cmd: Command; from: Command | null }[];
+  /** Declarațiile din template înlocuite de una proprie (`by`). */
+  replaced: { cmd: Command; from: Command; by: Command }[];
+  /** Pașii `➡️` din template: nu se moștenesc. */
+  ignored: { node: Node; from: Command }[];
+}
+
+export function lineageOf(
+  cmd: Command,
+  ws: Workspace,
+  seen: Set<Command> = new Set(),
+): Lineage {
+  seen.add(cmd);
+  const own = commandsOf(ws.children(cmd)).filter((c) => !c.step);
+  const result: Lineage = { kept: [], replaced: [], ignored: [] };
+  const inherited: { cmd: Command; from: Command }[] = [];
+  for (const link of own.filter(isInheritance)) {
+    for (const ref of link.data ?? []) {
+      const template = isRef(ref) ? ws.entities.get(ref.ref[0]!) : undefined;
+      if (!template || seen.has(template.cmd)) continue;
+      const sub = lineageOf(template.cmd, ws, seen);
+      inherited.push(
+        ...sub.kept.map((k) => ({ cmd: k.cmd, from: k.from ?? template.cmd })),
+      );
+      result.replaced.push(...sub.replaced);
+      result.ignored.push(
+        ...sub.ignored,
+        ...ws
+          .children(template.cmd)
+          .filter((n) => n.kind === "call" || n.step)
+          .map((node) => ({ node, from: template.cmd })),
+      );
+    }
+  }
+  const taken = new Map<string, Command>();
+  for (const c of own) {
+    const sig = signature(c);
+    if (sig !== null && !taken.has(sig)) taken.set(sig, c);
+  }
+  for (const i of inherited) {
+    const sig = signature(i.cmd);
+    const by = sig === null ? undefined : taken.get(sig);
+    if (by) result.replaced.push({ ...i, by });
+    else result.kept.push(i);
+  }
+  for (const c of own)
+    if (!isInheritance(c)) result.kept.push({ cmd: c, from: null });
+  return result;
 }
 
 function declarationsOf(
@@ -142,22 +200,5 @@ function declarationsOf(
   ws: Workspace,
   seen: Set<Command>,
 ): Command[] {
-  seen.add(cmd);
-  const own = commandsOf(ws.children(cmd)).filter((c) => !c.step);
-  const inherited: Command[] = [];
-  for (const link of own.filter(isInheritance)) {
-    for (const ref of link.data ?? []) {
-      const template = isRef(ref) ? ws.entities.get(ref.ref[0]!) : undefined;
-      if (template && !seen.has(template.cmd))
-        inherited.push(...declarationsOf(template.cmd, ws, seen));
-    }
-  }
-  const taken = new Set(own.map(signature).filter((s) => s !== null));
-  return [
-    ...inherited.filter((c) => {
-      const sig = signature(c);
-      return sig === null || !taken.has(sig);
-    }),
-    ...own.filter((c) => !isInheritance(c)),
-  ];
+  return lineageOf(cmd, ws, seen).kept.map((k) => k.cmd);
 }
