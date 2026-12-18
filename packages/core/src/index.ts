@@ -1,6 +1,12 @@
 export { Agent, isRule, lineageOf, type Lineage } from "./agent.ts";
 export { explain, programs, uses, type Use } from "./explain.ts";
-export { write, WRITE_FORMAT, writeRequest } from "./write.ts";
+export {
+  NOTE_FORMAT,
+  noteRequest,
+  write,
+  WRITE_FORMAT,
+  writeRequest,
+} from "./write.ts";
 export * from "./frontmatter.ts";
 export * from "./llm.ts";
 export * from "./scene.ts";

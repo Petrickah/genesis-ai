@@ -313,6 +313,29 @@ export class MockProvider implements LlmProvider {
         })),
       });
     }
+    // O notiță de habitat (write.ts): un .md cu titlul X
+    if (
+      system.includes("Format: răspunde doar cu JSON, o notiță de habitat:")
+    ) {
+      const what = /^De notat: (.+)$/m.exec(user)?.[1] ?? "notiță";
+      const slug =
+        what
+          .normalize("NFD")
+          .replace(/\p{M}/gu, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "")
+          .split("-")
+          .slice(0, 3)
+          .join("-") || "notita";
+      return JSON.stringify({
+        slug,
+        title: what,
+        keys: ["test"],
+        summary: what,
+        text: `- ${what}`,
+      });
+    }
     // O notiță (write.ts): „De notat: X” devine o amintire cu titlul X
     if (system.includes("Format: răspunde doar cu JSON, o notiță:")) {
       const what = /^De notat: (.+)$/m.exec(user)?.[1] ?? "notiță";

@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
   DryRunProvider,
+  indexNote,
   loadWorkspace,
   MockProvider,
   Runtime,
@@ -24,6 +25,13 @@ function workspace(): string {
     "index.kn": `📄(paper: "W", id: @W) {
     📄(paper: "Agenți", file: "agents/")
     📄(paper: "Memorie", file: "memorie/index.kn")
+    📄(paper: "Gaming", file: "gaming/index.kn")
+}
+`,
+    "gaming/index.kn": `📄(paper: "Gaming", id: @T_HAB_GAMING) {
+    🧠(concept: "Ranked", id: @T_CON_RANKED) {
+        📝[ "Meciurile clasate." ]
+    }
 }
 `,
     "memorie/index.kn": `📄(paper: "Memorie", id: @T_HAB_MEMORIE, memorie: true, prefix: "TM") {
@@ -38,6 +46,12 @@ function workspace(): string {
 `,
     "agents/storm.kn": `👤(agent: "Storm", id: @T_AGT_STORM) {
     🔀(on: "INPUT") {
+        ⚓️(condition: @INPUT ~ "notă directă") {
+            🧬(op: "WRITE", în: @T_HAB_GAMING, direct: true)
+        }
+        ⚓️(condition: @INPUT ~ "fă o notiță") {
+            🧬(op: "WRITE", în: @T_HAB_GAMING)
+        }
         ⚓️(condition: @INPUT ~ "direct") {
             🧬(op: "WRITE", direct: true, grup: @TM_PAP_PROIECTE)
         }
@@ -125,5 +139,49 @@ describe("WRITE: o notiță în memorie", () => {
       /ceva/,
     );
     assert.ok(!existsSync(join(dir, "drafts")));
+  });
+
+  it("în: un habitat → o notiță .md în dosarul lui; ciorna e nelegată până la /index add", async () => {
+    const { dir, rt, storm } = await setup();
+    const r = await rt.input(storm, "fă o notiță despre tank-uri");
+    const file = join(dir, "gaming/fa-o-notita.md");
+    const md = readFileSync(file, "utf8");
+    assert.match(
+      md,
+      /^---\nconcept: fă o notiță despre tank-uri\nid: GEN_NOT_FA_O_NOTITA\nkeys: \[test\]\nsummary: .*\n---\n# fă o notiță/,
+    );
+    assert.match(
+      r.messages.at(-1)!.text,
+      /Ciornă de notiță în Gaming: gaming\/fa-o-notita\.md\. \/index add/,
+    );
+    const index = join(dir, "gaming/index.kn");
+    assert.doesNotMatch(readFileSync(index, "utf8"), /GEN_NOT/);
+    // „acceptul”: /index add face asta
+    await indexNote(index, "T_HAB_GAMING", file);
+    const ws = await loadWorkspace(dir);
+    assert.deepEqual(ws.problems, []);
+    assert.ok(
+      ws.entities.get("GEN_NOT_FA_O_NOTITA")?.content?.includes("tank-uri"),
+    );
+  });
+
+  it("în: un habitat, direct: true → notița intră și în indexul habitatului", async () => {
+    const { dir, rt, storm } = await setup();
+    const r = await rt.input(storm, "notă directă: ban pe Widow");
+    assert.match(
+      r.messages.at(-1)!.text,
+      /✍️ Notiță în Gaming: „notă directă: ban pe Widow”/,
+    );
+    assert.match(
+      readFileSync(join(dir, "gaming/index.kn"), "utf8"),
+      /🧠\(concept: "notă directă: ban pe Widow", id: @GEN_NOT_NOTA_DIRECTA_BAN, file: "nota-directa-ban\.md"\)/,
+    );
+    // fișierul păstrează doar id-ul în frontmatter
+    assert.match(
+      readFileSync(join(dir, "gaming/nota-directa-ban.md"), "utf8"),
+      /^---\nid: GEN_NOT_NOTA_DIRECTA_BAN\n---/,
+    );
+    const ws = await loadWorkspace(dir);
+    assert.deepEqual(ws.problems, []);
   });
 });

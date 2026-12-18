@@ -57,6 +57,16 @@ const errorText = (err: unknown) =>
       ? err.message
       : String(err);
 
+/** Habitatul în al cărui dosar stă un fișier: cel cu dosarul cel mai adânc. */
+function habitatOf(session: Session, file: string) {
+  return [...session.ws.habitats.values()]
+    .filter((h) => {
+      const dir = resolve(h.file, "..");
+      return file.startsWith(dir + "/") && dir !== session.ws.root;
+    })
+    .sort((a, b) => b.file.length - a.file.length)[0];
+}
+
 function requireHabitat(session: Session) {
   if (!session.habitat)
     out(
@@ -588,7 +598,7 @@ export const commands: Record<string, Command> = {
   index: {
     usage: "/index [add <fișier.md|fișier.kn>…]",
     description:
-      "Fișierele nelegate; add = leagă un .kn de index.kn sau indexează un .md în habitatul activ",
+      "Fișierele nelegate; add = leagă un .kn de index.kn sau indexează un .md în habitatul din dosarul lui (altfel în cel activ)",
     async run(session, [sub, ...paths]) {
       if (sub === "add") {
         if (!paths.length)
@@ -607,7 +617,8 @@ export const commands: Record<string, Command> = {
               );
               continue;
             }
-            const habitat = requireHabitat(session);
+            // habitatul în al cărui dosar stă fișierul (cel mai adânc), altfel cel activ
+            const habitat = habitatOf(session, file) ?? requireHabitat(session);
             if (!habitat) return;
             const { entry, indexFile } = await indexNote(
               habitat.file,
@@ -649,7 +660,7 @@ export const commands: Record<string, Command> = {
       out(
         chalk.dim(
           "  Un .kn se leagă cu /index add <fișier.kn> (intră în index.kn).\n" +
-            "  Un .md cu frontmatter (concept/fragment, id, keys, summary) se adaugă cu /index add <fișier.md>, în habitatul activ.",
+            "  Un .md cu frontmatter (concept/fragment, id, keys, summary) se adaugă cu /index add <fișier.md>, în habitatul din dosarul lui (altfel în cel activ).",
         ),
       );
     },
