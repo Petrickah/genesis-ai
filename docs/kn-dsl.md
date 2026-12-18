@@ -2,7 +2,7 @@
 
 > **Stare:** implementat. Limbajul (gramatică, AST, printer) e în `packages/kn-dsl`, iar
 > runtime-ul (workspace prin `file:`, behavior tree, constructorul de prompt, hook-ul de
-> frontmatter) e în `packages/core`. Încă lipsește operația `WRITE_NOTE` (§6).
+> frontmatter) e în `packages/core`. Operația `WRITE` scrie notițe în memorie (§7).
 > Exemple complete: [`docs/examples/`](examples/).
 >
 > **Nou în v0.3:** operatorul `≈` (potrivire după sens, §2), biletele `💬(type: "Note")` și
@@ -875,7 +875,7 @@ LLM-ul nu trebuie să știe sintaxa KN, iar asta e regulă, nu doar preferință
 - **De la LLM** vin markdown cu frontmatter YAML, sau JSON, validate după o schemă. Codul
   GenesisAI le transformă în KN.
 
-Exemplu: un agent creează o notiță cu pasul `➡️ 🧬(op: "WRITE_NOTE", habitat: @HAB_MUTANTS)`.
+Exemplu (planificat): un agent creează o notiță `.md` într-un habitat oarecare cu un pas `WRITE_NOTE`. Pentru memorie există deja `WRITE` (§7), după același principiu: LLM-ul dă JSON, codul scrie KN.
 
 1. LLM-ul scrie un fișier markdown, cu intrarea de index în frontmatter, în formă simplă:
    ```markdown
@@ -982,7 +982,7 @@ primi ca date, fără să vadă KN:
 - Exemplul complet e `scenes/code_monkey.kn`, cu regula din `agents/cypher.kn`.
 
 **Operații `🧬` și TypeScript.** O operație caută un handler după `op`:
-- cele de bază vin cu GenesisAI: `RECALL` și `CARVE`, iar altele se adaugă pe parcurs;
+- cele de bază vin cu GenesisAI: `RECALL`, `WRITE` și `CARVE`, iar altele se adaugă pe parcurs;
 - `RECALL` aduce intrări în contextul mesajelor următoare, în două forme:
   `🧬(op: "RECALL", target: @ID)` aduce o intrare anume, iar
   `🧬(op: "RECALL", query: @INPUT, from: @HABITAT, limit: 5)` aduce intrările pe care glosarul
@@ -1033,6 +1033,22 @@ primi ca date, fără să vadă KN:
     ➡️ 🧬(op: "CARVE", din: @INPUT, eveniment: "FRAGMENT", canal: @GEN_LST_CEREBRO)
 }
 ```
+- `WRITE` notează ceva în **memorie** (habitatul cu `memorie: true`), din mijlocul conversației.
+  Unde scrie decide codul, nu LLM-ul: LLM-ul primește mesajul (sau `text:`) și ultimele rânduri
+  din jurnal și răspunde doar cu JSON (titlu, text, chei, legături), iar codul scrie amintirea.
+  Implicit e o **ciornă** în `drafts/memorie/`, pe care o accepți cu `/amintiri accept`; cu
+  `direct: true` intră direct în memorie (se găsește după sens de la următorul `/reload`). Cu
+  `grup: @ID` alegi tu grupul. Utilizatorul primește o confirmare exactă, iar titlul ajunge în
+  variabila `NOTITA` a agentului; `/dry` nu scrie nimic:
+
+```kn
+⚓️(condition: @INPUT ~ "ține minte|notează") {
+    🧬(op: "WRITE")
+}
+⚓️(condition: @INPUT ~ "notează direct") {
+    🧬(op: "WRITE", direct: true, grup: @MV_PAP_PROIECTE)
+}
+```
 - o operație fără handler e un **pas narativ**: reușește și apare doar în `/trace`. Așa o scenă
   rulează de la început, iar operațiile primesc cod când e nevoie;
 - cele proprii stau în workspace, în `ops/<nume>.ts`, de exemplu `ops/sign_treaty.ts`:
@@ -1048,7 +1064,8 @@ export default async function (ctx, args) {
 
 `ctx` mai are: `get`, `recall`, `find`, `judge` (ca `≈`), `emit(event, listener, câmpuri)`,
 `ask(event, listener, câmpuri)` (emite și întoarce biletele scrise ca răspuns, în loc să le
-livreze), `say(text)` (un mesaj exact către utilizator), `llm` și `model`.
+livreze), `say(text)` (un mesaj exact către utilizator), `input` (mesajul curent), `recent(n)` (ultimele
+rânduri din jurnal), `llm` și `model`.
 
 Node rulează TypeScript direct, deci fișierul se încarcă la execuție, fără build. Asta acoperă
 ideea de „cod TypeScript interpretabil la execuție” **fără** ca KN să devină un superset de

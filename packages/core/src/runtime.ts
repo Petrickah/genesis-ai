@@ -19,6 +19,7 @@ import {
 } from "@genesis/kn-dsl";
 import { Agent, isRule } from "./agent.ts";
 import { carve } from "./carve.ts";
+import { write } from "./write.ts";
 import type { ChatMessage, LlmProvider } from "./llm.ts";
 import {
   buildPrompt,
@@ -126,6 +127,10 @@ export interface OpContext {
   ): Promise<{ from: string; text: string }[]>;
   /** Un mesaj către utilizator, cu textul exact (fără LLM), din partea operației. */
   say(text: string): void;
+  /** Mesajul curent (`@INPUT`). */
+  input: string;
+  /** Ultimele `n` intrări din jurnalul capitolului curent, ca text. */
+  recent(n: number): string[];
   /** LLM-ul runtime-ului și modelul implicit (pentru operațiile care îl cheamă singure). */
   llm: LlmProvider;
   model: string;
@@ -165,6 +170,8 @@ export const ops = new Map<string, OpHandler>([
   ],
   // Protocolul Carver: triere, fragmente, lentile (Cerebro), ciorne (carve.ts)
   ["CARVE", carve],
+  // o notiță în memorie: ciornă, sau direct cu `direct: true` (write.ts)
+  ["WRITE", write],
 ]);
 
 /**
@@ -1533,6 +1540,11 @@ export class Runtime {
     return {
       self: ctx.scope,
       workspace: this.ws,
+      input: ctx.run.input,
+      recent: (n) =>
+        this.chapterJournal(ctx.run.chapter)
+          .slice(-n)
+          .map((j) => `[${j.where}] ${j.text}`),
       get: (key, owner) => this.state.get(owner ?? ctx.scope ?? "")?.get(key),
       set: async (key, value, owner) => {
         const o = owner ?? ctx.scope;

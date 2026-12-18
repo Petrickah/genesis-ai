@@ -313,6 +313,26 @@ export class MockProvider implements LlmProvider {
         })),
       });
     }
+    // O notiță (write.ts): „De notat: X” devine o amintire cu titlul X
+    if (system.includes("Format: răspunde doar cu JSON, o notiță:")) {
+      const what = /^De notat: (.+)$/m.exec(user)?.[1] ?? "notiță";
+      const slug = what
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .split("-")
+        .slice(0, 3)
+        .join("-");
+      return JSON.stringify({
+        slug: slug || "notita",
+        title: what,
+        text: what,
+        group: 1,
+        tags: ["test"],
+      });
+    }
     // Potrivirea după sens (`≈`): pe cuvinte, fără LLM
     if (system.includes(MATCH_FORMAT)) return mockMatchAnswer(user);
     // Trierea unei notițe (/card): un subiect, din numele fișierului, cu primele două

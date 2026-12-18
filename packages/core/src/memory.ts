@@ -200,7 +200,55 @@ export async function searchMemory(
 
 // ── Propunerea de la finalul sesiunii ────────────────────────────────────
 
-interface ProposedPoint {
+/**
+ * O amintire propusă (JSON de la LLM) devine ciornă în drafts/memorie/. Întoarce ciorna,
+ * sau de ce n-a putut (slug invalid, fără text). `origin` apare în antetul ciornei.
+ */
+export async function draftPoint(
+  ws: Workspace,
+  memory: Memory,
+  p: ProposedPoint,
+  day: string,
+  origin: string,
+): Promise<MemoryDraft | string> {
+  const slug = typeof p.slug === "string" ? p.slug.trim() : "";
+  if (!SLUG.test(slug)) return `slug invalid: ${String(p.slug)}`;
+  if (typeof p.title !== "string" || typeof p.text !== "string")
+    return `${slug}: fără titlu sau text`;
+  const groups = memory.groups.filter((g) => !g.digests);
+  const id = memoryId(memory, slug);
+  const existing = memory.items.get(id);
+  const group =
+    groups[Number(p.group) - 1] ?? existing?.group ?? groups[0] ?? null;
+  const relations = Array.isArray(p.relations) ? p.relations : [];
+  const links = new Map<string, Value[]>();
+  for (const r of relations as { type?: unknown; target?: unknown }[]) {
+    const label = RELATIONS[String(r.type)];
+    const target = resolveMemory(memory, String(r.target ?? ""));
+    if (!label || !target || target === id) continue;
+    links.set(label, [...(links.get(label) ?? []), { ref: [target] }]);
+  }
+  const lenses = (Array.isArray(p.lenses) ? p.lenses : [])
+    .map((name) => ws.findAgent(String(name))?.key)
+    .filter((k): k is string => !!k)
+    .map((k): Value => ({ ref: [k] }));
+  const tags = (Array.isArray(p.tags) ? p.tags : []).map(String).join(", ");
+  const cmd = memoryCommand({
+    title: p.title.trim(),
+    id,
+    text: p.text.trim(),
+    day,
+    attrs: [
+      ...(group?.id ? [{ key: "grup", value: { ref: [group.id] } }] : []),
+      ...(tags ? [{ key: "etichete", value: tags }] : []),
+    ],
+    links: [...links, ...(lenses.length ? [[LENSES, lenses] as const] : [])],
+  });
+  const file = await writeDraft(ws, slug, cmd, origin, !!existing);
+  return { file, slug, id, title: p.title.trim(), update: !!existing };
+}
+
+export interface ProposedPoint {
   slug?: unknown;
   title?: unknown;
   text?: unknown;
@@ -327,59 +375,26 @@ export async function proposeMemories(
     result.digest = { id: digestId, title: d.title.trim(), update: !!previous };
   }
 
-  const groups = memory.groups.filter((g) => !g.digests);
   const taken = new Set(drafts.map((x) => x.slug));
   for (const p of (parsed.points ?? []).slice(0, MEMORY_PROPOSE_MAX)) {
     const slug = typeof p.slug === "string" ? p.slug.trim() : "";
-    if (!SLUG.test(slug)) {
-      result.skipped.push(`slug invalid: ${String(p.slug)}`);
-      continue;
-    }
-    if (typeof p.title !== "string" || typeof p.text !== "string") {
-      result.skipped.push(`${slug}: fără titlu sau text`);
-      continue;
-    }
     if (taken.has(slug)) {
       result.skipped.push(`${slug}: are deja o ciornă`);
       continue;
     }
-    const id = memoryId(memory, slug);
-    const existing = memory.items.get(id);
-    const group =
-      groups[Number(p.group) - 1] ?? existing?.group ?? groups[0] ?? null;
-    const relations = Array.isArray(p.relations) ? p.relations : [];
-    const links = new Map<string, Value[]>();
-    for (const r of relations as { type?: unknown; target?: unknown }[]) {
-      const label = RELATIONS[String(r.type)];
-      const target = resolveMemory(memory, String(r.target ?? ""));
-      if (!label || !target || target === id) continue;
-      links.set(label, [...(links.get(label) ?? []), { ref: [target] }]);
-    }
-    const lenses = (Array.isArray(p.lenses) ? p.lenses : [])
-      .map((name) => ws.findAgent(String(name))?.key)
-      .filter((k): k is string => !!k)
-      .map((k): Value => ({ ref: [k] }));
-    const tags = (Array.isArray(p.tags) ? p.tags : []).map(String).join(", ");
-    const cmd = memoryCommand({
-      title: p.title.trim(),
-      id,
-      text: p.text.trim(),
+    const draft = await draftPoint(
+      ws,
+      memory,
+      p,
       day,
-      attrs: [
-        ...(group?.id ? [{ key: "grup", value: { ref: [group.id] } }] : []),
-        ...(tags ? [{ key: "etichete", value: tags }] : []),
-      ],
-      links: [...links, ...(lenses.length ? [[LENSES, lenses] as const] : [])],
-    });
-    const file = await writeDraft(ws, slug, cmd, session, !!existing);
+      `din sesiunea ${session}`,
+    );
+    if (typeof draft === "string") {
+      result.skipped.push(draft);
+      continue;
+    }
     taken.add(slug);
-    result.drafts.push({
-      file,
-      slug,
-      id,
-      title: p.title.trim(),
-      update: !!existing,
-    });
+    result.drafts.push(draft);
   }
   return result;
 }
@@ -454,7 +469,7 @@ async function writeDraft(
   ws: Workspace,
   slug: string,
   cmd: Command,
-  session: string,
+  origin: string,
   update: boolean,
 ): Promise<string> {
   const dir = join(ws.root, MEMORY_DRAFTS);
@@ -464,7 +479,7 @@ async function writeDraft(
   const text = print({
     file,
     header: [
-      `Ciornă de amintire, din sesiunea ${session}: ${update ? `actualizează @${id}` : "nouă"}.`,
+      `Ciornă de amintire, ${origin}: ${update ? `actualizează @${id}` : "nouă"}.`,
       `O poți edita. /amintiri accept ${slug} o pune în memorie, /amintiri respinge ${slug} o aruncă.`,
     ],
     body: [cmd],
