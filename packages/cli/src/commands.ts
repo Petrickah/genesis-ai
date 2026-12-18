@@ -26,6 +26,13 @@ import {
   markdownFiles,
   mergeDraft,
   MERGE_MARK,
+  acceptMemoryDrafts,
+  deleteMemory,
+  listMemoryDrafts,
+  openMemory,
+  rejectMemoryDrafts,
+  renameMemory,
+  searchMemory,
   triage,
   type PromptRecord,
   type UsageMeter,
@@ -462,6 +469,20 @@ export const commands: Record<string, Command> = {
     },
   },
 
+  amintiri: {
+    usage:
+      "/amintiri [caută <text> | propune | accept <slug…|toate> | respinge <slug…|toate> | redenumește <vechi> <nou> | șterge <slug>]",
+    description:
+      "Memoria pe termen lung (habitatul cu memorie: true): ciornele propuse la salvarea sesiunii, căutarea după sens și întreținerea amintirilor",
+    run: memoryCommand,
+  },
+
+  memorie: {
+    usage: "/memorie …",
+    description: "La fel ca /amintiri",
+    run: (session, args) => memoryCommand(session, args),
+  },
+
   dry: {
     usage: "/dry <mesaj> | /dry run <@id>",
     description:
@@ -764,4 +785,123 @@ function showCost(name: string, usage: UsageMeter): void {
       "— = serverul nu raportează costul (un model local e gratuit)",
   ].filter(Boolean);
   if (notes.length) out(chalk.dim(`    ${notes.join("; ")}`));
+}
+
+/** `/amintiri`: ce așteaptă, căutare, acceptare, respingere, redenumire, ștergere. */
+async function memoryCommand(session: Session, args: string[]): Promise<void> {
+  const memory = await openMemory(session.ws);
+  if (!memory)
+    return out(
+      chalk.yellow(
+        "Workspace-ul n-are memorie: un 📄(paper: …, memorie: true) cu amintiri 🧠 în grupuri 📄.",
+      ),
+    );
+  const [sub = "", ...rest] = args;
+  const which = (list: string[]) =>
+    list.length === 1 && /^(toate|all)$/i.test(list[0]!) ? "all" : list;
+  const action = sub.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  switch (action) {
+    case "": {
+      const drafts = await listMemoryDrafts(session.ws);
+      out(
+        `${memory.items.size} amintiri în ${session.ws.rel(memory.file)}, în ${memory.groups.length} grupuri.`,
+      );
+      if (!drafts.length) return out(chalk.dim("  Nicio ciornă nu așteaptă."));
+      out(chalk.bold("Ciornele care așteaptă:"));
+      for (const d of drafts)
+        out(
+          `  ${chalk.bold(d.slug)} ${chalk.dim(d.update ? "(actualizare)" : "(nouă)")} ${d.title}`,
+        );
+      return out(
+        chalk.dim(
+          "  /amintiri accept <slug…|toate> · /amintiri respinge <slug…|toate>",
+        ),
+      );
+    }
+    case "cauta":
+    case "search": {
+      const text = rest.join(" ");
+      if (!text) return out(chalk.red("Folosire: /amintiri caută <text>"));
+      const found = await searchMemory(
+        memory,
+        text,
+        session.matcher,
+        session.matchModel ?? session.defaultModel,
+      );
+      if (!found.length) return out(chalk.dim("  Nicio amintire despre asta."));
+      for (const f of found)
+        out(
+          `  ${f.match.score.toFixed(2)} ${chalk.bold(f.title)} ${chalk.dim(`@${f.id}${f.match.why ? ` — ${f.match.why}` : ""}`)}`,
+        );
+      return;
+    }
+    case "propune":
+    case "propose": {
+      const name = session.sessionName;
+      if (!name)
+        return out(
+          chalk.yellow(
+            "Sesiunea n-are încă nume: /session save, apoi /amintiri propune (sau ies cu /exit).",
+          ),
+        );
+      return session.remember(name, true);
+    }
+    case "accept": {
+      if (!rest.length)
+        return out(chalk.red("Folosire: /amintiri accept <slug…|toate>"));
+      const { accepted, failed } = await acceptMemoryDrafts(
+        session.ws,
+        which(rest),
+      );
+      for (const d of accepted)
+        out(
+          `  ${chalk.green(d.update ? "actualizată" : "adăugată")} ${chalk.bold(d.slug)} ${chalk.dim(`@${d.id}`)}`,
+        );
+      for (const f of failed) out(chalk.yellow(`  ⚠ ${f}`));
+      if (accepted.length) await session.reload();
+      return;
+    }
+    case "respinge":
+    case "reject": {
+      if (!rest.length)
+        return out(chalk.red("Folosire: /amintiri respinge <slug…|toate>"));
+      const gone = await rejectMemoryDrafts(session.ws, which(rest));
+      if (!gone.length)
+        return out(chalk.yellow("  Nicio ciornă cu numele ăsta."));
+      return out(
+        `  Respinse: ${gone.map((d) => d.slug).join(", ")}`,
+        chalk.dim(
+          "  (rămân în drafts/memorie/respinse/, ca să nu mai fie propuse)",
+        ),
+      );
+    }
+    case "redenumeste":
+    case "rename": {
+      if (rest.length !== 2)
+        return out(chalk.red("Folosire: /amintiri redenumește <vechi> <nou>"));
+      const r = await renameMemory(session.ws, rest[0]!, rest[1]!);
+      out(
+        `  @${r.from} → @${r.to}, în ${r.files.map((f) => session.ws.rel(f)).join(", ")}`,
+      );
+      await session.reload();
+      return;
+    }
+    case "sterge":
+    case "delete": {
+      if (rest.length !== 1)
+        return out(chalk.red("Folosire: /amintiri șterge <slug>"));
+      const r = await deleteMemory(session.ws, rest[0]!);
+      out(`  Ștearsă: @${r.id}`);
+      if (r.unlinked.length)
+        out(
+          chalk.dim(
+            `  Legăturile spre ea au ieșit din: ${r.unlinked.map((id) => `@${id}`).join(", ")}`,
+          ),
+        );
+      await session.reload();
+      return;
+    }
+    default:
+      return out(chalk.red(`Nu știu /amintiri ${sub}. Vezi /help.`));
+  }
 }

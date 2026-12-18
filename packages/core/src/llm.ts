@@ -284,6 +284,35 @@ export class MockProvider implements LlmProvider {
         // blocul de date nu e JSON: nu contează pentru mock
       }
     }
+    // Memoria (memory.ts): rezumatul e primul mesaj al omului; „ține minte: X” devine o
+    // amintire nouă în primul grup
+    if (system.includes("Format: răspunde doar cu JSON, memoria:")) {
+      const said = [
+        ...user.matchAll(/^\[[^\]]*\] utilizator → [^:]+: (.+)$/gm),
+      ].map((m) => m[1]!);
+      const keep = said
+        .map((t) => /ține minte: (.+)/i.exec(t)?.[1])
+        .filter((t): t is string => !!t);
+      const slug = (t: string) =>
+        `ctx-${t
+          .normalize("NFD")
+          .replace(/\p{M}/gu, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "")
+          .split("-")
+          .slice(0, 3)
+          .join("-")}`;
+      return JSON.stringify({
+        digest: said.length ? { title: "Sesiune", text: said[0] } : null,
+        points: keep.map((t) => ({
+          slug: slug(t),
+          title: t,
+          text: t,
+          group: 1,
+        })),
+      });
+    }
     // Potrivirea după sens (`≈`): pe cuvinte, fără LLM
     if (system.includes(MATCH_FORMAT)) return mockMatchAnswer(user);
     // Trierea unei notițe (/card): un subiect, din numele fișierului, cu primele două

@@ -697,6 +697,37 @@ Exemplu complet: [`docs/examples/`](examples/), cu [`index.kn`](examples/index.k
 Scenele din [`scenes/`](examples/scenes/) sunt rescrise după fișierele din proiectul vechi și
 servesc și ca teste pentru runtime: fiecare folosește altă parte a limbajului.
 
+### Memoria pe termen lung
+
+Memoria e un habitat ca oricare altul, marcat cu `memorie: true`. Amintirile sunt `🧠` în
+grupuri `📄`, iar legăturile dintre ele sunt `🔗`. Nu e nevoie de o bază de date: agenții le aduc
+cu `RECALL` după sens (§7), iar fișierul se citește și se editează de mână.
+
+```kn
+📄(paper: "Memorie", id: @HAB_MEMORIE, memorie: true, prefix: "MEM") {
+    📄(paper: "Proiecte", id: @MEM_PAP_PROIECTE) {
+        🧠(concept: "Blogul: un articol pe lună", id: @MEM_BLOG_RITM, etichete: "blog") {
+            🔗(tip: "Derivat din") [ @MEM_JOB_PRIORITATE ]
+            📝[ "Cel mult un articol pe lună, fără recuperări." ]
+        }
+    }
+    # rezumatele sesiunilor
+    📄(paper: "Rezumate", id: @MEM_PAP_REZUMATE, rezumate: true)
+}
+```
+
+- `prefix:` dă id-urile amintirilor noi: slug-ul `blog-ritm` devine `@MEM_BLOG_RITM`.
+- La salvarea unei sesiuni (`/session save`, `/exit`) cu cel puțin 4 mesaje de la tine, un singur
+  apel LLM răspunde cu JSON: rezumatul sesiunii și cel mult două amintiri noi.
+  - Rezumatul intră direct în grupul cu `rezumate: true`; aceeași sesiune își actualizează rezumatul.
+  - Amintirile noi ajung ciorne în `drafts/memorie/`, cu grupul ales în `grup:`. Le poți edita.
+- `/amintiri` arată ciornele; `/amintiri accept <slug…|toate>` le pune în memorie, dacă legăturile
+  lor duc la ceva ce există; `/amintiri respinge` le mută în `drafts/memorie/respinse/`, iar
+  propunerile următoare le ocolesc. O ciornă cu id-ul unei amintiri existente o actualizează.
+- `/amintiri caută <text>` arată ce ar aduce `RECALL` după sens, cu scorurile.
+- `/amintiri redenumește <vechi> <nou>` schimbă id-ul peste tot în workspace;
+  `/amintiri șterge <slug>` scoate amintirea și legăturile spre ea.
+
 ### Forma JSON: același program, în ambele sensuri
 
 Pentru că există o singură formă de comandă, orice program KN are o formă JSON (sau YAML)

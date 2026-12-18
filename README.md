@@ -123,6 +123,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `/dry <mesaj>`, `/dry run <@id>`                                    | simulează fără LLM: drumul, ce s-ar schimba, promptul fiecărui agent                                                                |
 | `/card <fișier.md\|dosar>…`                                         | triază notițe vechi (agent, concept, protocol sau balast) și scrie ciorne .kn în `drafts/`; pentru ce există deja, doar ce lipsește |
 | `/card merge <ciornă\|dosar>`                                       | pune completările în fișele existente, marcate `+ /card`                                                                            |
+| `/amintiri [caută\|accept\|respinge\|redenumește\|șterge]`          | memoria pe termen lung: ciornele propuse la salvarea sesiunii, căutarea după sens, întreținerea amintirilor                         |
 | `/index [add <fișier.md\|.kn>…]`                                    | fișierele nelegate; leagă un .kn de index.kn sau indexează un .md                                                                   |
 | `/parse <fișier> [json]`                                            | arborele unui .kn sau forma lui JSON                                                                                                |
 | `/reload`, `/exit`                                                  | reîncarcă gramatica și workspace-ul; ieșire                                                                                         |

@@ -7,7 +7,10 @@ import {
   createMatcher,
   DryRunProvider,
   loadWorkspace,
+  MEMORY_MIN_TURNS,
+  proposeMemories,
   Runtime,
+  userTurns,
   restoreSession,
   saveSession,
   sessionProgram,
@@ -106,7 +109,48 @@ export class Session {
       summary,
     );
     this.saved(basename(file, ".kn"));
+    await this.remember(basename(file, ".kn"));
     return { file, ...(summary && { summary }) };
+  }
+
+  /**
+   * Memoria (habitatul cu `memorie: true`): rezumatul sesiunii intră direct, amintirile
+   * propuse ajung ciorne în drafts/memorie/. O sesiune scurtă (un test, un salut) nu lasă nimic.
+   */
+  async remember(session: string, force = false): Promise<void> {
+    if (!force && userTurns(this.runtime) < MEMORY_MIN_TURNS) return;
+    try {
+      const result = await proposeMemories(
+        this.ws,
+        this.runtime,
+        session,
+        this.llm,
+        this.defaultModel,
+      );
+      if (!result) return;
+      if (result.digest)
+        console.log(
+          chalk.dim(
+            `  Memorie: ${result.digest.update ? "rezumatul sesiunii, actualizat" : "rezumatul sesiunii"} (@${result.digest.id}): ${result.digest.title}`,
+          ),
+        );
+      for (const d of result.drafts)
+        console.log(
+          `  ${chalk.green(d.update ? "actualizare propusă" : "amintire propusă")} ${chalk.bold(d.slug)}: ${d.title}`,
+        );
+      if (result.drafts.length)
+        console.log(
+          chalk.dim(
+            "  Le vezi în drafts/memorie/; /amintiri accept <slug> sau /amintiri respinge <slug>.",
+          ),
+        );
+      for (const why of result.skipped)
+        console.log(chalk.dim(`  (propunere lăsată deoparte: ${why})`));
+    } catch (err) {
+      console.log(
+        chalk.yellow(`  ⚠ memoria nu s-a putut scrie: ${errorText(err)}`),
+      );
+    }
   }
 
   /** Un capitol nou la reluarea sesiunii, cu data: îl poți redenumi cu `/chapter`. */
