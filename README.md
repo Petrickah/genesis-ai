@@ -141,6 +141,16 @@ GENESIS_LLM_MODEL=qwen3:14b                 # forțat pentru toți agenții
 există local). Cât de bine se descurcă un model local se măsoară cu `pnpm eval`, la fel ca
 pentru OpenRouter.
 
+Condițiile `≈` (potrivire după sens) pot merge la alt model decât agenții, de exemplu unul mic,
+local, ca trierea să nu coste:
+
+```sh
+GENESIS_TRIAGE_URL=http://localhost:11434/v1   # opțional; altfel, același provider ca agenții
+GENESIS_TRIAGE_MODEL=qwen2.5:7b
+```
+
+`pnpm eval:triere --model …` măsoară cât de bine nimerește un model.
+
 ## Teste de consistență (cu modelul real)
 
 `pnpm test` verifică codul, fără LLM. `pnpm eval` verifică **agenții**, cu modelul real

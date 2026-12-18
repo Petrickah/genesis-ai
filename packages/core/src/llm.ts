@@ -1,3 +1,5 @@
+import { MATCH_FORMAT, mockMatchAnswer } from "./semantic.ts";
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
@@ -48,6 +50,24 @@ export function createProvider(
     });
   const key = env.OPENROUTER_API_KEY?.trim();
   return key ? new OpenRouterProvider(key) : new MockProvider();
+}
+
+/**
+ * Clasificatorul pentru `≈` (vezi semantic.ts): implicit același provider ca agenții.
+ * Cu `GENESIS_TRIAGE_URL` (+ `GENESIS_TRIAGE_KEY`), un server separat, de exemplu un
+ * model mic în Ollama, ca trierea să nu coste; modelul îl dă `GENESIS_TRIAGE_MODEL`.
+ */
+export function createMatcher(
+  fallback: LlmProvider,
+  env: NodeJS.ProcessEnv = process.env,
+): LlmProvider {
+  const url = env.GENESIS_TRIAGE_URL?.trim();
+  if (!url) return fallback;
+  return new OpenAICompatibleProvider({
+    url,
+    key: env.GENESIS_TRIAGE_KEY?.trim() || undefined,
+    model: env.GENESIS_TRIAGE_MODEL?.trim() || undefined,
+  });
 }
 
 // ── API compatibil OpenAI (OpenRouter, Ollama, LM Studio…) ──────────────
@@ -168,6 +188,8 @@ export class MockProvider implements LlmProvider {
         // blocul de date nu e JSON: nu contează pentru mock
       }
     }
+    // Potrivirea după sens (`≈`): pe cuvinte, fără LLM
+    if (system.includes(MATCH_FORMAT)) return mockMatchAnswer(user);
     // Trierea unei notițe (/card): un subiect, din numele fișierului, cu primele două
     // rânduri; o notiță cu „balast” în nume e numai balast
     if (system.includes("Format: răspunde doar cu JSON, o triere:")) {

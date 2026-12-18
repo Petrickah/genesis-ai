@@ -104,3 +104,4 @@ export {
   type SceneSpec,
 } from "./compile.ts";
 export * from "./merge.ts";
+export * from "./semantic.ts";

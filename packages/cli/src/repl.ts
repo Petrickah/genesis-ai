@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import chalk from "chalk";
 import { commands, reportProblems } from "./commands.ts";
 import {
+  createMatcher,
   DryRunProvider,
   loadWorkspace,
   Runtime,
@@ -37,11 +38,16 @@ export class Session {
   savedAt: JournalEntry | undefined;
   readonly llm: LlmProvider;
   readonly defaultModel: string;
+  /** Cine judecă `≈` (și la /dry: trierea e reală, ca simularea să arate ce s-ar alege). */
+  readonly matcher: LlmProvider;
+  readonly matchModel: string | undefined;
 
   private constructor(ws: Workspace, llm: LlmProvider, defaultModel: string) {
     this.ws = ws;
     this.llm = llm;
     this.defaultModel = defaultModel;
+    this.matcher = createMatcher(llm);
+    this.matchModel = process.env.GENESIS_TRIAGE_MODEL?.trim() || undefined;
     this.runtime = this.createRuntime();
     this.selectDefaults();
   }
@@ -121,6 +127,8 @@ export class Session {
     const rt = new Runtime(ws, {
       llm: new DryRunProvider(),
       defaultModel: this.defaultModel,
+      matcher: this.matcher,
+      ...(this.matchModel && { matchModel: this.matchModel }),
     });
     rt.habitat = this.habitat?.id;
     const problems = [...ws.problems];
@@ -172,6 +180,8 @@ export class Session {
     return new Runtime(this.ws, {
       llm: this.llm,
       defaultModel: this.defaultModel,
+      matcher: this.matcher,
+      ...(this.matchModel && { matchModel: this.matchModel }),
     });
   }
 

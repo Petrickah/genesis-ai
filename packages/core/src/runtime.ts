@@ -20,6 +20,7 @@ import { Agent, isRule } from "./agent.ts";
 import type { ChatMessage, LlmProvider } from "./llm.ts";
 import {
   buildPrompt,
+  entityText,
   identityLines,
   type Recipient,
   type StateValue,
@@ -32,9 +33,16 @@ import {
   type Verse,
 } from "./scene.ts";
 import {
+  MATCH_THRESHOLD,
+  matchRequest,
+  parseMatches,
+  type Match,
+} from "./semantic.ts";
+import {
   attrText,
   commandsOf,
   E,
+  keysOf,
   normalize,
   show,
   titleOf,
@@ -218,6 +226,10 @@ const MAX_DEPTH = 48;
 export interface RuntimeOptions {
   llm: LlmProvider;
   defaultModel: string;
+  /** Cine judecă condițiile `≈` (implicit `llm`); vezi `createMatcher`. */
+  matcher?: LlmProvider;
+  /** Modelul pentru `≈` (implicit `defaultModel`). */
+  matchModel?: string;
 }
 
 export class Runtime {
@@ -228,6 +240,10 @@ export class Runtime {
   habitat: string | undefined;
   private readonly llm: LlmProvider;
   private readonly defaultModel: string;
+  private readonly matcher: LlmProvider;
+  private readonly matchModel: string;
+  /** Ce a judecat clasificatorul pentru `≈`, pe (text, descriere). */
+  private readonly matches = new Map<string, Match>();
   /**
    * Jurnalul sesiunii: replicile, stările și evenimentele tuturor rulărilor, în ordine.
    * Așa un program află ce s-a întâmplat în altul (`RECALL @JOURNAL`, `@JOURNAL has @X`).
@@ -247,6 +263,8 @@ export class Runtime {
     this.ws = ws;
     this.llm = opts.llm;
     this.defaultModel = opts.defaultModel;
+    this.matcher = opts.matcher ?? opts.llm;
+    this.matchModel = opts.matchModel ?? opts.defaultModel;
     this.sceneRules = [...ws.entities.values()]
       .filter((e) => e.cmd.emoji === E.paper && !ws.agentOf(e.cmd))
       .flatMap((e) =>
@@ -650,6 +668,29 @@ export class Runtime {
     const previous = ctx.run.lastEvent;
     if (!automatic) beat(ctx.run, { kind: "event", event });
     ctx.run.lastEvent = event;
+    // toate ≈ ale celor care ascultă, într-un singur apel
+    await this.prepare(
+      [
+        ...listening.flatMap((agent) =>
+          agent
+            .rules(this.ws)
+            .filter((r) => eventOf(r) === event)
+            .flatMap((r) =>
+              ruleConditions(this.ws, r).map((expr) => ({
+                expr,
+                ctx: { ...ctx, self: agent, scope: agent.key, event: data },
+              })),
+            ),
+        ),
+        ...scenes.flatMap(({ rule, scope }) =>
+          ruleConditions(this.ws, rule).map((expr) => ({
+            expr,
+            ctx: { ...ctx, self: null, scope, event: data },
+          })),
+        ),
+      ],
+      ctx,
+    );
     await this.nested(ctx, async () => {
       for (const agent of listening) {
         for (const rule of agent.rules(this.ws)) {
@@ -691,6 +732,7 @@ export class Runtime {
       }
     }
     const condition = getAttr(rule, "condition");
+    await this.prepare([{ expr: condition, ctx }], ctx);
     const who = ctx.self
       ? `${ctx.self.name} · `
       : ctx.scope
@@ -703,7 +745,8 @@ export class Runtime {
       .filter(Boolean)
       .join(", ");
     if (condition !== undefined && !truthy(this.evaluate(condition, ctx))) {
-      if (!quiet(ctx)) this.log(ctx, `⚓️ ${who}${label} ✗`);
+      if (!quiet(ctx))
+        this.log(ctx, `⚓️ ${who}${label} ✗${this.approxNote(condition, ctx)}`);
       return "failure";
     }
     if (this.active.has(rule)) {
@@ -711,7 +754,10 @@ export class Runtime {
       this.log(ctx, `⚓️ ${who}${label}: rulează deja, nu o repet`);
       return "success";
     }
-    this.log(ctx, `⚓️ ${who}${label || "fără condiție"} ✓`);
+    this.log(
+      ctx,
+      `⚓️ ${who}${label || "fără condiție"} ✓${condition === undefined ? "" : this.approxNote(condition, ctx)}`,
+    );
     this.active.add(rule);
     try {
       return await this.nested(ctx, () =>
@@ -734,11 +780,21 @@ export class Runtime {
         : "";
     for (const [i, anchor] of anchors.entries()) {
       const condition = getAttr(anchor, "condition");
-      if (condition !== undefined && !truthy(this.evaluate(condition, ctx)))
+      // la primul ≈, toate ≈ din ramurile rămase se judecă într-un singur apel
+      if (approxOf(condition).length)
+        await this.prepare(
+          anchors.slice(i).map((a) => ({ expr: getAttr(a, "condition"), ctx })),
+          ctx,
+        );
+      if (condition !== undefined && !truthy(this.evaluate(condition, ctx))) {
+        const note = quiet(ctx) ? "" : this.approxNote(condition, ctx);
+        if (note)
+          this.log(ctx, `🔀${who}: ramura ${i + 1}/${anchors.length} ✗${note}`);
         continue;
+      }
       this.log(
         ctx,
-        `🔀${who}: ramura ${i + 1}/${anchors.length} (${condition === undefined ? "altfel" : printExpr(condition)})`,
+        `🔀${who}: ramura ${i + 1}/${anchors.length} (${condition === undefined ? "altfel" : printExpr(condition)})${condition === undefined ? "" : this.approxNote(condition, ctx)}`,
       );
       return this.nested(ctx, () => this.steps(this.ws.children(anchor), ctx));
     }
@@ -773,9 +829,18 @@ export class Runtime {
           ),
           ...this.sceneRules.map((r) => ({ ...r, self: null })),
         ];
-        for (const { rule, self, scope } of rules) {
-          if (rule.emoji !== E.anchor || attrText(rule, "event") !== undefined)
-            continue;
+        const conditional = rules.filter(
+          ({ rule }) =>
+            rule.emoji === E.anchor && attrText(rule, "event") === undefined,
+        );
+        await this.prepare(
+          conditional.map(({ rule, self, scope }) => ({
+            expr: getAttr(rule, "condition"),
+            ctx: { run, self, scope },
+          })),
+          { run, self: null, scope: null },
+        );
+        for (const { rule, self, scope } of conditional) {
           const ctx: Ctx = { run, self, scope };
           const holds = truthy(this.evaluate(getAttr(rule, "condition")!, ctx));
           if (this.fired.has(rule)) {
@@ -1191,11 +1256,9 @@ export class Runtime {
       case "not":
         return !truthy(this.evaluate(e.arg, ctx));
     }
-    // @JOURNAL, în stânga lui has / ~: tot ce s-a întâmplat în sesiune, ca text
-    const left =
-      isRef(e.left) && e.left.ref.join("::") === "JOURNAL"
-        ? this.journal.map((j) => j.text).join("\n")
-        : this.evaluate(e.left, ctx);
+    const left = this.side(e.left, ctx);
+    if (e.op === "≈")
+      return (this.approx(e, ctx)?.score ?? 0) >= MATCH_THRESHOLD;
     if (e.op === "has") {
       // @X: textul menționează intrarea X sau ceva din ea (pentru un habitat: orice intrare).
       // Referința se evaluează întâi, ca @HABITAT să devină id-ul habitatului activ.
@@ -1248,6 +1311,104 @@ export class Runtime {
     if (head === "EVENT") return ctx.event?.[rest.join("::").toUpperCase()];
     const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
     return this.state.get(owner)?.get(rest.join("::"));
+  }
+
+  // ── Potrivire după sens (≈) ───────────────────────────────────────────
+
+  /** O parte a unei comparații; `@JOURNAL` în stânga e tot jurnalul sesiunii, ca text. */
+  private side(e: Expr, ctx: Ctx): StateValue | undefined {
+    return isRef(e) && e.ref.join("::") === "JOURNAL"
+      ? this.journal.map((j) => j.text).join("\n")
+      : this.evaluate(e, ctx);
+  }
+
+  /** Textul judecat și descrierea, pentru o condiție `≈`. */
+  private approxParts(
+    e: ApproxExpr,
+    ctx: Ctx,
+  ): { text: string; description: string } | undefined {
+    const text = String(this.side(e.left, ctx) ?? "").trim();
+    if (!text) return undefined;
+    const target = this.evaluate(e.right, ctx);
+    if (target === undefined) return undefined;
+    const entity =
+      isRef(e.right) && typeof target === "string"
+        ? this.ws.entities.get(target)
+        : undefined;
+    // o intrare: titlul, cheile și textul ei; altfel descrierea scrisă în condiție
+    const keys = entity ? keysOf(entity.cmd) : [];
+    const description = entity
+      ? `${titleOf(entity.cmd)}${keys.length ? ` (${keys.join(", ")})` : ""}: ${entityText(entity)}`
+      : String(target);
+    return { text, description: shorten(description, APPROX_DESCRIPTION) };
+  }
+
+  /** Ce a judecat clasificatorul pentru o condiție `≈` (dacă a judecat-o). */
+  private approx(e: ApproxExpr, ctx: Ctx): Match | undefined {
+    const parts = this.approxParts(e, ctx);
+    return parts && this.matches.get(matchKey(parts.text, parts.description));
+  }
+
+  /** Scorurile condițiilor `≈` dintr-o condiție, pentru trace: „ [≈ 0.82 — de ce]”. */
+  private approxNote(condition: Expr, ctx: Ctx): string {
+    const notes = approxOf(condition)
+      .map((e) => this.approx(e, ctx))
+      .filter((m): m is Match => !!m)
+      .map((m) => `≈ ${m.score.toFixed(2)}${m.why ? ` — ${m.why}` : ""}`);
+    return notes.length ? ` [${notes.join("; ")}]` : "";
+  }
+
+  /**
+   * Judecă dinainte condițiile `≈` încă nejudecate, câte un apel pentru fiecare text
+   * (de obicei unul: mesajul). `evaluate` rămâne sincron și citește doar rezultatul.
+   * Dacă clasificatorul greșește sau nu răspunde, condițiile rămân false.
+   */
+  private async prepare(
+    items: { expr: Expr | undefined; ctx: Ctx }[],
+    at: Ctx,
+  ): Promise<void> {
+    const pending = new Map<string, Map<string, string>>();
+    for (const { expr, ctx } of items)
+      for (const e of approxOf(expr)) {
+        const parts = this.approxParts(e, ctx);
+        if (!parts) continue;
+        if (this.matches.has(matchKey(parts.text, parts.description))) continue;
+        const forText = pending.get(parts.text) ?? new Map<string, string>();
+        forText.set(parts.description, parts.description);
+        pending.set(parts.text, forText);
+      }
+    for (const [text, set] of pending) {
+      const descriptions = [...set.keys()];
+      let found: Match[];
+      try {
+        const answer = await this.matcher.complete({
+          model: this.matchModel,
+          messages: matchRequest(text, descriptions),
+          temperature: 0,
+        });
+        found = parseMatches(answer, descriptions.length);
+      } catch (err) {
+        this.log(
+          at,
+          `⚠ ≈: clasificatorul n-a putut judeca (${(err as Error).message}); condițiile ≈ rămân false`,
+        );
+        continue;
+      }
+      descriptions.forEach((d, i) =>
+        this.matches.set(matchKey(text, d), found[i]!),
+      );
+      if (this.matches.size > APPROX_CACHE)
+        for (const key of [...this.matches.keys()].slice(
+          0,
+          this.matches.size - APPROX_CACHE,
+        ))
+          this.matches.delete(key);
+      const hits = found.filter((m) => m.score >= MATCH_THRESHOLD).length;
+      this.log(
+        at,
+        `≈ triere (${this.matcher.name}): ${descriptions.length === 1 ? "1 condiție" : `${descriptions.length} condiții`}, ${hits === 1 ? "1 potrivită" : `${hits} potrivite`}`,
+      );
+    }
   }
 
   // ── Trace ─────────────────────────────────────────────────────────────
@@ -1395,3 +1556,38 @@ const mark = (s: Status) => (s === "success" ? "✓" : "✗");
 
 /** O reacție la REPLY care nu se potrivește nu apare în trace: REPLY pleacă după fiecare replică. */
 const quiet = (ctx: Ctx) => ctx.event?.NAME === REPLY_EVENT;
+
+// ── ≈ ─────────────────────────────────────────────────────────────────────
+
+type ApproxExpr = Extract<Expr, { left: Expr }>;
+
+/** Câte caractere dintr-o descriere ajung la clasificator. */
+const APPROX_DESCRIPTION = 500;
+/** Câte judecăți `≈` ține runtime-ul minte. */
+const APPROX_CACHE = 500;
+
+const matchKey = (text: string, description: string) =>
+  `${text}\u0000${description}`;
+
+/** Condițiile `≈` dintr-o expresie, în ordine. */
+function approxOf(e: Expr | undefined, out: ApproxExpr[] = []): ApproxExpr[] {
+  if (!e || typeof e !== "object" || isRef(e)) return out;
+  if ("args" in e) for (const a of e.args) approxOf(a, out);
+  else if ("arg" in e) approxOf(e.arg, out);
+  else if (e.op === "≈") out.push(e);
+  return out;
+}
+
+/** Condițiile unei reguli: a ei (`⚓️`) sau ale ancorelor (`🔀`). */
+function ruleConditions(ws: Workspace, rule: Command): (Expr | undefined)[] {
+  return rule.emoji === E.select
+    ? commandsOf(ws.children(rule))
+        .filter((c) => c.emoji === E.anchor)
+        .map((c) => getAttr(c, "condition"))
+    : [getAttr(rule, "condition")];
+}
+
+function shorten(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}

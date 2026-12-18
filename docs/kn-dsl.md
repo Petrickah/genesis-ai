@@ -67,7 +67,24 @@ O referință `@X` care nu e un `id` declarat e un **simbol**, adică o valoare 
 | `==` `!=` `>` `<` `>=` `<=`      | comparație                                            |
 | `~`                              | potrivire cu o expresie regulată: `@INPUT ~ "^tradu"` |
 | `has`                            | textul menționează o intrare, prin glosar; pentru un habitat sau un `📄`, oricare dintre intrările lui: `@INPUT has @HABITAT`. Un termen de cel puțin 5 litere acceptă o terminație scurtă: „evantai” găsește „evantaiele” |
+| `≈`                              | potrivire după sens, judecată de un LLM: `@INPUT ≈ "oboseală, nevoia de pauză"` sau `@INPUT ≈ @ID` (titlul, cheile și textul intrării). Pe Mac: Option+X |
 | `and` `or` `not`                 | combinații logice                                     |
+
+#### `~`, `has` și `≈`
+
+- `~` și `has` sunt exacte și gratuite: aceeași intrare dă mereu aceeași ramură. Pune-le primele.
+- `≈` prinde nuanța: „sunt praf, nu mai pot” se potrivește cu `"oboseală, epuizare"` fără
+  niciun cuvânt comun. Costă un apel LLM, dar unul singur: când arborele ajunge la primul `≈`,
+  toate condițiile `≈` din ramurile rămase se judecă împreună. La un eveniment (`📡`), la fel:
+  `≈` ale tuturor celor care ascultă, într-un apel. Același mesaj nu se judecă de două ori.
+- Clasificatorul doar spune ce se potrivește (un scor 0–1; de la 0.5 e adevărat). Ramura o
+  alege tot arborele, în ordinea din fișier: dacă un mesaj se potrivește cu două ramuri, câștigă
+  prima. Dacă clasificatorul nu răspunde, `≈` e fals și se merge mai departe.
+- `/dry` și `/trace` arată scorul și motivul: `ramura 2/5 (@INPUT ≈ "…") [≈ 0.85 — oboseală
+  spusă indirect]`. La `/dry` trierea e reală (replicile nu).
+- Modelul: `GENESIS_TRIAGE_MODEL` (implicit modelul agenților). Cu `GENESIS_TRIAGE_URL` trierea
+  merge la alt server, de exemplu un model mic în Ollama. `pnpm eval:triere` măsoară cât de bine
+  nimerește. Fără LLM (mock, teste), `≈` se potrivește pe cuvinte cu aceleași prime 5 litere.
 
 ## 3. Declarație sau pas: `➡️`
 

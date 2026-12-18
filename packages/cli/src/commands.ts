@@ -446,7 +446,7 @@ export const commands: Record<string, Command> = {
   dry: {
     usage: "/dry <mesaj> | /dry run <@id>",
     description:
-      "Simulează, fără LLM: ce ramură rulează, ce prompt primește fiecare agent, ce stare s-ar schimba (fișierele .kn citite din nou; sesiunea nu se schimbă)",
+      "Simulează, fără LLM (doar trierea ≈ e reală): ce ramură rulează, ce prompt primește fiecare agent, ce stare s-ar schimba (fișierele .kn citite din nou; sesiunea nu se schimbă)",
     async run(session, args) {
       const [first, target] = args;
       if (!first)
@@ -474,7 +474,7 @@ export const commands: Record<string, Command> = {
       });
       out(
         chalk.magenta(
-          `── Simulare: ${run ? `/run ${who}` : `→ ${who}`} (LLM-ul nu e apelat; sesiunea rămâne neschimbată)`,
+          `── Simulare: ${run ? `/run ${who}` : `→ ${who}`} (replicile nu apelează LLM-ul; sesiunea rămâne neschimbată)`,
         ),
       );
       for (const p of problems) out(chalk.yellow(`⚠ ${p}`));

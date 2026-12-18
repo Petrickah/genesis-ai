@@ -11,6 +11,7 @@
     "link:global": "node scripts/link-global.ts",
     "test": "node --test \"packages/*/test/**/*.test.ts\"",
     "eval": "node packages/core/eval/consistency.ts",
+    "eval:triere": "node packages/core/eval/triage.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "format": "prettier --write \"./**/*.{js,jsx,ts,tsx,json}\""

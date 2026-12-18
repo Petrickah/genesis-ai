@@ -14,7 +14,7 @@ export interface Ref {
 /** O valoare simplă: șir (inclusiv text """..."""), număr, boolean sau referință. */
 export type Value = string | number | boolean | Ref;
 
-export type CompareOp = "==" | "!=" | ">" | "<" | ">=" | "<=" | "~" | "has";
+export type CompareOp = "==" | "!=" | ">" | "<" | ">=" | "<=" | "~" | "≈" | "has";
 
 /** O expresie, în `condition:` (sau în orice atribut). */
 export type Expr =

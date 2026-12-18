@@ -5,6 +5,7 @@ import { cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  createMatcher,
   loadSession,
   loadWorkspace,
   Runtime,
@@ -70,7 +71,11 @@ export class Stage {
   }
 
   private static runtime(ws: Workspace, opts: EvalOptions): Runtime {
-    const rt = new Runtime(ws, { llm: opts.llm, defaultModel: opts.model });
+    const rt = new Runtime(ws, {
+      llm: opts.llm,
+      defaultModel: opts.model,
+      matcher: createMatcher(opts.llm),
+    });
     // ca în consolă: primul habitat e cel activ (@HABITAT)
     rt.habitat = ws.habitats.values().next().value?.id;
     return rt;

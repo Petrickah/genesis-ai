@@ -359,7 +359,8 @@ function firstParagraph(md: string): string {
   );
 }
 
-function entityText(e: Entity): string {
+/** Textul unei intrări, ca în `Date.context`. */
+export function entityText(e: Entity): string {
   const text = e.content ?? describe(e.cmd);
   return text.length > MAX_CONTENT ? `${text.slice(0, MAX_CONTENT)}…` : text;
 }
