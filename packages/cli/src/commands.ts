@@ -12,6 +12,7 @@ import {
 } from "@genesis/kn-dsl";
 import {
   explain,
+  programs,
   frontmatterToEntry,
   indexNote,
   INDEX_FILE,
@@ -483,6 +484,19 @@ export const commands: Record<string, Command> = {
     usage: "/memorie …",
     description: "La fel ca /amintiri",
     run: (session, args) => memoryCommand(session, args),
+  },
+
+  programe: {
+    usage: "/programe",
+    description:
+      "Tot ce rulează (are pași ➡️): mesele, ședința, protocoalele, fragmentele, agenții cu program propriu, și de unde e chemat fiecare (fișierele .kn citite din nou)",
+    async run(session) {
+      const ws = await loadWorkspace(session.ws.root);
+      const lines = programs(ws);
+      if (!lines.length) return out(chalk.dim("  (niciun program)"));
+      for (const line of lines)
+        out(line.startsWith(" ") ? chalk.dim(line) : line);
+    },
   },
 
   explica: {

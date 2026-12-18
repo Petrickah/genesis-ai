@@ -232,6 +232,7 @@ export class Workspace {
         );
     }
     ws.checkReferences(ws.body);
+    ws.checkEmptyCalls(ws.body);
     for (const entity of ws.habitatEntities)
       ws.habitats.set(entity.id, new Habitat(ws, entity));
     ws.glossary = new Glossary(
@@ -302,6 +303,33 @@ export class Workspace {
           );
       }
       this.checkReferences(this.children(node), seen);
+    }
+  }
+
+  /**
+   * `➡️ @X` spre ceva fără pași (de ex. un concept) nu face nimic: pentru cunoștințe
+   * e nevoie de `🧬(op: "RECALL", target: @X)`, apoi de un `💬`.
+   */
+  private checkEmptyCalls(nodes: Node[], file = INDEX_FILE): void {
+    for (const node of nodes) {
+      if (node.kind === "call") {
+        if (!node.step) continue;
+        const id = node.target.ref.at(-1)!;
+        const entity = this.entities.get(id);
+        if (!entity || node.target.ref.length > 1) continue;
+        const agent = this.agentOf(entity.cmd);
+        const steps = agent
+          ? agent.steps(this)
+          : this.children(entity.cmd).filter(
+              (n) => n.kind === "call" || n.step,
+            );
+        if (!steps.length)
+          this.problems.push(
+            `${file}:${node.span?.line ?? "?"}: ➡️ @${id} n-are pași, deci nu face nimic; pentru cunoștințe folosește 🧬(op: "RECALL", target: @${id}), apoi un 💬`,
+          );
+        continue;
+      }
+      this.checkEmptyCalls(this.children(node), this.rel(this.fileOf(node)));
     }
   }
 

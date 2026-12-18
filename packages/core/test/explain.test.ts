@@ -8,6 +8,7 @@ import {
   buildPrompt,
   explain,
   loadWorkspace,
+  programs,
   MockProvider,
   Runtime,
 } from "../src/index.ts";
@@ -102,6 +103,47 @@ describe("moștenirea și /explică", () => {
     assert.match(
       user,
       /Eveniment: GALA; mesajul utilizatorului: „Cine plătește\?”/,
+    );
+  });
+
+  it("/programe și „Folosit din”: cine cheamă un program; un ➡️ spre un concept e o problemă", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "genesis-programs-"));
+    cpSync(EXAMPLES, dir, { recursive: true });
+    writeFileSync(
+      join(dir, "scenes", "gala.kn"),
+      `➡️ 📄(paper: "Hellfire Gala", id: @KRK_PAP_GALA) {
+    🧠(concept: "Masa Hellfire", id: @KRK_CON_GALA_TABLE) {
+        📝[ "Unde se negociază la gală." ]
+    }
+    👤(agent: "Selene", id: @KRK_AGT_SELENE) {
+        🔀(on: "INPUT") {
+            ⚓️(condition: @INPUT ~ "gală") {
+                ➡️ @KRK_PAP_GALA
+            }
+            ⚓️(condition: @INPUT ~ "masa") {
+                ➡️ @KRK_CON_GALA_TABLE
+            }
+        }
+    }
+    ➡️ 📡(event: "GALA")
+}
+`,
+    );
+    const ws = await loadWorkspace(dir);
+    assert.ok(
+      ws.problems.some((p) =>
+        /gala\.kn:\d+: ➡️ @KRK_CON_GALA_TABLE n-are pași.*RECALL/.test(p),
+      ),
+    );
+    const list = programs(ws).join("\n");
+    assert.match(
+      list,
+      /📄 Hellfire Gala · @KRK_PAP_GALA .*\n {4}chemat din: Selene/,
+    );
+    const text = explain(ws, "@KRK_PAP_GALA")!.join("\n");
+    assert.match(
+      text,
+      /Folosit din:\n {2}➡️ din Selene {3}\(scenes\/gala\.kn:\d+\)/,
     );
   });
 });

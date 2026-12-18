@@ -1207,6 +1207,7 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 | --------------- | -------------------------------------------------------------------- |
 | `/dry <mesaj>`  | ce ramură rulează și ce prompt primește fiecare agent, fără replici reale (doar trierea `≈` e reală) |
 | `/explică <nume>` | cum e alcătuit un agent, fără să ruleze: fișa cu sursa fiecărei declarații, pașii ➡️ ignorați la moștenire, ramurile fiecărei reguli, ce face `/run` |
+| `/programe` | tot ce rulează (are pași `➡️`) și de unde e chemat fiecare; `/explică` arată la fel „Folosit din” pentru un id |
 | `/trace`        | drumul ultimului mesaj prin arbore, cu scorurile `≈`                 |
 | `/prompt`       | exact ce a primit modelul la ultimul răspuns                         |
 | `/cost`         | cât a consumat sesiunea                                              |
@@ -1230,6 +1231,11 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 
 - **Un pas fără `➡️` în afara unei ancore.** Direct în corpul unui `👤`, `📄` sau `📑`, un `💬`
   fără `➡️` e descriere: nu rulează. Într-o `⚓️` e pas și fără `➡️`.
+- **`➡️ @CONCEPT` pentru cunoștințe.** `➡️ @X` rulează pașii lui X; un concept fără pași nu face
+  nimic, iar ramura rămâne mută (încărcarea o semnalează). Pentru ce știe conceptul:
+  `🧬(op: "RECALL", target: @X)`, apoi un `💬`.
+- **Un program fără `➡️` în față.** Un `📄` fără `➡️` la începutul unui fișier importat e un
+  habitat (apare la `/habitats`); un program (o masă, un protocol) are `➡️ 📄`.
 - **Două `🔀(on: "INPUT")` la același agent.** Rulează amândouă, deci agentul răspunde de două
   ori. Pune toate ramurile într-un singur `🔀`.
 - **Un `#` folosit ca etichetă.** `#` e doar comentariu; etichetele sunt `🔑[ ... ]`.

@@ -122,6 +122,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `/cost [reset]`                                                     | ce a consumat sesiunea: apeluri, tokeni și cost, pe scop (agent, bilet, triere…) și model                                           |
 | `/dry <mesaj>`, `/dry run <@id>`                                    | simulează fără LLM: drumul, ce s-ar schimba, promptul fiecărui agent                                                                |
 | `/explică <nume\|@id>`                                              | cum e alcătuit un agent, fără să ruleze: fișa (proprie sau din template), ce ignoră moștenirea, ramurile, /run                      |
+| `/programe`                                                         | tot ce rulează (mesele, protocoalele, fragmentele) și de unde e chemat fiecare                                                      |
 | `/card <fișier.md\|dosar>…`                                         | triază notițe vechi (agent, concept, protocol sau balast) și scrie ciorne .kn în `drafts/`; pentru ce există deja, doar ce lipsește |
 | `/card merge <ciornă\|dosar>`                                       | pune completările în fișele existente, marcate `+ /card`                                                                            |
 | `/amintiri [caută\|accept\|respinge\|redenumește\|șterge]`          | memoria pe termen lung: ciornele propuse la salvarea sesiunii, căutarea după sens, întreținerea amintirilor                         |

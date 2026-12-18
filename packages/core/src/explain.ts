@@ -85,6 +85,7 @@ function explainAgent(ws: Workspace, agent: Agent): string[] {
     );
 
   lines.push("", `La /run @${agent.key}:`, ...steps(agent.steps(ws)));
+  lines.push(...usedFrom(ws, agent.key));
   return lines;
 }
 
@@ -110,6 +111,8 @@ function explainTemplate(ws: Workspace, cmd: Command): string[] {
     lines.push("", "Ignorate la moștenire (pașii ➡️ nu se moștenesc):");
     for (const n of own) lines.push(`  ${label(n)}   (${where(ws, n)})`);
   }
+  const id = getId(cmd);
+  if (id) lines.push(...usedFrom(ws, id));
   return lines;
 }
 
@@ -137,6 +140,96 @@ function explainEntity(ws: Workspace, cmd: Command): string[] {
   );
   if (cmd.step && ws.body.includes(cmd))
     lines.push("", "Are ➡️ în index.kn: rulează și la pornire.");
+  if (id) lines.push(...usedFrom(ws, id));
+  return lines;
+}
+
+// ── Cine folosește ce ───────────────────────────────────────────────────
+
+/** Unde e folosit un id: chemat cu `➡️ @ID`, adus cu `RECALL`, sau ținta unui `📡`. */
+export interface Use {
+  how: string;
+  /** Entitatea (sau rolul) din care e folosit. */
+  from: string;
+  where: string;
+}
+
+/** Toate folosirile, după id-ul folosit (un singur drum prin workspace). */
+export function uses(ws: Workspace): Map<string, Use[]> {
+  const out = new Map<string, Use[]>();
+  const add = (id: string, use: Use) =>
+    out.set(id, [...(out.get(id) ?? []), use]);
+  const walk = (nodes: Node[], owner: string, file: string) => {
+    for (const node of nodes) {
+      const at = `${file}:${node.span?.line ?? "?"}`;
+      if (node.kind === "call") {
+        if (node.step)
+          add(node.target.ref.at(-1)!, { how: "➡️", from: owner, where: at });
+        continue;
+      }
+      const here = ws.rel(ws.fileOf(node));
+      if (
+        node.emoji === E.op &&
+        attrText(node, "op")?.toUpperCase() === "RECALL"
+      ) {
+        const target = getAttr(node, "target");
+        if (target && typeof target === "object" && "ref" in target)
+          add(target.ref.at(-1)!, {
+            how: "RECALL",
+            from: owner,
+            where: `${here}:${node.span?.line ?? "?"}`,
+          });
+      }
+      const actor = getAttr(node, "actor");
+      const next =
+        node.emoji === E.agent &&
+        actor &&
+        typeof actor === "object" &&
+        "ref" in actor
+          ? `rolul lui ${ws.agents.get(actor.ref.at(-1)!)?.name ?? actor.ref.at(-1)}`
+          : getId(node) && getAttr(node, "file") === undefined
+            ? titleOf(node)
+            : owner;
+      walk(ws.children(node), next, here);
+    }
+  };
+  walk(ws.body, "index.kn", "index.kn");
+  return out;
+}
+
+function usedFrom(ws: Workspace, id: string): string[] {
+  const list = uses(ws).get(id) ?? [];
+  if (!list.length) return ["", "Folosit din: nicăieri (doar /run)"];
+  return [
+    "",
+    "Folosit din:",
+    ...list.map((u) => `  ${u.how} din ${u.from}   (${u.where})`),
+  ];
+}
+
+/** `/programe`: tot ce are pași (rulează), cu cine îl cheamă. */
+export function programs(ws: Workspace): string[] {
+  const all = uses(ws);
+  const lines: string[] = [];
+  const seen = new Set<Command>();
+  for (const entity of ws.entities.values()) {
+    if (seen.has(entity.cmd)) continue;
+    seen.add(entity.cmd);
+    // un 📄(file: ...) e doar legătura spre un fișier, nu un program
+    if (getAttr(entity.cmd, "file") !== undefined) continue;
+    const agent = ws.agentOf(entity.cmd);
+    const own = agent
+      ? agent.steps(ws)
+      : ws.children(entity.cmd).filter((n) => n.kind === "call" || n.step);
+    if (!own.length) continue;
+    const callers = (all.get(entity.id) ?? []).filter((u) => u.how === "➡️");
+    lines.push(
+      `${displayEmoji(entity.cmd.emoji)} ${titleOf(entity.cmd)} · @${entity.id} · ${where(ws, entity.cmd)}`,
+      callers.length
+        ? `    chemat din: ${[...new Set(callers.map((u) => u.from))].join(", ")}`
+        : "    chemat din: nicăieri (doar /run)",
+    );
+  }
   return lines;
 }
 
