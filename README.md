@@ -62,7 +62,8 @@ archive/             referințe care nu se încarcă (/index nu le propune)
 
 ## KN-DSL pe scurt
 
-Specificația completă: [docs/kn-dsl.md](docs/kn-dsl.md). Fiecare comandă are aceeași formă:
+Specificația completă: [docs/kn-dsl.md](docs/kn-dsl.md), cu un
+[ghid pas cu pas](docs/kn-dsl.md#11-ghid-un-program-de-la-zero) la final. Fiecare comandă are aceeași formă:
 `[➡️] EMOJI(atribute) [ date ] { corp }`. Fără `➡️`, comanda descrie; cu `➡️`, e un pas.
 
 ```kn

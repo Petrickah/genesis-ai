@@ -1,9 +1,15 @@
-# Krakoa Nexus DSL (KN-DSL) — specificație v0.2
+# Krakoa Nexus DSL (KN-DSL) — specificație v0.3
 
 > **Stare:** implementat. Limbajul (gramatică, AST, printer) e în `packages/kn-dsl`, iar
 > runtime-ul (workspace prin `file:`, behavior tree, constructorul de prompt, hook-ul de
 > frontmatter) e în `packages/core`. Încă lipsește operația `WRITE_NOTE` (§6).
 > Exemple complete: [`docs/examples/`](examples/).
+>
+> **Nou în v0.3:** operatorul `≈` (potrivire după sens, §2), biletele `💬(type: "Note")` și
+> `📡(max: N)` (§5, „Bilete”). Programele v0.2 rulează neschimbate.
+>
+> **Prima dată aici?** Începe cu [§11, ghidul](#11-ghid-un-program-de-la-zero): un program
+> scris pas cu pas, apoi cum ții lucrurile în cât mai puține fișiere.
 
 KN-DSL descrie **cine sunt** agenții și **ce fac**. Pornește de la modelul din
 `exemplu_dialoguri.kn` și păstrează trei idei din proiectul vechi:
@@ -485,6 +491,8 @@ Alias-urile contează peste tot unde contează numele: în glosar (`@INPUT has @
 - Pașii rolului rulează când rulează scena, cu `@SELF` = agentul.
 - Regulile, starea `📌` și fragmentele rolului sunt ale agentului, dar nu intră în identitatea
   lui. Promptul vine doar din fișa de personaj.
+- Regulile rolului ascultă mereu, ca ale agentului, chiar dacă scena nu rulează (sau nu are
+  `➡️`). Așa un mecanism care atinge mulți agenți se scrie într-un singur fișier (§11).
 - Un fragment din corpul sau din rolul unui agent vorbește cu vocea lui, oricine l-ar chema
   (de exemplu, o regulă a scenei care cheamă apartéul lui Deadpool).
 - Un `actor:` care nu numește un agent apare la încărcare ca problemă.
@@ -809,3 +817,196 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 - Comentariile fac parte din AST și supraviețuiesc rescrierii; nu ajung la LLM.
 - Spre LLM pleacă un prompt descriptiv generat din șabloane (varianta B), cu date la final;
   `/prompt` îl arată.
+- `≈` judecă potrivirea după sens cu un LLM, dar ramura o alege tot arborele: nu există un
+  agent-arbitru care să decidă cine vorbește.
+
+## 11. Ghid: un program de la zero
+
+Construim un workspace mic: o temă cu două concepte și un agent care răspunde diferit, după
+ce îi scrii. După fiecare pas, pornește `genesis` în dosar (sau `/reload`, dacă rulează deja)
+și încearcă.
+
+### Pasul 1. Indexul
+
+```kn
+# index.kn
+📄(paper: "Workspace", id: @WORKSPACE) {
+    📄(paper: "Agenți", file: "agents/")
+    📄(paper: "Studiu", file: "habitats/studiu/index.kn")
+}
+```
+
+Ce nu e legat de aici nu există pentru GenesisAI, iar `/index` arată ce ai uitat să legi. La
+pornire, activ e primul agent care răspunde la mesaje.
+
+### Pasul 2. O temă și conceptele ei
+
+```kn
+# habitats/studiu/index.kn
+📄(paper: "Studiu", id: @HAB_STUDIU) {
+    🧠(concept: "Repetiția spațiată", id: @STU_CON_SPATIATA) {
+        🔑[ @Repetiție, "spaced repetition", "Anki" ]
+        📝[ "Reiei materia la intervale tot mai mari, chiar înainte s-o uiți." ]
+    }
+    🧠(concept: "Pomodoro", id: @STU_CON_POMODORO) {
+        🔑[ @Pomodoro, "25 de minute" ]
+        📝[ "Blocuri de 25 de minute de lucru, cu 5 minute de pauză." ]
+    }
+}
+```
+
+- Titlul și cheile `🔑` intră în glosar: `has` le găsește în mesaje, `RECALL` aduce textul.
+- Un text lung stă mai bine într-un `.md`: `🧠(concept: "...", id: @..., file: "notes/x.md")`.
+  Comanda rămâne intrarea de index, iar textul e în notiță (§6).
+
+### Pasul 3. Agentul: cine este
+
+```kn
+# agents/beast.kn
+➡️ 👤(agent: "Beast", id: @STU_AGT_BEAST, temperature: 0.3) [ "Hank McCoy", "Hank" ] {
+    🧩(stance: "Mentor răbdător") [ "erudit", "cald", "precis" ]
+    📝[ "Te ajută să înveți: explică simplu, apoi verifică dacă ai înțeles." ]
+    ☢️[ "Nu dă răspunsul la teme; dă pași." ]
+}
+```
+
+Tot ce e fără `➡️` e identitate și intră în prompt. Un agent doar cu identitate răspunde deja:
+cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
+
+### Pasul 4. Ce face la un mesaj
+
+În corpul lui `👤`, după identitate:
+
+```kn
+    🔀(on: "INPUT") {
+        # 1. exact și gratuit: un cuvânt anume
+        ⚓️(condition: @INPUT ~ "^quiz|testează-mă|testeaza-ma") {
+            ➡️ 🧬(op: "RECALL", target: @JOURNAL)
+            ➡️ 💬(type: "Quiz", to: @USER) {
+                📝[ "Pune trei întrebări scurte despre ce s-a discutat (Date.journal)." ]
+            }
+        }
+        # 2. exact, prin glosar: mesajul pomenește un concept din tema Studiu
+        ⚓️(condition: @INPUT has @HAB_STUDIU) {
+            ➡️ 🧬(op: "RECALL", query: @INPUT, from: @HAB_STUDIU)
+            ➡️ 💬(type: "Reply", to: @USER) {
+                📝[ "Explică folosind conceptele aduse (Date.context)." ]
+            }
+        }
+        # 3. după sens: un apel LLM, doar dacă nu s-a potrivit nimic mai sus
+        ⚓️(condition: @INPUT ≈ "oboseală, lipsă de chef, nu mai pot să învăț") {
+            ➡️ 💬(type: "Reply", to: @USER) {
+                🎭(intent: "blând")
+                📝[ "Propune o pauză scurtă și un singur pas mic pentru după." ]
+            }
+        }
+        # 4. altfel
+        ⚓️ {
+            ➡️ 🧬(op: "RECALL", target: @JOURNAL)
+            ➡️ 💬(type: "Reply", to: @USER) {
+                📝[ "Răspunde pe scurt, ca un mentor." ]
+            }
+        }
+    }
+```
+
+- Câștigă prima ramură potrivită. Pune întâi `~` și `has` (gratuite, mereu la fel), apoi `≈`,
+  iar „altfel” la final.
+- `~` e o expresie regulată și nu ignoră diacriticele: scrie ambele forme, ca mai sus.
+- `📝` dintr-un `💬` e instrucțiunea pentru LLM; `📂` ar fi textul exact, fără LLM (§7).
+
+### Pasul 5. Verifică
+
+| Comandă         | Ce afli                                                              |
+| --------------- | -------------------------------------------------------------------- |
+| `/dry <mesaj>`  | ce ramură rulează și ce prompt primește fiecare agent, fără replici reale (doar trierea `≈` e reală) |
+| `/trace`        | drumul ultimului mesaj prin arbore, cu scorurile `≈`                 |
+| `/prompt`       | exact ce a primit modelul la ultimul răspuns                         |
+| `/cost`         | cât a consumat sesiunea                                              |
+| `/index`        | fișierele nelegate                                                   |
+| `/parse <fișier>` | AST-ul, ca să vezi cum a înțeles parserul ce ai scris              |
+
+### Pasul 6. Mai mulți agenți
+
+| Vreau…                                      | Scriu                                                         | Vezi        |
+| ------------------------------------------- | ------------------------------------------------------------- | ----------- |
+| un agent să comenteze după altul            | `⚓️(event: "REPLY", condition: @EVENT::@FROM == @ID)`         | §5          |
+| un semnal către mai mulți agenți            | un canal `🛰️` și `➡️ 📡(event: ..., listener: ...)`           | §5          |
+| mai multe păreri, adunate într-un răspuns   | `📡(..., max: N)` și `💬(type: "Note", to: ...)`              | §5, Bilete  |
+| o poveste în etape                          | o stare `📌` a scenei și reguli cu `@SELF::@STAGE`            | §5          |
+| pași folosiți în mai multe locuri           | `📑(fragment: ..., id: @F)` și `➡️ @F`                        | §3          |
+| un calcul sau un efect în afara conversației | `➡️ 🧬(op: "NUME")` și `ops/nume.ts`                         | §7          |
+| să continui a doua zi                       | `/session save`, apoi `/session load`                         | §5          |
+
+### Greșeli frecvente
+
+- **Un pas fără `➡️`.** Un `💬` fără `➡️` într-o ramură e descriere: nu rulează.
+- **Două `🔀(on: "INPUT")` la același agent.** Rulează amândouă, deci agentul răspunde de două
+  ori. Pune toate ramurile într-un singur `🔀`.
+- **Un `#` folosit ca etichetă.** `#` e doar comentariu; etichetele sunt `🔑[ ... ]`.
+- **Un `≈` prea larg sau prea îngust.** Prea larg prinde orice mesaj, prea îngust nu prinde
+  nimic. Scrie 3–6 situații concrete, separate prin virgulă. `/dry` arată scorul și motivul;
+  `pnpm eval:triere` măsoară pe mai multe mesaje.
+
+### Mai puține fișiere
+
+Fișierele `.kn` sunt harta, iar câte sunt e alegerea ta: `file:` importă un fișier sau un
+dosar oriunde, deci gruparea nu schimbă ce face programul. Regula: **un fișier = ce editezi
+împreună.**
+
+**1. Concepte mici din aceeași temă: un singur fișier.** Ca `Studiu` de la pasul 2: mai multe
+`🧠` într-un `📄`. Glosarul și `RECALL` le văd la fel, oricum ar fi împărțite.
+
+**2. Un mecanism care atinge mulți agenți: o scenă cu roluri.** O ședință nu se scrie în fișa
+fiecărui membru, ci într-un singur fișier, unde fiecare membru are un rol `👤(actor: @ID)`.
+Regulile unui rol ascultă mereu, ca ale agentului (§5), iar promptul vine tot din fișa lui:
+
+```kn
+# sedinta.kn: canalul și ce face fiecare membru, într-un loc
+📄(paper: "Ședința", id: @PAP_SEDINTA) {
+    🛰️(listener: "Ședința", id: @LST_SEDINTA) [ @AGT_STORM, @AGT_MAGNETO ]
+
+    👤(actor: @AGT_STORM) {
+        ⚓️(event: "COUNCIL", condition: @INPUT ≈ "echipă, oameni, conflict între colegi") {
+            ➡️ 💬(type: "Note", to: @AGT_CYPHER) {
+                📝[ "Biletul tău: 2-3 fraze, din perspectiva ta: ce simt oamenii." ]
+            }
+        }
+    }
+    👤(actor: @AGT_MAGNETO) {
+        ⚓️(event: "COUNCIL", condition: @INPUT ≈ "o decizie de putere, a nu ceda, a negocia") {
+            ➡️ 💬(type: "Note", to: @AGT_CYPHER) {
+                📝[ "Biletul tău: 2-3 fraze, din perspectiva ta: ce nu se negociază." ]
+            }
+        }
+    }
+    # Wade nu e în canal: COUNCIL_END pleacă spre toți
+    👤(actor: @AGT_WADE) {
+        ⚓️(event: "COUNCIL_END") {
+            ➡️ 💬(type: "Reply", to: @USER) {
+                📝[ "Gluma ședinței: o singură replică." ]
+            }
+        }
+    }
+}
+```
+
+Un membru nou înseamnă un rând în canal și un rol, iar fișele personajelor rămân neatinse.
+Convocarea (`➡️ 📡(event: "COUNCIL", ..., max: 4)`) rămâne în ramura lui Cypher, pentru că
+face parte din `🔀(on: "INPUT")`-ul lui.
+
+**3. Personaje care există doar într-o scenă: definite în scenă.** În
+[`code_monkey.kn`](examples/scenes/code_monkey.kn), Rob și recepționera nu au fișe proprii.
+
+**4. Ce au în comun mai mulți agenți: un template.** `👤(template: ..., id: @T)` și, în fiecare
+agent, `🔗(type: "Inheritance") [ @T ]` (vezi [`absurd_overdrive.kn`](examples/scenes/absurd_overdrive.kn)).
+Template-ul dă trăsăturile comune, iar agentul are prioritate. Nu pune un `🔀(on: "INPUT")` și
+în template, și în agent, din același motiv ca mai sus.
+
+**5. Pași repetați: un fragment.** `📑(fragment: ..., id: @F) { ➡️ ... }`, chemat cu `➡️ @F`.
+
+Ce nu merită comasat:
+
+- **fișa unui personaj important**: o editezi des, iar `/card merge` scrie completările în ea;
+- **textul lung**: rămâne în `.md`, iar `.kn` doar îl indexează;
+- **sesiunile**: se încarcă doar la cerere, deci stau separat.
