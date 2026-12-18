@@ -412,8 +412,16 @@ export function tableText(cmd: Command, ws?: Workspace): string {
 
 /** Textul unei intrări, ca în `Date.context`. */
 export function entityText(e: Entity, ws?: Workspace): string {
-  const text =
+  const body =
     e.content ??
     (e.cmd.emoji === E.table ? tableText(e.cmd, ws) : describe(e.cmd));
+  // legăturile (🔗) spun de ce ține intrarea: „Derivat din: …”, cu nume, nu cu id-uri
+  const links = ws
+    ? commandsOf(e.cmd.body ?? [])
+        .filter((c) => c.emoji === E.link && !c.step)
+        .map((c) => IDENTITY[E.link]!(c, ws))
+        .filter((l): l is string => !!l)
+    : [];
+  const text = [body, ...links].filter(Boolean).join(" ");
   return text.length > MAX_CONTENT ? `${text.slice(0, MAX_CONTENT)}…` : text;
 }

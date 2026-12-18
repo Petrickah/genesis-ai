@@ -99,6 +99,15 @@ export interface OpContext {
   recall(id: string, limit?: number): boolean;
   /** Id-urile intrărilor pe care glosarul le găsește în text (opțional, doar din `scope`). */
   find(text: string, scope?: string): string[];
+  /**
+   * Judecă după sens, ca `≈`, într-un singur apel la clasificator: cât de mult e
+   * textul despre fiecare descriere. Dacă clasificatorul nu răspunde, toate scorurile sunt 0.
+   */
+  judge(
+    text: string,
+    descriptions: string[],
+    mode?: "route" | "recall",
+  ): Promise<Match[]>;
   emit(event: string, listener?: string): Promise<void>;
   log(text: string): void;
 }
@@ -114,7 +123,10 @@ export const ops = new Map<string, OpHandler>([
     "RECALL",
     // target: @ID                       → o intrare anume
     // query: @INPUT, from: @HAB, limit  → ce găsește glosarul în text (implicit 5 intrări)
-    (ctx, args) => {
+    // query: @INPUT, from: @HAB, semantic: true → ce e despre text, după sens (implicit 4)
+    async (ctx, args) => {
+      if (truthy(args.semantic) && args.query !== undefined)
+        return recallByMeaning(ctx, args);
       const ids =
         args.query === undefined
           ? [String(args.target ?? "")]
@@ -132,6 +144,48 @@ export const ops = new Map<string, OpHandler>([
     },
   ],
 ]);
+
+/**
+ * `RECALL` după sens: clasificatorul `≈` primește titlurile intrărilor din `from` (cu
+ * cheile lor, dacă au) și spune care sunt despre text. Intră cele mai potrivite, cel
+ * mult `limit`. Fără `from`, caută în toate conceptele și fragmentele workspace-ului.
+ */
+async function recallByMeaning(
+  ctx: OpContext,
+  args: Record<string, StateValue>,
+): Promise<Status> {
+  const ws = ctx.workspace;
+  const scope =
+    args.from === undefined ? undefined : String(args.from).replace(/^@/, "");
+  const candidates = (
+    scope ? ws.within(scope) : [...ws.entities.values()]
+  ).filter(
+    (e) =>
+      e.id !== scope &&
+      (e.cmd.emoji === E.concept || e.cmd.emoji === E.fragment) &&
+      !ws.agentOf(e.cmd),
+  );
+  if (!candidates.length) return "failure";
+  const describe = (e: (typeof candidates)[number]) => {
+    const keys = keysOf(e.cmd);
+    return `${titleOf(e.cmd)}${keys.length ? ` (${keys.join(", ")})` : ""}`;
+  };
+  const found = await ctx.judge(
+    String(args.query),
+    candidates.map(describe),
+    "recall",
+  );
+  const ids = candidates
+    .map((e, i) => ({ id: e.id, score: found[i]?.score ?? 0 }))
+    .filter((x) => x.score >= MATCH_THRESHOLD)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, Number(args.limit ?? 4))
+    .map((x) => x.id)
+    .filter((id) => ctx.recall(id));
+  if (ids.length)
+    ctx.log(`în context (după sens): ${ids.map((id) => `@${id}`).join(", ")}`);
+  return ids.length ? "success" : "failure";
+}
 
 /** Răspunsul implicit al unui agent fără reguli pentru `INPUT`. */
 const DEFAULT_REPLY: Command = {
@@ -1367,11 +1421,13 @@ export class Runtime {
       return "success";
     }
     const status = (await handler(this.opContext(ctx), args)) ?? "success";
+    // `optional: true`: un pas care n-a găsit nimic nu oprește ramura
+    const optional = truthy(args.optional) && status === "failure";
     this.log(
       ctx,
-      `🧬 ${name}${args.target ? ` @${args.target}` : ""} ${mark(status)}`,
+      `🧬 ${name}${args.target ? ` @${args.target}` : ""} ${mark(status)}${optional ? " (opțional, merg mai departe)" : ""}`,
     );
-    return status;
+    return optional ? "success" : status;
   }
 
   private opContext(ctx: Ctx): OpContext {
@@ -1402,6 +1458,8 @@ export class Runtime {
       },
       find: (text, scope) =>
         this.ws.mentioned(text, scope?.replace(/^@/, "")).map((e) => e.id),
+      judge: (text, descriptions, mode) =>
+        this.judge(text, descriptions, ctx, mode),
       emit: (event, listener) => this.emit(event, listener, ctx),
       log: (text) => this.log(ctx, `  ${text}`),
     };
@@ -1620,6 +1678,36 @@ export class Runtime {
         at,
         `≈ triere (${this.matcher.name}): ${descriptions.length === 1 ? "1 condiție" : `${descriptions.length} condiții`}, ${hits === 1 ? "1 potrivită" : `${hits} potrivite`}`,
       );
+    }
+  }
+
+  /** Un apel la clasificator pentru o listă de descrieri (`judge` din operații). */
+  private async judge(
+    text: string,
+    descriptions: string[],
+    at: Ctx,
+    mode: "route" | "recall" = "route",
+  ): Promise<Match[]> {
+    try {
+      const answer = await this.matcher.complete({
+        model: this.matchModel,
+        messages: matchRequest(text, descriptions, mode),
+        temperature: 0,
+        purpose: "triere",
+      });
+      const found = parseMatches(answer, descriptions.length);
+      const hits = found.filter((m) => m.score >= MATCH_THRESHOLD).length;
+      this.log(
+        at,
+        `≈ după sens (${this.matcher.name}): ${descriptions.length} intrări, ${hits === 1 ? "1 potrivită" : `${hits} potrivite`}`,
+      );
+      return found;
+    } catch (err) {
+      this.log(
+        at,
+        `⚠ ≈: clasificatorul n-a putut judeca (${(err as Error).message})`,
+      );
+      return descriptions.map(() => ({ score: 0 }));
     }
   }
 

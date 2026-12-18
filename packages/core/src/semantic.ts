@@ -25,7 +25,22 @@ export const MATCH_FORMAT = "Format: răspunde doar cu JSON, potrivirile: ";
 export function matchRequest(
   text: string,
   descriptions: string[],
+  mode: "route" | "recall" = "route",
 ): ChatMessage[] {
+  if (mode === "recall")
+    return [
+      {
+        role: "system",
+        content: [
+          "Alegi amintiri. Primești mesajul cuiva și titlurile numerotate ale amintirilor despre el (pot fi în altă limbă).",
+          "O amintire se potrivește dacă ajută la răspuns: e despre același proiect, aceeași persoană, aceeași temă sau aceeași stare, chiar spusă cu alte cuvinte.",
+          "Scor: 0.8–1 = e chiar despre asta; 0.5–0.7 = e context util; sub 0.5 = doar atinge subiectul.",
+          "Un salut sau un mesaj fără subiect nu are amintiri. Alege cel mult 6.",
+          `${MATCH_FORMAT}{"matches":[{"i":<numărul amintirii>,"score":<0..1>,"why":"<de ce, max 8 cuvinte>"}]}`,
+        ].join("\n"),
+      },
+      { role: "user", content: matchUser(text, descriptions) },
+    ];
   return [
     {
       role: "system",
@@ -39,16 +54,17 @@ export function matchRequest(
         `${MATCH_FORMAT}{"matches":[{"i":<numărul descrierii>,"score":<0..1>,"why":"<de ce, max 8 cuvinte>"}]}`,
       ].join("\n"),
     },
-    {
-      role: "user",
-      content: [
-        `Mesajul: «${text}»`,
-        "",
-        "Descrierile:",
-        ...descriptions.map((d, i) => `${i + 1}. ${d}`),
-      ].join("\n"),
-    },
+    { role: "user", content: matchUser(text, descriptions) },
   ];
+}
+
+function matchUser(text: string, descriptions: string[]): string {
+  return [
+    `Mesajul: «${text}»`,
+    "",
+    "Descrierile:",
+    ...descriptions.map((d, i) => `${i + 1}. ${d}`),
+  ].join("\n");
 }
 
 /**

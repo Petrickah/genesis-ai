@@ -178,7 +178,7 @@ Cheile pe care le citește interpretorul au și un nume în română. Se scriu c
 | `key`       | `cheie`          | `listener`    | `canal`            |
 | `each`      | `fiecare`, `foreach` | `set`     | `variabilă`        |
 | `param`     | `parametru`, `parameter` | `value` | `valoare`        |
-| `for`       | `pentru`         |               |                    |
+| `for`       | `pentru`         | `semantic`    | `sens`             |
 | `file`      | `fișier`         | `target`      | `țintă`            |
 | `source`    | `sursă`          | `query`       | `căutare`          |
 | `type`      | `tip`            | `limit`       | `limită`           |
@@ -188,7 +188,7 @@ Cheile pe care le citește interpretorul au și un nume în română. Se scriu c
 | `critical`  | `critic`         | `part`        | `parte`            |
 | `status`    | `stare`          | `temperature` | `temperatură`      |
 
-`agent`, `concept`, `fragment`, `id`, `model`, `max` și `format` se scriu la fel în ambele limbi.
+`agent`, `concept`, `fragment`, `id`, `model`, `max`, `format` și `optional` (`opțional`) se scriu la fel în ambele limbi.
 Două chei care spun același lucru în aceeași comandă (`event:` și `eveniment:`) apar ca problemă
 la încărcare.
 
@@ -885,6 +885,21 @@ primi ca date, fără să vadă KN:
   le găsește în text (fără `from:`, din tot workspace-ul). Conținutul `.md` al fiecăreia ajunge
   în blocul de date al promptului. `target: @SCENE` aduce scena curentă, iar `target: @JOURNAL`
   ultimele intrări din jurnalul sesiunii (§5);
+- `RECALL` **după sens**: cu `sens: true` (sau `semantic: true`), clasificatorul `≈` primește
+  titlurile intrărilor din `from:` (cu cheile `🔑`) și alege pe cele despre care e mesajul, chiar
+  spus cu alte cuvinte sau în altă limbă. Intră cele mai potrivite, cel mult `limit` (implicit 4).
+  E un singur apel, cu titlurile, nu cu textul intrărilor; așa merge o memorie de sute de
+  intrări fără bază de date vectorială. O intrare adusă vine cu legăturile ei `🔗`, cu nume;
+- orice `🧬` primește `opțional: true`: dacă nu reușește (de ex. `RECALL` n-a găsit nimic),
+  ramura merge mai departe. Fără el, un pas nereușit oprește ramura:
+
+```kn
+⚓️ {
+    # amintirile ajută, dar răspunsul pleacă și fără ele
+    ➡️ 🧬(op: "RECALL", căutare: @INPUT, din: @HAB_MEMORIE, sens: true, opțional: true)
+    ➡️ 💬(type: "Reply", to: @USER)
+}
+```
 - o operație fără handler e un **pas narativ**: reușește și apare doar în `/trace`. Așa o scenă
   rulează de la început, iar operațiile primesc cod când e nevoie;
 - cele proprii stau în workspace, în `ops/<nume>.ts`, de exemplu `ops/sign_treaty.ts`:

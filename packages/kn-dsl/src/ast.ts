@@ -138,6 +138,7 @@ export const KEY_ALIASES: Readonly<Record<string, readonly string[]>> = {
   op: ["operatie"],
   part: ["parte"],
   status: ["stare"],
+  semantic: ["sens", "dupa_sens"],
 };
 
 const CANONICAL = new Map(
