@@ -127,7 +127,7 @@ async function main(argv: string[]): Promise<void> {
   const session = await Session.open(
     root,
     createProvider(),
-    process.env.GENESIS_MODEL ?? "openai/gpt-4o-mini",
+    process.env.GENESIS_MODEL ?? "openai/gpt-6-luna",
   );
   await startRepl(session);
 }

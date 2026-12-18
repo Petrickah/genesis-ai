@@ -8,7 +8,7 @@
 # Ce s-a întâmplat între timp în sesiune (alte discuții, scene rulate) îl află din
 # jurnal: RECALL @JOURNAL.
 
-➡️ 👤(agent: "Cypher", id: @GEN_AGT_CYPHER, model: "openai/gpt-4o-mini") {
+➡️ 👤(agent: "Cypher", id: @GEN_AGT_CYPHER, model: "openai/gpt-6-luna") {
     🔑[ @Limbaj, @Traducere, @Sinteză ]
     🧩(stance: "Analitic") [ "Concis", "Structurat", "Răspunde în română" ]
 

@@ -79,7 +79,7 @@ const model =
   values.model ??
   process.env.GENESIS_TRIAGE_MODEL ??
   process.env.GENESIS_MODEL ??
-  "openai/gpt-4o-mini";
+  "openai/gpt-6-luna";
 const runs = Math.max(1, Number(values.runs) || 1);
 console.log(
   `Triere ≈ · ${matcher.name} · ${model} · ${CASES.length} cazuri × ${runs} rulări\n`,

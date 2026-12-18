@@ -28,7 +28,7 @@ if (llm.name === "mock") {
   );
   process.exit(1);
 }
-const model = values.model ?? process.env.GENESIS_MODEL ?? "openai/gpt-4o-mini";
+const model = values.model ?? process.env.GENESIS_MODEL ?? "openai/gpt-6-luna";
 const judgeModel = values["judge-model"] ?? model;
 const runs = Math.max(1, Number(values.runs) || 1);
 const only = values.only?.split(",").map((s) => s.trim());

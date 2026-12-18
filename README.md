@@ -67,7 +67,7 @@ Specificația completă: [docs/kn-dsl.md](docs/kn-dsl.md), cu un
 `[➡️] EMOJI(atribute) [ date ] { corp }`. Fără `➡️`, comanda descrie; cu `➡️`, e un pas.
 
 ```kn
-➡️ 👤(agent: "Cypher", id: @GEN_AGT_CYPHER, model: "openai/gpt-4o-mini") {
+➡️ 👤(agent: "Cypher", id: @GEN_AGT_CYPHER, model: "openai/gpt-6-luna") {
     🔑[ @Limbaj, @Traducere ]
     🧩(stance: "Analitic") [ "Concis", "Răspunde în română" ]
 

@@ -150,7 +150,7 @@ export function buildPrompt(p: PromptInput): string {
     // un bilet e despre ce a scris utilizatorul, nu despre destinatar
     ...(attrText(p.message, "type") === "Note" && p.to.kind === "other"
       ? [
-          `Scrii un bilet pentru ${p.to.name}, despre mesajul utilizatorului: vorbește despre el la persoana a treia, cum îi spui tu de obicei (el a scris mesajul, nu ${p.to.name}). Nu saluta și nu semna.`,
+          `Scrii un bilet pentru ${p.to.name}, despre mesajul utilizatorului: vorbește despre el la persoana a treia, cum îi spui tu de obicei (el a scris mesajul, nu ${p.to.name}). Nu saluta și nu semna. ${p.to.name} are deja mesajul: nu-l repovesti; spune direct ce crezi tu, cu vocea ta.`,
         ]
       : []),
     // faptele (📌) sunt adevărul jocului: consistența în roleplay vine de aici
