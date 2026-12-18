@@ -145,6 +145,12 @@ export function buildPrompt(p: PromptInput): string {
   // amintirile înaintea instrucțiunilor: formatul de răspuns (strofe) rămâne ultimul
   const message = [
     recipientLine(p.to),
+    // un bilet e despre ce a scris utilizatorul, nu despre destinatar
+    ...(attrText(p.message, "type") === "Note" && p.to.kind === "other"
+      ? [
+          `Scrii un bilet pentru ${p.to.name}, despre mesajul utilizatorului: vorbește despre el la persoana a treia, cum îi spui tu de obicei (el a scris mesajul, nu ${p.to.name}). Nu saluta și nu semna.`,
+        ]
+      : []),
     // faptele (📌) sunt adevărul jocului: consistența în roleplay vine de aici
     ...(Object.keys(p.state).length
       ? [
@@ -166,7 +172,7 @@ export function buildPrompt(p: PromptInput): string {
     ...(p.to.kind === "user" ? [pastLine(p)] : []),
     ...(p.notes?.length
       ? [
-          "Ai primit bilete de la alți agenți (Date.notes): ce gândește fiecare despre mesaj.",
+          "Ai primit bilete de la alți agenți (Date.notes): ce gândește fiecare despre mesaj. Utilizatorul le vede întregi, imediat după răspunsul tău: folosește-le, dar nu le copia și nu le enumera pe rând.",
         ]
       : []),
     ...messageLines(p.message),
