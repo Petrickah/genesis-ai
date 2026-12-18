@@ -987,6 +987,8 @@ export class Runtime {
           return null;
         }
         const model = agent.model ?? this.defaultModel;
+        // răspunde direct unui mesaj din consolă (nu reacționează la un eveniment)
+        const direct = ctx.run.event === "INPUT" && !ctx.event;
         const prompt = buildPrompt({
           ws: this.ws,
           agent,
@@ -1009,15 +1011,13 @@ export class Runtime {
             journal: this.recalled(ctx).map((j) => `[${j.where}] ${j.text}`),
           }),
           ...((memory) => memory.length && { memory })(
-            this.memories(agent, ctx),
+            this.memories(agent, ctx, recipient.kind === "user" && direct),
           ),
           ...((summary) => summary && { summary })(this.summaryFor(agent, ctx)),
           ...(notes.length && {
             notes: notes.map((n) => ({ from: n.from, text: n.text })),
           }),
         });
-        // răspunde direct unui mesaj din consolă (nu reacționează la un eveniment)
-        const direct = ctx.run.event === "INPUT" && !ctx.event;
         const messages: ChatMessage[] = [
           { role: "system", content: prompt },
           // conversația din consolă contează doar când răspunde unui mesaj din consolă
@@ -1182,7 +1182,7 @@ export class Runtime {
    * pomenește mesajul din consolă. Le primește doar un agent care a fost de față,
    * adică apare în jurnal; altfel n-ar avea de unde ști.
    */
-  private memories(agent: Agent, ctx: Ctx): string[] {
+  private memories(agent: Agent, ctx: Ctx, withHistory = false): string[] {
     if (!ctx.run.input) return [];
     const topics = new Set(this.ws.glossary.match(ctx.run.input));
     if (!topics.size) return [];
@@ -1191,6 +1191,13 @@ export class Runtime {
     if (!present) return [];
     // ce e deja în Date.journal nu se repetă
     const recalled = new Set(ctx.run.journalRecalled ? this.recalled(ctx) : []);
+    // nici conversația din consolă cu agentul, din capitolul curent: e deja în mesaje
+    const inHistory = (j: JournalEntry) =>
+      withHistory &&
+      (j.chapter ?? 0) === ctx.run.chapter &&
+      j.where === "consolă" &&
+      (j.text.startsWith(`${USER_NAME} → ${agent.name}: `) ||
+        j.text.startsWith(`${agent.name} → ${USER_NAME}`));
     // relevanța, nu vechimea: întâi intrările care ating mai multe teme din mesaj; o temă
     // care e doar numele unui agent cântărește mai puțin decât un concept (altfel „Wade”
     // ar aduce orice a spus Deadpool); ce a trăit agentul (a vorbit sau i s-a vorbit)
@@ -1198,7 +1205,8 @@ export class Runtime {
     const aboutConcept = [...topics].some((id) => !this.ws.agents.has(id));
     const scored = this.journal
       .map((j, index) => {
-        if (ctx.run.written.has(j) || recalled.has(j)) return null;
+        if (ctx.run.written.has(j) || recalled.has(j) || inHistory(j))
+          return null;
         const hits = this.ws.glossary
           .match(`${j.where} ${j.text}`)
           .filter((id) => topics.has(id));

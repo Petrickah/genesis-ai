@@ -547,6 +547,19 @@ describe("sesiuni salvate în sessions/", () => {
     );
   });
 
+  it("amintiri: conversația din capitolul curent nu se repetă în Date.memory (e deja în mesaje)", async () => {
+    const { rt, ws } = await runtime(copyExamples());
+    const wuyang = ws.findAgent("wuyang")!;
+    await rt.input(wuyang, "Ce face grătarul?");
+    const r = await rt.input(wuyang, "Și grătarul mai e cald?");
+    const [system, ...rest] = r.prompts[0]!.messages;
+    assert.doesNotMatch(
+      system!.content,
+      /utilizator → Wuyang: Ce face grătarul\?/,
+    );
+    assert.ok(rest.some((m) => m.content === "Ce face grătarul?"));
+  });
+
   it("amintiri: într-o sesiune reluată, agenții de față recunosc ce pomenești", async () => {
     const dir = copyExamples();
     const first = await runtime(dir);
@@ -563,7 +576,7 @@ describe("sesiuni salvate în sessions/", () => {
       "Mai e cald procesorul după grătar?",
     );
     const prompt = r.prompts[0]!.messages[0]!.content;
-    assert.match(prompt, /Îți amintești ce s-a întâmplat înainte/);
+    assert.match(prompt, /Ce s-a întâmplat înainte știi din Date\.memory/);
     const memory = (
       JSON.parse(prompt.split("Date:\n")[1]!) as { memory: string[] }
     ).memory;
@@ -605,8 +618,23 @@ describe("sesiuni salvate în sessions/", () => {
       ),
     );
     assert.ok(!memory.some((m) => m.includes("gluma")));
-    // în ordine cronologică
-    assert.ok(memory[0]!.includes("Ce frumoase sunt evantaiele"));
+    // conversația cu Anran din capitolul ăsta e deja în mesaje, nu se repetă ca amintire
+    assert.ok(!memory.some((m) => m.includes("Ce frumoase sunt evantaiele")));
+    assert.ok(
+      r.prompts[0]!.messages.some(
+        (m) => m.content === "Ce frumoase sunt evantaiele tale!",
+      ),
+    );
+    // în ordine cronologică: momentele scenei, în ordinea în care s-au petrecut
+    const scene = memory.filter((m) => m.startsWith("[The Great Kernel"));
+    assert.deepEqual(
+      scene,
+      [...scene].sort(
+        (a, b) =>
+          rt.journal.findIndex((j) => a.endsWith(j.text)) -
+          rt.journal.findIndex((j) => b.endsWith(j.text)),
+      ),
+    );
   });
 
   it("identitatea spune și alias-urile", async () => {

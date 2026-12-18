@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { createInterface } from "node:readline";
 import chalk from "chalk";
 import { commands, reportProblems } from "./commands.ts";
+import { renderMarkdown } from "./markdown.ts";
 import {
   createMatcher,
   DryRunProvider,
@@ -230,7 +231,7 @@ function showMessage(m: Message, result: RunResult): void {
   const type = m.type && m.type !== "Reply" ? chalk.dim(` (${label})`) : "";
   const llm = m.generated ? "" : chalk.dim(" 📂");
   console.log(
-    `\n👤 ${chalk.bold(m.from)} ${chalk.dim("→")} ${m.to}${type}${llm}\n${m.text}`,
+    `\n👤 ${chalk.bold(m.from)} ${chalk.dim("→")} ${m.to}${type}${llm}\n${renderMarkdown(m.text)}`,
   );
 }
 

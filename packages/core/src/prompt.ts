@@ -164,7 +164,8 @@ export function buildPrompt(p: PromptInput): string {
           "Pe scurt, ce s-a întâmplat înainte (Date.summary): ține cont de asta.",
         ]
       : []),
-    ...(p.memory?.length
+    // când răspunde utilizatorului, Date.memory e una dintre sursele din pastLine
+    ...(p.memory?.length && p.to.kind !== "user"
       ? [
           "Îți amintești ce s-a întâmplat înainte despre ce se vorbește acum (Date.memory); folosește-te de asta dacă e relevant.",
         ]
