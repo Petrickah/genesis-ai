@@ -135,6 +135,10 @@ function pastLine(p: PromptInput): string {
   );
 }
 
+/** Regula de sistem: agentul nu citează id-uri și nume de câmpuri. */
+export const INTERNAL_NAMES =
+  "Nu pomeni nume interne: nici id-uri (ca GEN_AGT_CYPHER), nici câmpuri (ca Date.journal). Spune-le firesc: jurnalul, amintirile, fișa ta, numele agentului.";
+
 export function buildPrompt(p: PromptInput): string {
   const identity = identityLines(p.ws, p.agent);
   const voice = voiceLines(p.ws, p.agent);
@@ -178,6 +182,9 @@ export function buildPrompt(p: PromptInput): string {
           "Ai primit bilete de la alți agenți (Date.notes): ce gândește fiecare despre mesaj. Utilizatorul le vede întregi, imediat după răspunsul tău: folosește-le, dar nu le copia și nu le enumera pe rând.",
         ]
       : []),
+    // regulă de sistem, pentru orice agent: etichetele de mai sus (Date.*) și id-urile
+    // din context sunt pentru model, nu pentru utilizator
+    INTERNAL_NAMES,
     ...messageLines(p.message),
   ];
 

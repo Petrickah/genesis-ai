@@ -13,6 +13,7 @@ import { describe, it } from "node:test";
 import { parse, print, type Command } from "@genesis/kn-dsl";
 import {
   buildPrompt,
+  INTERNAL_NAMES,
   frontmatterToEntry,
   indexNote,
   linkKnFile,
@@ -1554,6 +1555,7 @@ describe("constructorul de prompt", () => {
       msg,
       [
         "Acum îi vorbești lui Ambassador.",
+        INTERNAL_NAMES,
         "Tipul mesajului: Call.",
         "Ton: stern.",
         "Instrucțiune: Deschide negocierea.",

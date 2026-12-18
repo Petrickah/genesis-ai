@@ -4,6 +4,7 @@ export * from "./llm.ts";
 export * from "./scene.ts";
 export {
   buildPrompt,
+  INTERNAL_NAMES,
   identityLines,
   voiceLines,
   type PromptInput,

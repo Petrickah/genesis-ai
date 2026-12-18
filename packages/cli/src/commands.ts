@@ -799,6 +799,11 @@ async function memoryCommand(session: Session, args: string[]): Promise<void> {
   const [sub = "", ...rest] = args;
   const which = (list: string[]) =>
     list.length === 1 && /^(toate|all)$/i.test(list[0]!) ? "all" : list;
+  // „toate” fără ciorne nu e un nume greșit
+  const nothing = (list: string[]) =>
+    which(list) === "all"
+      ? "  Nicio ciornă nu așteaptă."
+      : "  Nicio ciornă cu numele ăsta.";
   const action = sub.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   switch (action) {
     case "": {
@@ -858,6 +863,7 @@ async function memoryCommand(session: Session, args: string[]): Promise<void> {
           `  ${chalk.green(d.update ? "actualizată" : "adăugată")} ${chalk.bold(d.slug)} ${chalk.dim(`@${d.id}`)}`,
         );
       for (const f of failed) out(chalk.yellow(`  ⚠ ${f}`));
+      if (!accepted.length && !failed.length) out(chalk.yellow(nothing(rest)));
       if (accepted.length) await session.reload();
       return;
     }
@@ -866,8 +872,7 @@ async function memoryCommand(session: Session, args: string[]): Promise<void> {
       if (!rest.length)
         return out(chalk.red("Folosire: /amintiri respinge <slug…|toate>"));
       const gone = await rejectMemoryDrafts(session.ws, which(rest));
-      if (!gone.length)
-        return out(chalk.yellow("  Nicio ciornă cu numele ăsta."));
+      if (!gone.length) return out(chalk.yellow(nothing(rest)));
       return out(
         `  Respinse: ${gone.map((d) => d.slug).join(", ")}`,
         chalk.dim(
