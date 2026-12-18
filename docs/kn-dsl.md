@@ -687,6 +687,10 @@ Reguli de încărcare:
 
 - GenesisAI pornește de la `index.kn` din rădăcina workspace-ului și urmează legăturile `file:`.
   Fișierele `.kn` pot sta oriunde, dar intră în joc doar dacă sunt legate de undeva.
+- **O legătură ruptă** e o problemă la încărcare: un `@ID` care nu duce la nicio intrare în
+  datele `🔗` sau `🛰️`, într-un apel `@ID(...)`, în `to:`, `from:`, `target:`, `listener:`,
+  `for:`, `each:` sau într-o coloană a unui rând de tabel (cheia rândului e liberă). Simbolurile
+  rezervate (§8) nu sunt id-uri.
 - **Un habitat** e un `📄` cu propriul index: un `📄` fără `➡️` la începutul unui fișier importat.
   Din titlurile și cheile `🔑` ale intrărilor lui se construiește glosarul temei.
 - `/index` arată fișierele `.kn` și `.md` nelegate de nimic și propune intrări pentru ele.

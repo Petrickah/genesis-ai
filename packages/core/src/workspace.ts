@@ -99,6 +99,19 @@ export function show(v: Value | undefined): string {
 }
 
 /** Valoarea unui atribut, dacă e șir. */
+/** Simbolurile rezervate (docs/kn-dsl.md §8): nu sunt id-uri de intrări. */
+const RESERVED = new Set([
+  "SELF",
+  "USER",
+  "INPUT",
+  "GLOBAL",
+  "HABITAT",
+  "SCENE",
+  "EVENT",
+  "JOURNAL",
+  "ARGS",
+]);
+
 export function attrText(cmd: Command, key: string): string | undefined {
   const v = getAttr(cmd, key);
   return typeof v === "string" ? v : undefined;
@@ -187,6 +200,7 @@ export class Workspace {
           `${ws.rel(ws.fileOf(cmd))}:${cmd.span?.line}: 👤(actor: @${key}) nu e un agent`,
         );
     }
+    ws.checkReferences(ws.body);
     for (const entity of ws.habitatEntities)
       ws.habitats.set(entity.id, new Habitat(ws, entity));
     ws.glossary = new Glossary(
@@ -200,6 +214,47 @@ export class Workspace {
       })),
     );
     return ws;
+  }
+
+  /**
+   * Legăturile rupte: un `@ID` care nu duce nicăieri. Se uită unde un id trebuie să fie o
+   * intrare: datele `🔗` și `🛰️`, apelurile `@ID(...)`, destinatarii și țintele (`to:`,
+   * `from:`, `target:`, `listener:`, `for:`, `each:`) și valorile din rândurile unui tabel
+   * (în afară de cheie). Simbolurile rezervate (§8) și `@ARGS` nu sunt id-uri.
+   */
+  private checkReferences(
+    nodes: readonly Node[],
+    seen = new Set<Node>(),
+  ): void {
+    const ATTRS = new Set(["to", "from", "target", "listener", "for", "each"]);
+    const report = (node: Node, value: unknown, what: string) => {
+      if (!isRef(value)) return;
+      const id = value.ref[0]!;
+      if (RESERVED.has(id) || this.entities.has(id) || this.agents.has(id))
+        return;
+      this.problems.push(
+        `${this.rel(this.fileOf(node as Command))}:${node.span?.line ?? "?"}: ${what} @${id} nu există (legătură ruptă)`,
+      );
+    };
+    for (const node of nodes) {
+      if (seen.has(node)) continue;
+      seen.add(node);
+      if (node.kind === "call") {
+        report(node, node.target, "apelul");
+        continue;
+      }
+      if (node.emoji === E.link || node.emoji === E.channel)
+        for (const v of node.data ?? []) report(node, v, node.emoji);
+      for (const a of node.attrs ?? []) {
+        const key = canonicalKey(a.key);
+        if (ATTRS.has(key)) report(node, a.value, `${a.key}:`);
+        else if (node.emoji === E.row && key !== "key")
+          report(node, a.value, `${a.key}:`);
+      }
+      if (node.emoji === E.row)
+        for (const v of node.data ?? []) report(node, v, "🔹");
+      this.checkReferences(this.children(node), seen);
+    }
   }
 
   /** Corpul unei comenzi, cu tot ce a importat prin `file:`. */

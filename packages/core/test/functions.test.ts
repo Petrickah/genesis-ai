@@ -215,6 +215,38 @@ describe("funcții și tabele", () => {
     });
   });
 
+  it("o legătură spre un id care nu există e o problemă la încărcare", async () => {
+    const ws = await loadWorkspace(
+      workspace({
+        "index.kn": `📄(paper: "W", id: @W) {
+    📄(paper: "Agenți", file: "agents/")
+    🧠(concept: "Porți", id: @T_CON_PORTI) {
+        🔗(tip: "Guvernat de") [ @T_AGT_STORM, @T_AGT_NIMENI ]
+    }
+    🗂️(tabel: "Sprijin", id: @T_TAB_SPRIJIN) {
+        🔹(cheie: @LOCAL, sursa: @T_AGT_FANTOMA, prag: @INPUT)
+    }
+}
+`,
+        "agents/storm.kn": agent(
+          "Storm",
+          `    🔀(on: "INPUT") {
+        ⚓️ { ➡️ 💬(type: "Reply", to: @T_AGT_LIPSA) { 📝[ "x" ] } }
+    }
+`,
+        ),
+      }),
+    );
+    assert.deepEqual(
+      ws.problems.map((p) => p.replace(/^.*?: /, "")).sort(),
+      [
+        "sursa: @T_AGT_FANTOMA nu există (legătură ruptă)",
+        "to: @T_AGT_LIPSA nu există (legătură ruptă)",
+        "🔗 @T_AGT_NIMENI nu există (legătură ruptă)",
+      ].sort(),
+    );
+  });
+
   it("RECALL aduce un tabel cu numele agenților, nu cu id-urile lor", async () => {
     const ws = await loadWorkspace(
       workspace({
