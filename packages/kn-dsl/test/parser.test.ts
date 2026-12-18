@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  canonicalKey,
   getAttr,
   getId,
   KnSyntaxError,
@@ -90,8 +91,48 @@ describe("forma unei comenzi", () => {
     const [call] = parse("➡️ @NEX_FRG_GRILL").body as Node[];
     assert.deepEqual(stripSpans(call), {
       kind: "call",
+      step: true,
       target: { ref: ["NEX_FRG_GRILL"] },
     });
+  });
+
+  it("un apel are argumente; fără ➡️, e un șablon desfăcut pe loc", () => {
+    const [step, include] = parse(
+      '➡️ @F(unghi: "rece", n: 2)\n@F(fiecare: @TAB)',
+    ).body as Node[];
+    assert.deepEqual(stripSpans(step), {
+      kind: "call",
+      step: true,
+      target: { ref: ["F"] },
+      args: [
+        { key: "unghi", value: "rece" },
+        { key: "n", value: 2 },
+      ],
+    });
+    assert.deepEqual(stripSpans(include), {
+      kind: "call",
+      step: false,
+      target: { ref: ["F"] },
+      args: [{ key: "fiecare", value: { ref: ["TAB"] } }],
+    });
+    assertRoundTrip('➡️ @F(unghi: "rece", n: 2)\n@F(fiecare: @TAB)\n@G()');
+    // o referință goală, fără ➡️ și fără ( ), nu e o comandă
+    assert.throws(() => parse("@F"), KnSyntaxError);
+  });
+
+  it("cheile se citesc în oricare limbă, cu sau fără diacritice", () => {
+    const cmd = first('⚓️(eveniment: "X", condiție: @A == 1)');
+    assert.equal(getAttr(cmd, "event"), "X");
+    assert.deepEqual(getAttr(cmd, "condition"), {
+      op: "==",
+      left: { ref: ["A"] },
+      right: 1,
+    });
+    assert.equal(canonicalKey("Conditie"), "condition");
+    assert.equal(canonicalKey("de-la"), "from");
+    assert.equal(canonicalKey("prag"), "prag");
+    // în fișier rămâne cum a fost scris
+    assertRoundTrip('⚓️(eveniment: "X", condiție: @A == 1)');
   });
 
   it('textul """...""" e dedentat și se scrie înapoi la fel', () => {

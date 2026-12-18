@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  canonicalKey,
   getAttr,
   normalizeEmoji,
   print,
@@ -604,7 +605,7 @@ export function newOnly(
     for (const a of cmd.attrs ?? [])
       leaves(a.value, (t) => {
         texts.add(normalize(t));
-        if (a.key === "condition") conditions.push(normalize(t));
+        if (canonicalKey(a.key) === "condition") conditions.push(normalize(t));
       });
     const emoji = normalizeEmoji(cmd.emoji);
     if (emoji === "🧩") stance = true;

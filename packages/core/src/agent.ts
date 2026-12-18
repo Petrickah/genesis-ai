@@ -1,4 +1,5 @@
 import {
+  canonicalKey,
   getAttr,
   getId,
   isRef,
@@ -133,7 +134,7 @@ function isInheritance(cmd: Command): boolean {
 function signature(cmd: Command): string | null {
   if (cmd.emoji === E.state) return `${E.state}:${attrText(cmd, "set") ?? ""}`;
   if (getId(cmd) || isRule(cmd) || cmd.emoji === E.anchor) return null;
-  return `${cmd.emoji}:${cmd.attrs?.[0]?.key ?? ""}`;
+  return `${cmd.emoji}:${canonicalKey(cmd.attrs?.[0]?.key ?? "")}`;
 }
 
 function declarationsOf(

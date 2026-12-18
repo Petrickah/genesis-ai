@@ -1,4 +1,4 @@
-// Runtime-ul KN-DSL v0.2 (docs/kn-dsl.md §5): behavior tree pe AST.
+// Runtime-ul KN-DSL v0.3 (docs/kn-dsl.md §5): behavior tree pe AST.
 //
 // - pașii ➡️ dintr-un corp rulează în ordine, până la primul eșec (sequence);
 // - 🔀 rulează doar prima ancoră ⚓️ potrivită (selector);
@@ -8,13 +8,14 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  canonicalKey,
   expr as printExpr,
   getAttr,
   isRef,
+  type Call,
   type Command,
   type Expr,
   type Node,
-  type Ref,
 } from "@genesis/kn-dsl";
 import { Agent, isRule } from "./agent.ts";
 import type { ChatMessage, LlmProvider } from "./llm.ts";
@@ -488,7 +489,9 @@ export class Runtime {
   private async steps(nodes: Node[], ctx: Ctx): Promise<Status> {
     for (const node of nodes) {
       if (node.kind === "call") {
-        if ((await this.call(node.target, ctx)) === "failure") return "failure";
+        // un apel fără ➡️ s-a desfăcut deja la încărcare
+        if (node.step && (await this.call(node, ctx)) === "failure")
+          return "failure";
       } else if (node.step) {
         if ((await this.step(node, ctx)) === "failure") return "failure";
       }
@@ -533,8 +536,8 @@ export class Runtime {
         // atributele în afară de event/listener sunt datele evenimentului: target: @X → @EVENT::@TARGET
         const payload: Record<string, StateValue> = {};
         for (const a of cmd.attrs ?? []) {
-          if (a.key === "event" || a.key === "listener" || a.key === "max")
-            continue;
+          const k = canonicalKey(a.key);
+          if (k === "event" || k === "listener" || k === "max") continue;
           const v = this.evaluate(a.value, ctx);
           if (v !== undefined) payload[a.key.toUpperCase()] = v;
         }
@@ -577,9 +580,9 @@ export class Runtime {
     return this.nested(ctx, () => this.steps(this.ws.children(cmd), ctx));
   }
 
-  /** `➡️ @ID`: rulează pașii unui fragment (sau ai unui agent). */
-  private async call(target: Ref, ctx: Ctx): Promise<Status> {
-    const id = target.ref.at(-1)!;
+  /** `➡️ @ID(arg: ...)`: rulează pașii unui fragment (sau ai unui agent). */
+  private async call(node: Call, ctx: Ctx): Promise<Status> {
+    const id = node.target.ref.at(-1)!;
     const entity = this.ws.entities.get(id);
     if (!entity) {
       this.log(ctx, `➡️ @${id} ✗ (nu există)`);
@@ -587,7 +590,18 @@ export class Runtime {
     }
     const agent = this.ws.agentOf(entity.cmd);
     if (agent) return this.runAgent(agent, ctx);
-    this.log(ctx, `➡️ @${id}`);
+    // cu argumente: o copie a fragmentului, cu @ARGS::@NUME înlocuit
+    let body = this.ws.children(entity.cmd);
+    if (node.args) {
+      const problems: string[] = [];
+      body = this.ws.instantiate(node, problems);
+      this.log(
+        ctx,
+        `➡️ @${id}(${node.args.map((a) => `${a.key}: ${shorten(printExpr(a.value), 40)}`).join(", ")})`,
+      );
+      for (const p of problems) this.log(ctx, `⚠ ${p}`);
+      if (problems.length) return "failure";
+    } else this.log(ctx, `➡️ @${id}`);
     // un fragment din corpul (sau rolul) unui agent vorbește cu vocea lui, de oriunde e chemat
     const speaker = this.ws.speakerOf(id);
     const inner: Ctx = speaker
@@ -597,9 +611,7 @@ export class Runtime {
     const where = ctx.run.where;
     if (entity.cmd.emoji === E.paper) ctx.run.where = titleOf(entity.cmd);
     try {
-      return await this.nested(inner, () =>
-        this.steps(this.ws.children(entity.cmd), inner),
-      );
+      return await this.nested(inner, () => this.steps(body, inner));
     } finally {
       ctx.run.where = where;
     }
@@ -778,9 +790,22 @@ export class Runtime {
 
   private subscribers(listener: string): Agent[] {
     const channel = this.ws.entities.get(listener);
-    return (channel?.cmd.data ?? [])
-      .map((v) => (isRef(v) ? this.ws.agents.get(v.ref.at(-1)!) : undefined))
-      .filter((a): a is Agent => !!a);
+    // un tabel în listă: agenții din cheile rândurilor lui
+    return [
+      ...new Set(
+        (channel?.cmd.data ?? [])
+          .flatMap((v) => {
+            if (!isRef(v)) return [];
+            const id = v.ref.at(-1)!;
+            const table = this.ws.entities.get(id);
+            return table && this.ws.isTable(id)
+              ? this.ws.rowsOf(table.cmd).map((r) => r.key)
+              : [id];
+          })
+          .map((id) => this.ws.agents.get(id))
+          .filter((a): a is Agent => !!a),
+      ),
+    ];
   }
 
   /** O regulă: `⚓️` (condiția decide) sau `🔀` (prima ancoră potrivită). */
@@ -1323,9 +1348,10 @@ export class Runtime {
     const name = (attrText(cmd, "op") ?? "").toUpperCase();
     const args: Record<string, StateValue> = {};
     for (const a of cmd.attrs ?? []) {
-      if (a.key === "op") continue;
+      const k = canonicalKey(a.key);
+      if (k === "op") continue;
       const v = this.evaluate(a.value, ctx);
-      if (v !== undefined) args[a.key] = v;
+      if (v !== undefined) args[k] = v;
     }
     const handler = ops.get(name) ?? (await this.loadOp(name, ctx));
     if (!handler) {
@@ -1462,8 +1488,32 @@ export class Runtime {
       return this.state.get(ctx.scope ?? "")?.get(head) ?? head;
     }
     if (head === "EVENT") return ctx.event?.[rest.join("::").toUpperCase()];
+    if (this.ws.isTable(head)) return this.lookup(head, rest, ctx);
     const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
     return this.state.get(owner)?.get(rest.join("::"));
+  }
+
+  /**
+   * `@TABEL::@CHEIE::@COLOANĂ`. Cheia se scrie direct (`@GEN_AGT_BEAST`) sau e o valoare
+   * din execuție (`@TABEL::@EVENT::@FROM::@UNGHI`). Fără coloană: `true` dacă rândul există.
+   */
+  private lookup(
+    table: string,
+    rest: string[],
+    ctx: Ctx,
+  ): StateValue | undefined {
+    let row = this.ws.row(table, rest[0]!);
+    let column = rest.slice(1);
+    for (let j = 1; !row && j <= rest.length; j++) {
+      const key = this.resolve(rest.slice(0, j), ctx);
+      if (key === undefined) continue;
+      row = this.ws.row(table, String(key));
+      column = rest.slice(j);
+    }
+    if (!row) return undefined;
+    if (!column.length) return true;
+    const value = getAttr(row.cmd, column.join("::"));
+    return value === undefined ? undefined : this.evaluate(value, ctx);
   }
 
   // ── Potrivire după sens (≈) ───────────────────────────────────────────

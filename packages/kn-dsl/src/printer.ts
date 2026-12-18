@@ -1,5 +1,6 @@
 import {
   isRef,
+  type Call,
   type Command,
   type Expr,
   type Node,
@@ -45,7 +46,7 @@ function nodeLines(node: Node, indent: string): string[] {
   const before = (node.comments?.before ?? []).map((c) => comment(c, indent));
   const lines =
     node.kind === "call"
-      ? [`${indent}➡️ ${ref(node.target)}`]
+      ? [indent + callText(node, indent)]
       : commandLines(node, indent);
   const after = node.comments?.after;
   if (after !== undefined) {
@@ -53,6 +54,14 @@ function nodeLines(node: Node, indent: string): string[] {
     lines[last] = `${lines[last]}  ${after ? `# ${after}` : "#"}`;
   }
   return [...before, ...lines];
+}
+
+/** `➡️ @F(a: 1)` sau `@F(a: 1)`. */
+function callText(call: Call, indent: string): string {
+  const args = call.args
+    ? `(${call.args.map((a) => `${a.key}: ${expr(a.value, indent)}`).join(", ")})`
+    : "";
+  return `${call.step ? "➡️ " : ""}${ref(call.target)}${args}`;
 }
 
 function commandLines(cmd: Command, indent: string): string[] {
@@ -179,7 +188,7 @@ export function outline(program: Program): string {
 }
 
 function outlineNode(node: Node, first: string, rest: string): string[] {
-  if (node.kind === "call") return [`${first}➡️ ${ref(node.target)}`];
+  if (node.kind === "call") return [first + short(callText(node, ""), 72)];
   const parts = [`${node.step ? "➡️ " : ""}${displayEmoji(node.emoji)}`];
   for (const a of node.attrs ?? [])
     parts.push(`${a.key}: ${short(expr(a.value))}`);

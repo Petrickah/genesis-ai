@@ -6,7 +6,8 @@
 > Exemple complete: [`docs/examples/`](examples/).
 >
 > **Nou în v0.3:** operatorul `≈` (potrivire după sens, §2), biletele `💬(type: "Note")` și
-> `📡(max: N)` (§5, „Bilete”). Programele v0.2 rulează neschimbate.
+> `📡(max: N)` (§5, „Bilete”), funcțiile (fragmente cu parametri) și tabelele (§5), cheile
+> scrise în română (§4). Programele v0.2 rulează neschimbate.
 >
 > **Prima dată aici?** Începe cu [§11, ghidul](#11-ghid-un-program-de-la-zero): un program
 > scris pas cu pas, apoi cum ții lucrurile în cât mai puține fișiere.
@@ -42,6 +43,7 @@ Reguli:
 - **Primul atribut numește comanda**, prin convenție: `👤(agent: "Magneto", ...)`, `🧠(concept: "The Cradle", ...)`.
 - **`id: @NUME` declară un identificator** la care se pot referi alte comenzi.
 - **Cheile nu țin cont de majuscule**: `ID`, `Id` și `id` sunt același lucru. În exemple folosim litere mici.
+  Cheile pe care le folosește interpretorul se pot scrie și în română: `condiție:` = `condition:` (§4).
 - **Comentariile încep cu `#`** și țin până la capătul rândului. `#` nu se folosește pentru altceva.
 - **Liniile `%%` sunt ignorate**, ca fișierele să poată sta și în notițe Obsidian.
 
@@ -104,7 +106,10 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 - **Fără `➡️`**: comanda face parte din **identitate**: ce știe, ce este și cum se poartă agentul.
   Nu rulează.
 - **Cu `➡️`**: comanda e un **pas**. Pașii dintr-un corp rulează în ordine, ca un `sequence`.
-- **`➡️ @ID`** rulează pașii unui fragment `📑` (ca un apel de funcție).
+- **`➡️ @ID`** rulează pașii unui fragment `📑` (ca un apel de funcție); cu argumente,
+  `➡️ @ID(unghi: "rece")`.
+- **`@ID(...)` fără `➡️`** pune conținutul fragmentului chiar acolo, la încărcare: un șablon
+  (vezi „Funcții” în §5).
 - **`➡️` în fața unui `👤` sau `📄`** înseamnă că acel agent sau scenariu pornește când e încărcat.
   Un `👤` fără `➡️` e doar un șablon sau o descriere.
 
@@ -117,7 +122,10 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 | 📄    | paper       | `paper`, `id`                          | o foaie albă: namespace pentru orice (concepte, fragmente, agenți); indexul unui habitat |
 | 🧠    | concept     | `concept`, `id`                        | o unitate atomică de cunoaștere                                                   |
 | 👤    | agent       | `agent` / `template` / `actor`, `id`, `model`, `temperature`, date: alias-uri | un agent: identitate + pași + reguli; cu `actor: @ID`, rolul lui într-o scenă |
-| 📑    | fragment    | `fragment`, `id`, `source`             | un bloc cu nume: date (ex. dintr-o sursă) și/sau pași refolosibili                |
+| 📑    | fragment    | `fragment`, `id`, `source`             | un bloc cu nume: date (ex. dintr-o sursă) și/sau pași refolosibili; cu parametri, o funcție |
+| 📥    | parametru   | `param`, `value`, date: alte nume      | un parametru al fragmentului-părinte (`value:` = valoarea implicită)              |
+| 🗂️    | tabel       | `table`, `id`                          | rânduri `🔹`, căutate după cheie (§5)                                              |
+| 🔹    | rând        | `key`, coloanele ca atribute, date     | un rând al tabelului-părinte                                                      |
 | 🔑    | chei        | (date: `[ @Termen, ... ]`)             | termenii de glosar ai comenzii-părinte                                            |
 | 📝    | descriere   | `type` (opțional)                      | „hârtie și creion”: text despre părinte; într-un `💬`, instrucțiuni pentru LLM    |
 | 📂    | conținut    | `content`                              | text exact; într-un `💬`, chiar cuvintele spuse                                   |
@@ -149,6 +157,43 @@ Cele din proiectul vechi:
 | 🛡️    | `security`                                        |
 
 Regula de extindere: **o fațetă nouă nu cere cod. O comandă de nucleu nouă cere cod în runtime.**
+
+### Cheile, în oricare limbă
+
+Cheile pe care le citește interpretorul au și un nume în română. Se scriu cu sau fără diacritice
+și înseamnă exact același lucru; în fișier rămân cum le-ai scris:
+
+```kn
+⚓️(eveniment: "COUNCIL", condiție: @INPUT ≈ "o decizie grea") {
+    ➡️ 💬(tip: "Note", către: @GEN_AGT_CYPHER) { 📝[ "Biletul tău." ] }
+}
+```
+
+| Cheie       | În română        | Cheie         | În română          |
+| ----------- | ---------------- | ------------- | ------------------ |
+| `paper`     | `foaie`          | `event`       | `eveniment`        |
+| `template`  | `șablon`         | `condition`   | `condiție`         |
+| `actor`     | `rol`            | `anchor`      | `ancoră`           |
+| `table`     | `tabel`          | `on`          | `la`               |
+| `key`       | `cheie`          | `listener`    | `canal`            |
+| `each`      | `fiecare`        | `set`         | `variabilă`        |
+| `param`     | `parametru`      | `value`       | `valoare`          |
+| `file`      | `fișier`         | `target`      | `țintă`            |
+| `source`    | `sursă`          | `query`       | `căutare`          |
+| `type`      | `tip`            | `limit`       | `limită`           |
+| `to`        | `către`          | `op`          | `operație`         |
+| `from`      | `de_la`, `din`   | `content`     | `conținut`         |
+| `intent`    | `intenție`       | `stance`      | `atitudine`        |
+| `critical`  | `critic`         | `part`        | `parte`            |
+| `status`    | `stare`          | `temperature` | `temperatură`      |
+
+`agent`, `concept`, `fragment`, `id`, `model`, `max` și `format` se scriu la fel în ambele limbi.
+Două chei care spun același lucru în aceeași comandă (`event:` și `eveniment:`) apar ca problemă
+la încărcare.
+
+Cheile pe care le inventezi tu (coloanele unui tabel, parametrii unei funcții) nu au un sens
+cunoscut de interpretor. Celelalte nume ale lor le declari tu, în fragment:
+`📥(param: "prag") [ "threshold", "stage" ]`.
 
 ### Atributul `file:`
 
@@ -519,6 +564,75 @@ un `🔀` cu ancore pe rând ține loc de `if / else if / else`. Ultima ancoră,
 
 Fără `🔀`, ancorele sunt independente: dacă două se potrivesc, rulează amândouă.
 
+### Funcții: fragmente cu parametri
+
+Un fragment `📑` e o funcție. Parametrii lui se citesc cu `@ARGS::@NUME`, ca datele unui
+eveniment cu `@EVENT::@CHEIE`, iar apelul îi dă valori: `@F(nume: valoare)`. Regula de la §3
+rămâne:
+
+- **`➡️ @F(...)`** face: rulează pașii fragmentului acum, cu argumentele date. Un argument
+  poate fi o expresie de execuție (`cine: @EVENT::@FROM`).
+- **`@F(...)` fără `➡️`** descrie: la încărcare, conținutul fragmentului se copiază în locul
+  apelului, cu argumentele puse. Poate fi orice: reguli `⚓️`, fațete, stare. Așa scrii o dată
+  o regulă pe care o au mai mulți agenți.
+
+```kn
+📑(fragment: "Membru al ședinței", id: @KRK_FRG_MEMBRU) {
+    📥(param: "prag") [ "threshold", "stage" ]       # alte nume pentru același parametru
+    📥(param: "unghi", value: "Din perspectiva ta.")  # cu valoare implicită
+    ⚓️(event: "COUNCIL", condition: @INPUT ≈ @ARGS::@PRAG) {
+        ➡️ 💬(type: "Note", to: @GEN_AGT_CYPHER) {
+            📝[ "Biletul tău pentru Cypher: 2-3 fraze.", @ARGS::@UNGHI ]
+        }
+    }
+}
+
+👤(actor: @GEN_AGT_SEBASTIAN_SHAW) {
+    @KRK_FRG_MEMBRU(prag: "bani, profit", unghi: "Fă calculul la rece.")
+}
+```
+
+- **Parametrii `📥`** sunt opționali. Când există, un argument necunoscut, unul lipsă (fără
+  `value:`) sau un `@ARGS::@X` nedat apar ca problemă la încărcare. Datele lui `📥` sunt alte
+  nume ale parametrului, în orice limbă: `stage: "..."` ajunge la `@ARGS::@PRAG`.
+- **Textul nu are nevoie de interpolare:** într-un `📝[ ]`, fiecare element e o instrucțiune,
+  deci `@ARGS::@UNGHI` intră ca încă un rând.
+- **Un fragment-șablon nu rulează singur** și nu intră în identitatea agentului în care stă:
+  regulile lui devin active doar în copiile făcute de apeluri.
+- **`/dry` și `/trace`** văd regulile deja desfăcute: trierea `≈` le judecă pe toate într-un apel,
+  ca înainte. Un fragment care se cheamă pe sine e oprit, cu o problemă la încărcare.
+
+### Tabele
+
+Un tabel `🗂️` asociază chei (agenți, concepte, texte) cu valori. Fiecare rând e o comandă `🔹`,
+iar coloanele sunt atributele ei:
+
+```kn
+🗂️(table: "Membrii ședinței", id: @KRK_TAB_SEDINTA) {
+    🔹(key: @GEN_AGT_EXODUS, prag: "a renunța la principii, loialitate", unghi: "Apără fundamentele.")
+    🔹(key: @GEN_AGT_BEAST, prag: "alegeri tehnice, limbaj, arhitectură", unghi: "Cântărește tehnic.")
+}
+```
+
+Ce poți face cu el:
+
+1. **O funcție pe fiecare rând:** `@KRK_FRG_MEMBRU(each: @KRK_TAB_SEDINTA)`. Fragmentul se
+   desface o dată pe rând, cu `@ARGS` = rândul (inclusiv `@ARGS::@KEY`). Când cheia e un
+   agent, copia devine rolul lui (`👤(actor: @KEY)`), deci regulile sunt ale agentului.
+   Coloanele pe care fragmentul nu le declară sunt ignorate: același tabel poate servi mai multe
+   funcții. Cu `➡️`, rândurile rulează pe rând, fiecare cu vocea agentului din cheie.
+2. **Abonații unui canal:** `🛰️(listener: ..., id: ...) [ @KRK_TAB_SEDINTA ]` = agenții din
+   cheile rândurilor.
+3. **O căutare:** `@KRK_TAB_SEDINTA::@GEN_AGT_BEAST::@UNGHI` dă o celulă. Cheia poate veni din
+   execuție: `@KRK_TAB_SEDINTA::@EVENT::@FROM::@UNGHI` (cine a scris) sau `@TAB::@SELF::@MOMENT::@PAS`
+   (o variabilă). Fără coloană, `@TAB::@CHEIE` e `true` dacă rândul există. Așa scrii un switch
+   pe valoare fără un lanț de `⚓️(condition: @X == ...)`.
+4. **Pentru LLM:** `🧬(op: "RECALL", target: @TAB)` pune rândurile în `Date.context`, cu numele
+   agenților și ale intrărilor, nu cu id-urile lor.
+
+Un tabel nu ar trebui să repete ce stă deja altundeva: dacă legăturile „Guvernează” sunt scrise
+cu `🔗` în fișe, un tabel cu aceleași legături ar fi a doua sursă de adevăr.
+
 ## 6. Workspace, habitate și fișiere markdown
 
 Un workspace e un dosar cu fișiere `.kn` și `.md`. Fișierele `.kn` sunt **harta**: cine există,
@@ -606,7 +720,8 @@ echivalentă, cu un obiect pe comandă. Forma JSON e chiar AST-ul parserului:
 | `95`, `true`             | număr, boolean                                             |
 | `@A::@B`                 | `{ "ref": ["A", "B"] }`                                    |
 | `@A > 90 and not @B`     | `{ "op": "and", "args": [...] }`, `{ "op": ">", "left", "right" }`, `{ "op": "not", "arg" }` |
-| `➡️ @F`                  | `{ "kind": "call", "target": { "ref": ["F"] } }`           |
+| `➡️ @F`                  | `{ "kind": "call", "step": true, "target": { "ref": ["F"] } }` |
+| `@F(a: 1)`               | `{ "kind": "call", "step": false, "target": ..., "args": [{ "key": "a", "value": 1 }] }` |
 
 - **KN → JSON** face parserul (`parse`). În consolă: `/parse <fișier> json`.
 - **JSON → KN** face printerul (`print`). E un drum mecanic, pentru că fiecare câmp are un
@@ -787,6 +902,7 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 | `@SCENE`   | momentele rulării curente (pentru `RECALL`)   |
 | `@EVENT`   | evenimentul care a trezit regula; `@EVENT::@CHEIE` îi citește datele |
 | `@JOURNAL` | jurnalul sesiunii (pentru `RECALL`, `has`, `~`) |
+| `@ARGS`    | argumentele unui apel, într-un fragment: `@ARGS::@NUME` |
 
 ## 9. Diferențe față de fișierele vechi
 
@@ -819,6 +935,11 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
   `/prompt` îl arată.
 - `≈` judecă potrivirea după sens cu un LLM, dar ramura o alege tot arborele: nu există un
   agent-arbitru care să decidă cine vorbește.
+- Funcția e un `📑` cu parametri, nu un concept: `🧠` rămâne cunoaștere (glosar, `RECALL`), iar
+  un concept își poate purta funcțiile în corpul lui. Cu `➡️` un apel rulează, fără `➡️` se
+  desface la încărcare.
+- Cheile interpretorului au și nume în română; cele inventate de tine își declară singure
+  celelalte nume (`📥`).
 
 ## 11. Ghid: un program de la zero
 
@@ -934,7 +1055,8 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 | un semnal către mai mulți agenți            | un canal `🛰️` și `➡️ 📡(event: ..., listener: ...)`           | §5          |
 | mai multe păreri, adunate într-un răspuns   | `📡(..., max: N)` și `💬(type: "Note", to: ...)`              | §5, Bilete  |
 | o poveste în etape                          | o stare `📌` a scenei și reguli cu `@SELF::@STAGE`            | §5          |
-| pași folosiți în mai multe locuri           | `📑(fragment: ..., id: @F)` și `➡️ @F`                        | §3          |
+| pași folosiți în mai multe locuri           | `📑(fragment: ..., id: @F)` și `➡️ @F(arg: ...)`              | §5, Funcții |
+| aceeași regulă la mai mulți agenți          | un `📑` cu `@ARGS`, un tabel `🗂️` și `@F(each: @TAB)`         | §5, Tabele  |
 | un calcul sau un efect în afara conversației | `➡️ 🧬(op: "NUME")` și `ops/nume.ts`                         | §7          |
 | să continui a doua zi                       | `/session save`, apoi `/session load`                         | §5          |
 
@@ -957,53 +1079,63 @@ dosar oriunde, deci gruparea nu schimbă ce face programul. Regula: **un fișier
 **1. Concepte mici din aceeași temă: un singur fișier.** Ca `Studiu` de la pasul 2: mai multe
 `🧠` într-un `📄`. Glosarul și `RECALL` le văd la fel, oricum ar fi împărțite.
 
-**2. Un mecanism care atinge mulți agenți: o scenă cu roluri.** O ședință nu se scrie în fișa
-fiecărui membru, ci într-un singur fișier, unde fiecare membru are un rol `👤(actor: @ID)`.
-Regulile unui rol ascultă mereu, ca ale agentului (§5), iar promptul vine tot din fișa lui:
+**2. Un mecanism care atinge mulți agenți: o scenă cu roluri.** O regulă a unui agent nu
+trebuie scrisă în fișa lui: poate sta într-o scenă, în rolul lui, `👤(actor: @ID)`. Regulile
+unui rol ascultă mereu, ca ale agentului (§5), iar promptul vine tot din fișa lui:
 
 ```kn
-# sedinta.kn: canalul și ce face fiecare membru, într-un loc
-📄(paper: "Ședința", id: @PAP_SEDINTA) {
-    🛰️(listener: "Ședința", id: @LST_SEDINTA) [ @AGT_STORM, @AGT_MAGNETO ]
+# Wade închide orice ședință, fără să-i atingi fișa
+👤(actor: @AGT_WADE) {
+    ⚓️(event: "COUNCIL_END") {
+        ➡️ 💬(type: "Reply", to: @USER) { 📝[ "Gluma ședinței: o singură replică." ] }
+    }
+}
+```
 
-    👤(actor: @AGT_STORM) {
-        ⚓️(event: "COUNCIL", condition: @INPUT ≈ "echipă, oameni, conflict între colegi") {
-            ➡️ 💬(type: "Note", to: @AGT_CYPHER) {
-                📝[ "Biletul tău: 2-3 fraze, din perspectiva ta: ce simt oamenii." ]
+**3. Roluri care seamănă: o funcție și un tabel.** Când mai mulți agenți au aceeași regulă și
+diferă doar câteva valori, regula se scrie o dată, ca funcție, iar valorile stau într-un tabel:
+
+```kn
+# sedinta.kn: toată ședința, într-un loc
+📄(paper: "Ședința", id: @PAP_SEDINTA) {
+    🗂️(tabel: "Membrii", id: @TAB_MEMBRI) {
+        🔹(cheie: @AGT_STORM, prag: "echipă, oameni, conflict între colegi", unghi: "Ce simt oamenii.")
+        🔹(cheie: @AGT_MAGNETO, prag: "o decizie de putere, a nu ceda", unghi: "Ce nu se negociază.")
+    }
+    🛰️(canal: "Ședința", id: @LST_SEDINTA) [ @TAB_MEMBRI ]
+
+    📑(fragment: "Membru", id: @FRG_MEMBRU) {
+        ⚓️(eveniment: "COUNCIL", condiție: @INPUT ≈ @ARGS::@PRAG) {
+            ➡️ 💬(tip: "Note", către: @AGT_CYPHER) {
+                📝[ "Biletul tău: 2-3 fraze, din perspectiva ta.", @ARGS::@UNGHI ]
             }
         }
     }
-    👤(actor: @AGT_MAGNETO) {
-        ⚓️(event: "COUNCIL", condition: @INPUT ≈ "o decizie de putere, a nu ceda, a negocia") {
-            ➡️ 💬(type: "Note", to: @AGT_CYPHER) {
-                📝[ "Biletul tău: 2-3 fraze, din perspectiva ta: ce nu se negociază." ]
-            }
-        }
-    }
+    @FRG_MEMBRU(fiecare: @TAB_MEMBRI)
+
     # Wade nu e în canal: COUNCIL_END pleacă spre toți
-    👤(actor: @AGT_WADE) {
-        ⚓️(event: "COUNCIL_END") {
-            ➡️ 💬(type: "Reply", to: @USER) {
-                📝[ "Gluma ședinței: o singură replică." ]
-            }
+    👤(rol: @AGT_WADE) {
+        ⚓️(eveniment: "COUNCIL_END") {
+            ➡️ 💬(tip: "Reply", către: @USER) { 📝[ "Gluma ședinței: o singură replică." ] }
         }
     }
 }
 ```
 
-Un membru nou înseamnă un rând în canal și un rol, iar fișele personajelor rămân neatinse.
-Convocarea (`➡️ 📡(event: "COUNCIL", ..., max: 4)`) rămâne în ramura lui Cypher, pentru că
-face parte din `🔀(on: "INPUT")`-ul lui.
+Un membru nou înseamnă un rând în tabel; canalul și regula lui vin de acolo, iar fișa
+personajului rămâne neatinsă. Convocarea (`➡️ 📡(event: "COUNCIL", ..., max: 4)`) rămâne în
+ramura lui Cypher, pentru că face parte din `🔀(on: "INPUT")`-ul lui.
 
-**3. Personaje care există doar într-o scenă: definite în scenă.** În
+**4. Personaje care există doar într-o scenă: definite în scenă.** În
 [`code_monkey.kn`](examples/scenes/code_monkey.kn), Rob și recepționera nu au fișe proprii.
 
-**4. Ce au în comun mai mulți agenți: un template.** `👤(template: ..., id: @T)` și, în fiecare
+**5. Ce au în comun mai mulți agenți: un template.** `👤(template: ..., id: @T)` și, în fiecare
 agent, `🔗(type: "Inheritance") [ @T ]` (vezi [`absurd_overdrive.kn`](examples/scenes/absurd_overdrive.kn)).
 Template-ul dă trăsăturile comune, iar agentul are prioritate. Nu pune un `🔀(on: "INPUT")` și
 în template, și în agent, din același motiv ca mai sus.
 
-**5. Pași repetați: un fragment.** `📑(fragment: ..., id: @F) { ➡️ ... }`, chemat cu `➡️ @F`.
+**6. Pași repetați: un fragment.** `📑(fragment: ..., id: @F) { ➡️ ... }`, chemat cu `➡️ @F`
+sau, cu argumente, `➡️ @F(cine: @EVENT::@FROM)`.
 
 Ce nu merită comasat:
 

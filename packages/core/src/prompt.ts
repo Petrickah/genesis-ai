@@ -2,6 +2,7 @@
 // construit determinist din șabloane, cu un bloc de date la final.
 // Comentariile, pașii ➡️ și pozițiile din fișier nu intră niciodată în prompt.
 import {
+  canonicalKey,
   getAttr,
   isRef,
   type Command,
@@ -16,6 +17,7 @@ import {
   commandsOf,
   E,
   humanize,
+  isTemplateFragment,
   show,
   titleOf,
   type Entity,
@@ -183,7 +185,7 @@ export function buildPrompt(p: PromptInput): string {
     data.context = p.context.map((e) => ({
       id: e.id,
       title: titleOf(e.cmd),
-      text: entityText(e),
+      text: entityText(e, p.ws),
     }));
   if (p.journal?.length) data.journal = p.journal;
   if (p.summary) data.summary = p.summary;
@@ -226,7 +228,12 @@ const IDENTITY: Record<string, Template> = {
       : null;
   },
   [E.concept]: (c, ws) => knowledge(c, ws),
-  [E.fragment]: (c, ws) => knowledge(c, ws),
+  // un fragment-șablon (cu parametri) e o funcție, nu ceva despre agent
+  [E.fragment]: (c, ws) => (isTemplateFragment(c) ? null : knowledge(c, ws)),
+  [E.table]: (c, ws) =>
+    `Știi tabelul „${titleOf(c)}”: ${sentence(tableText(c, ws))}`,
+  [E.row]: () => null,
+  [E.param]: () => null,
   // referințele devin nume: „Legătură (Sibling): Wuyang.”, nu id-ul
   [E.link]: (c, ws) =>
     `Legătură${attrText(c, "type") ? ` (${attrText(c, "type")})` : ""}: ${(
@@ -258,7 +265,7 @@ function identityLine(cmd: Command, ws: Workspace): string | null {
 /** Forma generică: „emoji cheie: valoare — date”. */
 function generic(cmd: Command): string {
   const attrs = (cmd.attrs ?? [])
-    .filter((a) => a.key !== "id")
+    .filter((a) => canonicalKey(a.key) !== "id")
     .map((a) => `${a.key}: ${plain(a.value as Value)}`)
     .join(", ");
   const data = cmd.data?.length ? list(cmd.data) : "";
@@ -324,7 +331,7 @@ function messageLines(message: Command): string[] {
 function tone(cmd: Command): string {
   const intent = attrText(cmd, "intent")?.toLowerCase() ?? "—";
   const extra = (cmd.attrs ?? [])
-    .filter((a) => a.key !== "intent" && a.value !== false)
+    .filter((a) => canonicalKey(a.key) !== "intent" && a.value !== false)
     .map((a) =>
       a.value === true ? a.key : `${a.key}: ${plain(a.value as Value)}`,
     );
@@ -373,8 +380,39 @@ function firstParagraph(md: string): string {
   );
 }
 
+/**
+ * Rândurile unui tabel, pe scurt: „Beast: prag: …; unghi: …”. Cheile care sunt agenți
+ * sau intrări apar cu numele lor (cu `ws`).
+ */
+export function tableText(cmd: Command, ws?: Workspace): string {
+  const name = (v: Value): string => {
+    if (!isRef(v)) return String(v);
+    const id = v.ref.at(-1)!;
+    const entity = ws?.entities.get(id);
+    return ws?.agents.get(id)?.name ?? (entity ? titleOf(entity.cmd) : show(v));
+  };
+  return commandsOf(cmd.body ?? [])
+    .filter((c) => c.emoji === E.row)
+    .map((row) => {
+      const key = getAttr(row, "key");
+      const cols = (row.attrs ?? [])
+        .filter((a) => canonicalKey(a.key) !== "key")
+        .map(
+          (a) =>
+            `${a.key}: ${typeof a.value === "object" && !isRef(a.value) ? "…" : name(a.value)}`,
+        );
+      const data = row.data?.length
+        ? ` [${row.data.map(name).join(", ")}]`
+        : "";
+      return `${key === undefined ? "—" : typeof key === "object" && !isRef(key) ? "…" : name(key)}: ${cols.join("; ")}${data}`;
+    })
+    .join(" | ");
+}
+
 /** Textul unei intrări, ca în `Date.context`. */
-export function entityText(e: Entity): string {
-  const text = e.content ?? describe(e.cmd);
+export function entityText(e: Entity, ws?: Workspace): string {
+  const text =
+    e.content ??
+    (e.cmd.emoji === E.table ? tableText(e.cmd, ws) : describe(e.cmd));
   return text.length > MAX_CONTENT ? `${text.slice(0, MAX_CONTENT)}…` : text;
 }

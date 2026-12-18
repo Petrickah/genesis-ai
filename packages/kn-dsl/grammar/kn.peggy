@@ -132,9 +132,14 @@ Command
       return node;
     }
 
-// `➡️ @ID`: rulează un fragment
+// `➡️ @ID(arg: valoare)`: rulează un fragment; fără ➡️, `@ID(arg: valoare)` îl desface pe loc
 Call
-  = Step target:Path { return { kind: "call", target, span: span() }; }
+  = step:Step? target:Path args:(_ @Attrs)? &{ return step !== null || args !== null; } {
+      const node = { kind: "call", step: step !== null, target };
+      if (args !== null) node.args = args;
+      node.span = span();
+      return node;
+    }
 
 Step
   = "➡" VS? _

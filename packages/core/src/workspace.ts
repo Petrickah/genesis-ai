@@ -2,12 +2,16 @@ import { existsSync, statSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import {
+  canonicalKey,
   getAttr,
   getId,
   isRef,
   KnSyntaxError,
   parse,
+  type Attribute,
+  type Call,
   type Command,
+  type Expr,
   type Node,
   type Value,
 } from "@genesis/kn-dsl";
@@ -36,7 +40,38 @@ export const E = {
   link: "🔗",
   tone: "🎭",
   music: "🎵",
+  table: "🗂",
+  row: "🔹",
+  param: "📥",
 } as const;
+
+/** Cât de adânc se pot chema fragmentele unele pe altele la desfacere. */
+const MAX_EXPANSION = 16;
+
+/** Un rând de tabel: `🔹(key: @K, coloană: valoare) [ date ]`. */
+export interface Row {
+  /** Cheia: id-ul referit (`@K` → `K`) sau textul. */
+  key: string;
+  cmd: Command;
+}
+
+/** Valorile parametrilor unui apel, după numele canonic al parametrului. */
+interface Bound {
+  values: Map<string, Expr>;
+  /** Alias → numele parametrului (din `📥(param: "prag") [ "threshold" ]`). */
+  names: Map<string, string>;
+}
+
+/** Un fragment-șablon: are parametri `📥` sau citește `@ARGS`. Nu descrie agentul. */
+export function isTemplateFragment(cmd: Command): boolean {
+  return (
+    cmd.emoji === E.fragment &&
+    ((cmd.body ?? []).some(
+      (n) => n.kind === "command" && n.emoji === E.param,
+    ) ||
+      JSON.stringify(cmd.body ?? []).includes('"ARGS"'))
+  );
+}
 
 /** O comandă cu `id`: poate fi referită cu `@ID` de oriunde din workspace. */
 export interface Entity {
@@ -128,6 +163,8 @@ export class Workspace {
   /** Agentul în al cărui corp (sau rol) e declarată o entitate: cine vorbește în fragmentele ei. */
   private readonly speakers = new Map<string, string>();
   private readonly habitatEntities: Entity[] = [];
+  /** Comenzile cu `id`, înainte de înregistrare: fragmentele și tabelele chemate la desfacere. */
+  private readonly defs = new Map<string, Command>();
 
   private constructor(root: string) {
     this.root = root;
@@ -141,6 +178,8 @@ export class Workspace {
       return ws;
     }
     ws.body = await ws.loadFile(index, []);
+    ws.collect(ws.body);
+    ws.body = ws.expandNodes(ws.body, index, []);
     ws.register(ws.body, null, null);
     for (const [cmd, key] of ws.pendingActors) {
       if (!ws.agents.has(key))
@@ -187,6 +226,45 @@ export class Workspace {
   /** Rolurile unui agent în scene (`👤(actor: @ID) { ... }`), în ordinea din fișiere. */
   rolesOf(agent: Agent): Command[] {
     return this.roles.get(agent.key) ?? [];
+  }
+
+  /** Rândurile unui tabel `🗂️`, în ordine. */
+  rowsOf(table: Command): Row[] {
+    return commandsOf(this.children(table))
+      .filter((c) => c.emoji === E.row)
+      .map((cmd) => {
+        const key = getAttr(cmd, "key");
+        return { key: isRef(key) ? key.ref.at(-1)! : String(key ?? ""), cmd };
+      });
+  }
+
+  /** E un tabel `🗂️(table: ..., id: @ID)`? */
+  isTable(id: string): boolean {
+    return this.entities.get(id)?.cmd.emoji === E.table;
+  }
+
+  /** Rândul cu cheia dată (fără majuscule și diacritice). */
+  row(table: string, key: string): Row | undefined {
+    const entity = this.entities.get(table);
+    if (entity?.cmd.emoji !== E.table) return undefined;
+    const rows = this.rowsOf(entity.cmd);
+    const n = normalize(key);
+    return (
+      rows.find((r) => r.key === key) ??
+      rows.find((r) => normalize(r.key) === n)
+    );
+  }
+
+  /**
+   * Un apel `➡️ @F(...)` rulat acum: pașii fragmentului, cu argumentele puse în locul
+   * lui `@ARGS`. Cu `each: @TABEL`, o dată pe rând; un rând al cărui cheie e un agent
+   * rulează ca rolul lui. `problems` primește ce nu s-a putut lega.
+   */
+  instantiate(call: Call, problems: string[]): Node[] {
+    const before = this.problems.length;
+    const nodes = this.include(call, this.root, [], true);
+    problems.push(...this.problems.splice(before));
+    return nodes;
   }
 
   /** Agentul care „deține” o entitate (un fragment din corpul sau din rolul lui). */
@@ -383,6 +461,214 @@ export class Workspace {
         `${where}: nu știu să leg «${link}» (doar .kn, .md sau un dosar)`,
       );
     }
+  }
+
+  // ── Funcții și tabele: apelurile fără ➡️ se desfac la încărcare ────────
+
+  /** Comenzile cu `id`, din tot arborele (și din importuri), înainte de desfacere. */
+  private collect(nodes: Node[]): void {
+    for (const cmd of commandsOf(nodes)) {
+      const id = getId(cmd);
+      if (id && !this.defs.has(id)) this.defs.set(id, cmd);
+      const seen = new Set<string>();
+      for (const a of cmd.attrs ?? []) {
+        const k = canonicalKey(a.key);
+        if (seen.has(k))
+          this.problems.push(
+            `${this.where(cmd)}: atributul «${a.key}» spune același lucru ca altul din aceeași comandă`,
+          );
+        seen.add(k);
+      }
+      this.collect(this.children(cmd));
+    }
+  }
+
+  private where(cmd: Command, file?: string): string {
+    return `${this.rel(file ?? this.fileOf(cmd))}:${cmd.span?.line ?? "?"}`;
+  }
+
+  /** Desface apelurile fără `➡️` dintr-o listă de noduri (și din corpurile comenzilor). */
+  private expandNodes(nodes: Node[], file: string, stack: string[]): Node[] {
+    const out: Node[] = [];
+    for (const node of nodes) {
+      if (node.kind === "call" && !node.step) {
+        out.push(...this.include(node, file, stack, false));
+        continue;
+      }
+      if (node.kind === "command") {
+        const inner = this.fileOf(node);
+        if (node.body) node.body = this.expandNodes(node.body, inner, stack);
+        const imported = this.imports.get(node);
+        if (imported)
+          this.imports.set(node, this.expandNodes(imported, inner, stack));
+      }
+      out.push(node);
+    }
+    return out;
+  }
+
+  /** Conținutul unui apel: fragmentul cu argumentele puse, o dată sau pe fiecare rând. */
+  private include(
+    call: Call,
+    file: string,
+    stack: string[],
+    asStep: boolean,
+  ): Node[] {
+    const id = call.target.ref.at(-1)!;
+    const where = `${this.rel(file)}:${call.span?.line ?? "?"}`;
+    const def = this.defs.get(id);
+    if (def?.emoji !== E.fragment) {
+      this.problems.push(`${where}: @${id} nu e un fragment 📑`);
+      return [];
+    }
+    if (stack.includes(id) || stack.length >= MAX_EXPANSION) {
+      this.problems.push(
+        `${where}: @${id} se cheamă pe sine (${[...stack, id].map((s) => `@${s}`).join(" → ")})`,
+      );
+      return [];
+    }
+    const args = (call.args ?? []).filter(
+      (a) => canonicalKey(a.key) !== "each",
+    );
+    const each = getAttr({ attrs: call.args }, "each");
+    const expand = (attrs: Attribute[], strict: boolean): Node[] => {
+      const bound = this.bind(def, attrs, where, strict);
+      const nodes = this.cloneNodes(
+        this.children(def).filter(
+          (n) => !(n.kind === "command" && n.emoji === E.param),
+        ),
+        bound,
+        where,
+      );
+      return this.expandNodes(nodes, this.fileOf(def), [...stack, id]);
+    };
+    if (each === undefined) return expand(args, true);
+    const tableId = isRef(each) ? each.ref.at(-1)! : "";
+    const table = this.defs.get(tableId);
+    if (table?.emoji !== E.table) {
+      this.problems.push(`${where}: each: @${tableId} nu e un tabel 🗂️`);
+      return [];
+    }
+    return this.rowsOf(table).flatMap((row) => {
+      const nodes = expand([...(row.cmd.attrs ?? []), ...args], false);
+      const agent = this.defs.get(row.key);
+      if (agent?.emoji !== E.agent || attrText(agent, "agent") === undefined)
+        return nodes;
+      // cheia e un agent: conținutul devine rolul lui
+      const role: Command = {
+        kind: "command",
+        step: asStep,
+        emoji: E.agent,
+        attrs: [{ key: "actor", value: { ref: [row.key] } }],
+        body: nodes,
+      };
+      this.files.set(role, file);
+      if (asStep) this.actorsByCmd.set(role, row.key);
+      return [role];
+    });
+  }
+
+  /** Argumentele unui apel, după parametrii `📥` ai fragmentului (dacă îi declară). */
+  private bind(
+    def: Command,
+    attrs: Attribute[],
+    where: string,
+    strict: boolean,
+  ): Bound {
+    const params = commandsOf(this.children(def)).filter(
+      (c) => c.emoji === E.param,
+    );
+    const names = new Map<string, string>();
+    for (const p of params) {
+      const name = canonicalKey(attrText(p, "param") ?? "");
+      names.set(name, name);
+      for (const alias of p.data ?? [])
+        if (typeof alias === "string") names.set(canonicalKey(alias), name);
+    }
+    const values = new Map<string, Expr>();
+    const title = `@${getId(def)}`;
+    for (const a of attrs) {
+      const k = canonicalKey(a.key);
+      const name = params.length ? names.get(k) : k;
+      if (name !== undefined) values.set(name, a.value);
+      else if (strict)
+        this.problems.push(`${where}: ${title} nu are parametrul «${a.key}»`);
+    }
+    for (const p of params) {
+      const name = canonicalKey(attrText(p, "param") ?? "");
+      if (values.has(name)) continue;
+      const fallback = getAttr(p, "value");
+      if (fallback !== undefined) values.set(name, fallback);
+      else
+        this.problems.push(
+          `${where}: ${title} cere parametrul «${attrText(p, "param")}»`,
+        );
+    }
+    return { values, names };
+  }
+
+  /** O copie a nodurilor, cu `@ARGS::@NUME` înlocuit de argument. */
+  private cloneNodes(nodes: Node[], bound: Bound, where: string): Node[] {
+    const missing = new Set<string>();
+    const arg = (ref: string[]): Expr | undefined => {
+      if (ref[0]?.toUpperCase() !== "ARGS" || ref.length < 2) return undefined;
+      const k = canonicalKey(ref[1]!);
+      const value = bound.values.get(bound.names.get(k) ?? k);
+      if (value === undefined) {
+        missing.add(ref[1]!);
+        return undefined;
+      }
+      // @ARGS::@CINE::@STARE, cu CINE = @X → @X::@STARE
+      if (ref.length > 2)
+        return isRef(value) ? { ref: [...value.ref, ...ref.slice(2)] } : value;
+      return value;
+    };
+    const expr = (e: Expr): Expr => {
+      if (isRef(e)) return arg(e.ref) ?? e;
+      if (typeof e !== "object" || e === null) return e;
+      if ("args" in e) return { ...e, args: e.args.map(expr) };
+      if ("arg" in e) return { ...e, arg: expr(e.arg) };
+      return { ...e, left: expr(e.left), right: expr(e.right) };
+    };
+    const value = (v: Value): Value => {
+      const e = expr(v);
+      if (typeof e === "object" && e !== null && !isRef(e)) {
+        this.problems.push(
+          `${where}: o expresie nu poate sta într-o listă [ ]; dă-o ca text`,
+        );
+        return v;
+      }
+      return e;
+    };
+    const attrs = (list: Attribute[] | undefined) =>
+      list?.map((a) => ({ ...a, value: expr(a.value) }));
+    const clone = (node: Node): Node => {
+      if (node.kind === "call") {
+        const target = arg(node.target.ref);
+        const copy: Call = {
+          ...node,
+          target: isRef(target) ? target : node.target,
+        };
+        if (node.args) copy.args = attrs(node.args);
+        return copy;
+      }
+      const copy: Command = { ...node };
+      if (node.attrs) copy.attrs = attrs(node.attrs);
+      if (node.data) copy.data = node.data.map(value);
+      if (node.body) copy.body = node.body.map(clone);
+      this.files.set(copy, this.fileOf(node));
+      const imported = this.imports.get(node);
+      if (imported) this.imports.set(copy, imported.map(clone));
+      const content = this.contents.get(node);
+      if (content) this.contents.set(copy, content);
+      return copy;
+    };
+    const out = nodes.map(clone);
+    for (const name of missing)
+      this.problems.push(
+        `${where}: lipsește argumentul «${name}» (@ARGS::@${name})`,
+      );
+    return out;
   }
 
   /** `speaker`: cheia agentului în al cărui corp (sau rol) ne aflăm. */
