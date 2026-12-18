@@ -527,10 +527,12 @@ export class Workspace {
       );
       return [];
     }
+    // each: @TABEL (o dată pe rând) și for: @AGENT (un singur rând) nu sunt parametri
     const args = (call.args ?? []).filter(
-      (a) => canonicalKey(a.key) !== "each",
+      (a) => !["each", "for"].includes(canonicalKey(a.key)),
     );
     const each = getAttr({ attrs: call.args }, "each");
+    const target = getAttr({ attrs: call.args }, "for");
     const expand = (attrs: Attribute[], strict: boolean): Node[] => {
       const bound = this.bind(def, attrs, where, strict);
       const nodes = this.cloneNodes(
@@ -542,7 +544,36 @@ export class Workspace {
       );
       return this.expandNodes(nodes, this.fileOf(def), [...stack, id]);
     };
-    if (each === undefined) return expand(args, true);
+    // cheia e un agent: conținutul devine rolul lui
+    const asRole = (key: string, nodes: Node[]): Command => {
+      const role: Command = {
+        kind: "command",
+        step: asStep,
+        emoji: E.agent,
+        attrs: [{ key: "actor", value: { ref: [key] } }],
+        body: nodes,
+      };
+      this.files.set(role, file);
+      if (asStep) this.actorsByCmd.set(role, key);
+      return role;
+    };
+    const isAgent = (key: string) => {
+      const cmd = this.defs.get(key);
+      return cmd?.emoji === E.agent && attrText(cmd, "agent") !== undefined;
+    };
+    if (each === undefined) {
+      if (target === undefined) return expand(args, true);
+      const key = isRef(target) ? target.ref.at(-1)! : "";
+      if (!isAgent(key)) {
+        this.problems.push(
+          `${where}: for: ${show(target as Value)} nu e un agent`,
+        );
+        return [];
+      }
+      return [
+        asRole(key, expand([...args, { key: "key", value: target }], true)),
+      ];
+    }
     const tableId = isRef(each) ? each.ref.at(-1)! : "";
     const table = this.defs.get(tableId);
     if (table?.emoji !== E.table) {
@@ -551,20 +582,7 @@ export class Workspace {
     }
     return this.rowsOf(table).flatMap((row) => {
       const nodes = expand([...(row.cmd.attrs ?? []), ...args], false);
-      const agent = this.defs.get(row.key);
-      if (agent?.emoji !== E.agent || attrText(agent, "agent") === undefined)
-        return nodes;
-      // cheia e un agent: conținutul devine rolul lui
-      const role: Command = {
-        kind: "command",
-        step: asStep,
-        emoji: E.agent,
-        attrs: [{ key: "actor", value: { ref: [row.key] } }],
-        body: nodes,
-      };
-      this.files.set(role, file);
-      if (asStep) this.actorsByCmd.set(role, row.key);
-      return [role];
+      return isAgent(row.key) ? [asRole(row.key, nodes)] : nodes;
     });
   }
 
@@ -589,7 +607,8 @@ export class Workspace {
     const title = `@${getId(def)}`;
     for (const a of attrs) {
       const k = canonicalKey(a.key);
-      const name = params.length ? names.get(k) : k;
+      // key: cheia rândului (sau agentul din for:), mereu citibilă cu @ARGS::@KEY
+      const name = params.length && k !== "key" ? names.get(k) : k;
       if (name !== undefined) values.set(name, a.value);
       else if (strict)
         this.problems.push(`${where}: ${title} nu are parametrul «${a.key}»`);

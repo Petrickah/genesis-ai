@@ -176,8 +176,9 @@ Cheile pe care le citește interpretorul au și un nume în română. Se scriu c
 | `actor`     | `rol`            | `anchor`      | `ancoră`           |
 | `table`     | `tabel`          | `on`          | `la`               |
 | `key`       | `cheie`          | `listener`    | `canal`            |
-| `each`      | `fiecare`        | `set`         | `variabilă`        |
-| `param`     | `parametru`      | `value`       | `valoare`          |
+| `each`      | `fiecare`, `foreach` | `set`     | `variabilă`        |
+| `param`     | `parametru`, `parameter` | `value` | `valoare`        |
+| `for`       | `pentru`         |               |                    |
 | `file`      | `fișier`         | `target`      | `țintă`            |
 | `source`    | `sursă`          | `query`       | `căutare`          |
 | `type`      | `tip`            | `limit`       | `limită`           |
@@ -587,10 +588,22 @@ rămâne:
     }
 }
 
-👤(actor: @GEN_AGT_SEBASTIAN_SHAW) {
-    @KRK_FRG_MEMBRU(prag: "bani, profit", unghi: "Fă calculul la rece.")
-}
+# doar pentru Shaw: regula devine a lui, ca într-un 👤(actor: @GEN_AGT_SEBASTIAN_SHAW)
+@KRK_FRG_MEMBRU(pentru: @GEN_AGT_SEBASTIAN_SHAW, prag: "bani, profit", unghi: "Fă calculul la rece.")
 ```
+
+Un apel are trei forme, după cine primește conținutul:
+
+| Apel                                   | Conținutul ajunge…                                         |
+| -------------------------------------- | ---------------------------------------------------------- |
+| `@F(prag: "...")`                      | chiar acolo unde e scris (în fișa unui agent, e al lui)    |
+| `@F(pentru: @AGENT, prag: "...")`      | în rolul agentului (`for:` în engleză)                     |
+| `@F(fiecare: @TABEL)`                  | o dată pe rând; în rolul agentului din cheie (`each:`, `foreach:`) |
+
+`pentru:` și `fiecare:` nu sunt parametri: oricare ar fi parametrii fragmentului, ele spun doar
+unde ajunge conținutul. Agentul (sau cheia rândului) se citește în fragment cu `@ARGS::@KEY`.
+Scris direct într-un `📄`, fără `pentru:`, conținutul ar deveni o regulă a scenei, fără un
+agent care să vorbească.
 
 - **Parametrii `📥`** sunt opționali. Când există, un argument necunoscut, unul lipsă (fără
   `value:`) sau un `@ARGS::@X` nedat apar ca problemă la încărcare. Datele lui `📥` sunt alte

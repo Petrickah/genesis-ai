@@ -250,6 +250,39 @@ describe("funcții și tabele", () => {
     assert.match(system, /Storm: rol_in_echipa: liniștește/);
   });
 
+  it("pentru: @AGENT aplică funcția doar pentru el, cu argumentele date direct", async () => {
+    const ws = await loadWorkspace(
+      workspace({
+        "index.kn": INDEX,
+        "sedinta.kn": `📄(paper: "Ședința", id: @T_PAP_SEDINTA) {
+    📑(fragment: "Membru", id: @T_FRG_MEMBRU) {
+        📥(parameter: "prag") [ "threshold" ]
+        ⚓️(eveniment: "COUNCIL", condiție: @INPUT ≈ @ARGS::@PRAG) {
+            ➡️ 📌(variabilă: "CINE", valoare: @ARGS::@KEY)
+        }
+    }
+    @T_FRG_MEMBRU(pentru: @T_AGT_SHAW, threshold: "bani, profit")
+    @T_FRG_MEMBRU(for: @T_AGT_KATE, prag: "termene")
+    @T_FRG_MEMBRU(pentru: @T_PAP_SEDINTA, prag: "x")
+}
+`,
+        "agents/shaw.kn": agent("Shaw"),
+        "agents/kate.kn": agent("Kate"),
+        "agents/storm.kn": agent("Storm"),
+      }),
+    );
+    assert.deepEqual(ws.problems, [
+      "sedinta.kn:10: for: @T_PAP_SEDINTA nu e un agent",
+    ]);
+    assert.deepEqual(ws.findAgent("shaw")!.events(ws), ["COUNCIL"]);
+    assert.deepEqual(ws.findAgent("kate")!.events(ws), ["COUNCIL"]);
+    assert.deepEqual(ws.findAgent("storm")!.events(ws), []);
+    // regula e a lui Shaw: @ARGS::@KEY e chiar el
+    const rule = ws.rolesOf(ws.findAgent("shaw")!)[0]!;
+    assert.match(JSON.stringify(rule), /"T_AGT_SHAW"/);
+    assert.match(JSON.stringify(rule), /bani, profit/);
+  });
+
   it("problemele unui apel apar la încărcare", async () => {
     const ws = await loadWorkspace(
       workspace({
