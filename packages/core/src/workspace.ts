@@ -99,6 +99,37 @@ export function show(v: Value | undefined): string {
 }
 
 /** Valoarea unui atribut, dacă e șir. */
+/**
+ * Comenzile în care runtime-ul intră și le rulează pașii (un 🧠 rulează când e chemat).
+ * Orice alt emoji e o fațetă: ca pas, doar apare în trace.
+ */
+const RUNNABLE = new Set([
+  "👤",
+  "📄",
+  "📑",
+  "🧠",
+  "📌",
+  "📡",
+  "💬",
+  "🧬",
+  "🔀",
+  "⚓",
+]);
+
+/** Ref-urile dintr-o expresie care trebuie să ducă la o intrare: `@X::@Y` și `has @X`. */
+function exprRefs(e: Expr): [Value, string][] {
+  if (isRef(e))
+    return e.ref.length > 1 ? [[e, `în @${e.ref.join("::@")},`]] : [];
+  if (typeof e !== "object" || e === null) return [];
+  if ("args" in e) return e.args.flatMap(exprRefs);
+  if ("arg" in e) return exprRefs(e.arg);
+  const right: [Value, string][] =
+    e.op === "has" && isRef(e.right) && e.right.ref.length === 1
+      ? [[e.right, "has"]]
+      : [];
+  return [...exprRefs(e.left), ...exprRefs(e.right), ...right];
+}
+
 /** Simbolurile rezervate (docs/kn-dsl.md §8): nu sunt id-uri de intrări. */
 const RESERVED = new Set([
   "SELF",
@@ -253,6 +284,23 @@ export class Workspace {
       }
       if (node.emoji === E.row)
         for (const v of node.data ?? []) report(node, v, "🔹");
+      // în expresii: `@X::@Y` cere un @X care există; `has @X` la fel. Un `@NUME` singur
+      // poate fi o variabilă 📌, deci rămâne liber
+      for (const a of node.attrs ?? [])
+        if (
+          canonicalKey(a.key) === "condition" ||
+          (node.emoji === E.state && canonicalKey(a.key) === "value")
+        )
+          for (const [ref, what] of exprRefs(a.value))
+            report(node, ref, `${a.key}: ${what}`);
+      // pașii ➡️ dintr-o fațetă nu rulează: runtime-ul nu intră în ea
+      if (!RUNNABLE.has(node.emoji)) {
+        const inner = this.children(node).find((n) => n.step);
+        if (inner)
+          this.problems.push(
+            `${this.rel(this.fileOf(node))}:${inner.span?.line ?? node.span?.line ?? "?"}: pașii ➡️ din ${node.emoji} nu rulează: runtime-ul intră doar în ${[...RUNNABLE].join(" ")}`,
+          );
+      }
       this.checkReferences(this.children(node), seen);
     }
   }

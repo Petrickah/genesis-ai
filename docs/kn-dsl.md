@@ -691,6 +691,12 @@ Reguli de încărcare:
   datele `🔗` sau `🛰️`, într-un apel `@ID(...)`, în `to:`, `from:`, `target:`, `listener:`,
   `for:`, `each:` sau într-o coloană a unui rând de tabel (cheia rândului e liberă). Simbolurile
   rezervate (§8) nu sunt id-uri.
+- Într-o condiție (și în `value:` al unui `📌`), `@X::@Y` cere un `@X` care există, la fel
+  `has @X`; un `@NUME` singur poate fi o variabilă `📌`, deci rămâne liber.
+- **Pașii `➡️` dintr-o fațetă** sunt o problemă: runtime-ul intră doar în `👤 📄 📑 🧠 📌 📡 💬 🧬
+  🔀 ⚓️`. O fațetă ca pas (`➡️ 🚀(action: "Dive")`) e un pas narativ și e în regulă; o buclă
+  inventată (`➡️ 🔁 { ➡️ … }`) nu rulează nimic din ea. Pentru „o dată pe rând”, folosește
+  `@FUNCȚIE(fiecare: @TABEL)` (§5).
 - **Un habitat** e un `📄` cu propriul index: un `📄` fără `➡️` la începutul unui fișier importat.
   Din titlurile și cheile `🔑` ale intrărilor lui se construiește glosarul temei.
 - `/index` arată fișierele `.kn` și `.md` nelegate de nimic și propune intrări pentru ele.

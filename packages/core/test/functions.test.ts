@@ -247,6 +247,38 @@ describe("funcții și tabele", () => {
     );
   });
 
+  it("pași într-o fațetă și ref-uri compuse care nu duc nicăieri sunt probleme", async () => {
+    const ws = await loadWorkspace(
+      workspace({
+        "index.kn": `📄(paper: "W", id: @W) {
+    📄(paper: "Agenți", file: "agents/")
+}
+`,
+        "agents/storm.kn": agent(
+          "Storm",
+          `    📌(set: "RANG", value: "Gold")
+    🔀(on: "INPUT") {
+        ⚓️(condition: @REPLY::@FROM == @USER or @INPUT has @T_CON_NIMIC or @RANG == "Gold") {
+            ➡️ 🔁(each: @W) {
+                ➡️ 💬(type: "Reply", to: @USER) { 📝[ "x" ] }
+            }
+            ➡️ 🚀(action: "pas narativ, fără pași în el")
+        }
+    }
+`,
+        ),
+      }),
+    );
+    assert.deepEqual(
+      ws.problems.map((p) => p.replace(/^.*?:\d+: /, "")).sort(),
+      [
+        "condition: has @T_CON_NIMIC nu există (legătură ruptă)",
+        "condition: în @REPLY::@FROM, @REPLY nu există (legătură ruptă)",
+        "pașii ➡️ din 🔁 nu rulează: runtime-ul intră doar în 👤 📄 📑 🧠 📌 📡 💬 🧬 🔀 ⚓",
+      ],
+    );
+  });
+
   it("RECALL aduce un tabel cu numele agenților, nu cu id-urile lor", async () => {
     const ws = await loadWorkspace(
       workspace({
