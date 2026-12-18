@@ -73,13 +73,13 @@ Specificația completă: [docs/kn-dsl.md](docs/kn-dsl.md), cu un
 
     🔀(on: "INPUT") {
         ⚓️(condition: @INPUT has @KRK_CON_KRAKOA) {
-            ➡️ 🧬(op: "RECALL", target: @KRK_CON_KRAKOA)
-            ➡️ 💬(type: "Reply", to: @USER) {
+            🧬(op: "RECALL", target: @KRK_CON_KRAKOA)
+            💬(type: "Reply", to: @USER) {
                 📝[ "Explică folosind conceptele din context." ]
             }
         }
         ⚓️ {
-            ➡️ 💬(type: "Reply", to: @USER)
+            💬(type: "Reply", to: @USER)
         }
     }
 }

@@ -34,15 +34,15 @@
         🔀(on: "DVA_DIVE_START") {
             ⚓️(condition: @OWA_AGT_DVA::@BOOSTERS == "EXPIRED") {
                 ➡️ 🚀(action: "FULL_PUSH", priority: "HIGH")
-                ➡️ 💬(type: "PUSH_REQUEST", to: @OWA_AGT_TEAM) {
+                💬(type: "PUSH_REQUEST", to: @OWA_AGT_TEAM) {
                     🎭(intent: "PUSH", isfreespace: true)
                     📂(content: "Message") [ "D.Va is grounded! Advance now!" ]
                 }
             }
             ⚓️ {
                 ➡️ 🛡️(security: "PEEL_MODE") [ "Stay with supports." ]
-                ➡️ 📌(set: "STATUS", value: "Peeling")
-                ➡️ 💬(type: "FALLBACK", to: @OWA_AGT_TEAM) {
+                📌(set: "STATUS", value: "Peeling")
+                💬(type: "FALLBACK", to: @OWA_AGT_TEAM) {
                     🎭(intent: "PUSH", isfreespace: false)
                     📂(content: "Message") [ "D.Va has fly, stay close to backline." ]
                 }
@@ -51,8 +51,8 @@
 
         # Mai târziu: boosterele expiră → push
         ⚓️(condition: @OWA_AGT_DVA::@BOOSTERS == "EXPIRED") {
-            ➡️ 📌(set: "STATUS", value: "Pushing")
-            ➡️ 💬(type: "PUSH_REQUEST", to: @OWA_AGT_TEAM) {
+            📌(set: "STATUS", value: "Pushing")
+            💬(type: "PUSH_REQUEST", to: @OWA_AGT_TEAM) {
                 🎭(intent: "PUSH", isfreespace: true)
                 📂(content: "Message") [ "D.Va is grounded! Advance now!" ]
             }

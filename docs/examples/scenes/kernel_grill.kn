@@ -19,18 +19,18 @@
 
     # Procesorul e încă fierbinte, iar cel întrebat a răspuns despre evantaie: vine Wuyang
     ⚓️(event: "REPLY", condition: @EVENT::@FROM == @EVENT::@ADDRESSEE and @INPUT has @NEX_AST_FAN and @NEX_AGT_DEADPOOL::@GRILL_TEMPERATURE > 90) {
-        ➡️ 📡(event: "COOLING_REQUESTED", listener: @NEX_LST_THERMAL, input: @INPUT)
+        📡(event: "COOLING_REQUESTED", listener: @NEX_LST_THERMAL, input: @INPUT)
     }
 
     # Anran vorbește despre evantaiele ei: prima dată Deadpool trage cu urechea,
     # a doua oară scena pornește singură
     🔀(on: "REPLY") {
         ⚓️(condition: @EVENT::@FROM == @NEX_AGT_ANRAN and @EVENT::@ADDRESSEE == @NEX_AGT_ANRAN and @INPUT has @NEX_AST_FAN and @SELF::@STAGE == "QUIET") {
-            ➡️ 📌(set: "STAGE", value: "NOTICED")
+            📌(set: "STAGE", value: "NOTICED")
             ➡️ @NEX_FRG_EAVESDROP
         }
         ⚓️(condition: @EVENT::@FROM == @NEX_AGT_ANRAN and @EVENT::@ADDRESSEE == @NEX_AGT_ANRAN and @INPUT has @NEX_AST_FAN and @SELF::@STAGE == "NOTICED") {
-            ➡️ 📌(set: "STAGE", value: "PLAYED")
+            📌(set: "STAGE", value: "PLAYED")
             ➡️ @NEX_PAP_BBQ
         }
     }
@@ -72,7 +72,7 @@
     # Anran și Wuyang doar reacționează: rolurile lor n-au pași, deci n-au nevoie de ➡️
     👤(actor: @NEX_AGT_ANRAN) {
         ⚓️(event: "THERMAL_SPIKE_DETECTED") {
-            ➡️ 💬(type: "Outrage", to: @NEX_AGT_DEADPOOL) {
+            💬(type: "Outrage", to: @NEX_AGT_DEADPOOL) {
                 🎭(intent: "ANGER")
                 📂(content: "Outrage") [ "Wade! Evantaiele mele nu sunt de grătar!" ]
             }
@@ -82,17 +82,17 @@
     👤(actor: @NEX_AGT_WUYA) {
         # Se trezește doar la semnal, și doar dacă temperatura chiar e mare
         ⚓️(event: "THERMAL_SPIKE_DETECTED", condition: @NEX_AGT_DEADPOOL::@GRILL_TEMPERATURE > 90) {
-            ➡️ 💬(type: "Return", to: @NEX_AGT_DEADPOOL) {
+            💬(type: "Return", to: @NEX_AGT_DEADPOOL) {
                 🎭(intent: "MELT", alarm: true)
                 📂(content: "Alert") [ "Wade, procesorul are 95 de grade! Rozmarinul e în kernel!" ]
             }
-            ➡️ 🧬(op: "INITIATE_COOLING", target: @NEX_PAP_BBQ)
+            🧬(op: "INITIATE_COOLING", target: @NEX_PAP_BBQ)
         }
 
         # Cineva din consolă îi dă dreptate: de data asta chiar răcește procesorul
         ⚓️(event: "COOLING_REQUESTED") {
-            ➡️ 🧬(op: "RECALL", target: @JOURNAL, limit: 8)
-            ➡️ 💬(type: "Intervention", to: @USER) {
+            🧬(op: "RECALL", target: @JOURNAL, limit: 8)
+            💬(type: "Intervention", to: @USER) {
                 🎭(intent: "RELIEF", alarm: true)
                 📝[
                     "Utilizatorul tocmai a pomenit evantaiele surorii tale (Date.event.input), iar grătarul lui Wade e încă fierbinte.",
@@ -100,8 +100,8 @@
                     "Vorbește-i utilizatorului, nu lui Wade; despre Wade vorbești la persoana a treia."
                 ]
             }
-            ➡️ 🧬(op: "INITIATE_COOLING", target: @NEX_PAP_BBQ)
-            ➡️ 📌(target: @NEX_AGT_DEADPOOL, set: "GRILL_TEMPERATURE", value: 40)
+            🧬(op: "INITIATE_COOLING", target: @NEX_PAP_BBQ)
+            📌(target: @NEX_AGT_DEADPOOL, set: "GRILL_TEMPERATURE", value: 40)
         }
     }
 }

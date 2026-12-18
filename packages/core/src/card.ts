@@ -499,16 +499,6 @@ function branches(spec: CardSpec, tactics: Tactics): Node[] {
   const rules: Node[] = tactics.call ? [tactics.call] : [];
   // o ramură „altfel” mereu: fără ea, un mesaj nepotrivit rămâne fără răspuns
   const fallback = cmd("⚓️", [], undefined, [
-    cmd(
-      "🧬",
-      [
-        ["op", "RECALL"],
-        ["target", ref("JOURNAL")],
-      ],
-      undefined,
-      undefined,
-      true,
-    ),
     reply(spec.guidance.map((g) => g.text)),
   ]);
   fallback.comments = {
@@ -824,19 +814,7 @@ function tacticDefinition(id: string): Command {
           ],
         ],
         undefined,
-        [
-          cmd(
-            "🧬",
-            [
-              ["op", "RECALL"],
-              ["target", ref("JOURNAL")],
-            ],
-            undefined,
-            undefined,
-            true,
-          ),
-          reply([{ ref: ["ARGS", "REPLICA"] }]),
-        ],
+        [reply([{ ref: ["ARGS", "REPLICA"] }])],
       ),
     ],
   );
@@ -853,13 +831,11 @@ function matches(words: string[]): Expr {
   };
 }
 
+/** `💬 { 📝[ ... ] }`: un răspuns către utilizator (cu jurnalul, implicit). */
 function reply(instructions: Value[]): Command {
   return cmd(
     "💬",
-    [
-      ["type", "Reply"],
-      ["to", { ref: ["USER"] }],
-    ],
+    [],
     undefined,
     instructions.length ? [cmd("📝", [], instructions)] : [],
     true,

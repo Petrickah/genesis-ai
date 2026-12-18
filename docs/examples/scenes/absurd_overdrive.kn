@@ -40,9 +40,9 @@
 
         # Factorul de vindecare: rulează când STATUS devine DAMAGED, de câte ori se întâmplă
         ⚓️(condition: @SELF::@STATUS == "DAMAGED") {
-            ➡️ 🧬(op: "REGENERATE", power: "AUTO")
-            ➡️ 📌(set: "HEALED", value: true)
-            ➡️ 📌(set: "STATUS", value: "OK")
+            🧬(op: "REGENERATE", power: "AUTO")
+            📌(set: "HEALED", value: true)
+            📌(set: "STATUS", value: "OK")
         }
 
         # Răspunsul la o jignire: rănit, vindecat pe loc, apoi teatral
@@ -65,8 +65,8 @@
                 ➡️ @NEX_FRG_WOUNDED
             }
             ⚓️ {
-                ➡️ 🧬(op: "RECALL", target: @JOURNAL)
-                ➡️ 💬(type: "Reply", to: @USER) {
+                🧬(op: "RECALL", target: @JOURNAL)
+                💬(type: "Reply", to: @USER) {
                     📝[ "Date.journal e ce s-a întâmplat recent în sesiune." ]
                 }
             }
@@ -77,13 +77,13 @@
             # Utilizatorul i-a scris altcuiva, dar despre el: Deadpool își aude numele sau
             # un alias (și, vanitos cum e, orice „urât” crede că e despre el)
             ⚓️(condition: @EVENT::@FROM == @EVENT::@ADDRESSEE and (@INPUT has @SELF or @INPUT ~ "urât")) {
-                ➡️ 🔀 {
+                🔀 {
                     ⚓️(condition: @INPUT ~ "prost|urât|plictisitor|enervant") {
                         ➡️ @NEX_FRG_WOUNDED
                     }
                     ⚓️ {
-                        ➡️ 🧬(op: "RECALL", target: @JOURNAL)
-                        ➡️ 💬(type: "Reply", to: @USER) {
+                        🧬(op: "RECALL", target: @JOURNAL)
+                        💬(type: "Reply", to: @USER) {
                             📝[
                                 "Utilizatorul i-a scris lui Date.event.addressee, dar vorbea despre tine (Date.event.input).",
                                 "Răspunde-i tu, ca și cum ți-ar fi scris ție."
@@ -94,8 +94,8 @@
             }
             # Cypher i-a răspuns utilizatorului: Deadpool nu se poate abține
             ⚓️(condition: @EVENT::@FROM == @GEN_AGT_CYPHER and @EVENT::@TYPE == "Reply") {
-                ➡️ 🧬(op: "RECALL", target: @JOURNAL, limit: 6)
-                ➡️ 💬(type: "Heckle", to: @USER) {
+                🧬(op: "RECALL", target: @JOURNAL, limit: 6)
+                💬(type: "Heckle", to: @USER) {
                     🎭(intent: "JEST", breakwall: true)
                     📝[
                         "Cypher tocmai i-a răspuns utilizatorului (Date.event.text).",
@@ -108,13 +108,13 @@
         # Monitorizarea meta-realității: sparge al patrulea zid doar dacă buffer-ul e activ
         ➡️ 🔀 {
             ⚓️(condition: @NEX_PAP_OVERDRIVE::@PSYCHOLOGICAL_BUFFER == "ACTIVE") {
-                ➡️ 💬(type: "FourthWallBreach", to: @USER) {
+                💬(type: "FourthWallBreach", to: @USER) {
                     🎭(intent: "JEST", breakwall: true)
                     📂(content: "Chimichanga Optimized") [
                         "Arhitectule, nu te uita la bug-uri! Sunt mici surprize de design."
                     ]
                 }
-                ➡️ 📡(event: "META_AWARENESS_TRIGGER")
+                📡(event: "META_AWARENESS_TRIGGER")
             }
         }
 

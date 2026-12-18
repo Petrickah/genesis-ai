@@ -112,6 +112,16 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
   (vezi „Funcții” în §5).
 - **`➡️` în fața unui `👤` sau `📄`** înseamnă că acel agent sau scenariu pornește când e încărcat.
   Un `👤` fără `➡️` e doar un șablon sau o descriere.
+- **În corpul unei ancore `⚓️`** (o regulă sau o ramură), `💬 🧬 📌 📡 🔀` sunt pași și fără
+  `➡️`: acolo nu au alt sens. Forma scurtă e cea canonică (așa scrie printer-ul). Rămân cu `➡️`
+  apelurile `➡️ @F` (fără el, `@F` se desface pe loc) și `🔀(on: ...)` rămâne regulă.
+  Un `💬` fără `to:` răspunde utilizatorului. Cea mai scurtă ramură:
+
+```kn
+⚓️(condition: @INPUT ~ "haos") {
+    💬 { 📝[ "Impune liniștea." ] }
+}
+```
 
 ## 4. Vocabular
 
@@ -165,7 +175,7 @@ Cheile pe care le citește interpretorul au și un nume în română. Se scriu c
 
 ```kn
 ⚓️(eveniment: "COUNCIL", condiție: @INPUT ≈ "o decizie grea") {
-    ➡️ 💬(tip: "Note", către: @GEN_AGT_CYPHER) { 📝[ "Biletul tău." ] }
+    💬(tip: "Note", către: @GEN_AGT_CYPHER) { 📝[ "Biletul tău." ] }
 }
 ```
 
@@ -255,7 +265,7 @@ Datele intră și în blocul de date al promptului (`Date.event`), deci LLM-ul �
 👤(agent: "Deadpool", id: @NEX_AGT_DEADPOOL) {
     # Cypher i-a răspuns utilizatorului: Deadpool nu se poate abține
     ⚓️(event: "REPLY", condition: @EVENT::@FROM == @GEN_AGT_CYPHER and @EVENT::@TYPE == "Reply") {
-        ➡️ 💬(type: "Heckle", to: @USER) {
+        💬(type: "Heckle", to: @USER) {
             📝[ "Intervino cu o glumă scurtă pe seama răspunsului lui Cypher (Date.event.text)." ]
         }
     }
@@ -288,21 +298,21 @@ condiției (o condiție fără `≈` contează ca 1). Ceilalți apar în trace: 
 ```kn
 # Cypher deschide ședința, compilează biletele, apoi o închide
 ⚓️(condition: @INPUT ≈ "o decizie grea, un conflict, o criză") {
-    ➡️ 📡(event: "COUNCIL", listener: @KRK_LST_COUNCIL, max: 4)
-    ➡️ 💬(type: "Reply", to: @USER) {
+    📡(event: "COUNCIL", listener: @KRK_LST_COUNCIL, max: 4)
+    💬(type: "Reply", to: @USER) {
         📝[ "Compilează biletele din Date.notes: concluziile tale, apoi ce a spus fiecare." ]
     }
-    ➡️ 📡(event: "COUNCIL_END")
+    📡(event: "COUNCIL_END")
 }
 
 # un membru: pragul lui, judecat împreună cu ale celorlalți (un singur apel)
 ⚓️(event: "COUNCIL", condition: @INPUT ≈ "stres, haos, prea multe deodată") {
-    ➡️ 💬(type: "Note", to: @GEN_AGT_CYPHER) { 📝[ "Biletul tău: 2-3 fraze, din perspectiva ta." ] }
+    💬(type: "Note", to: @GEN_AGT_CYPHER) { 📝[ "Biletul tău: 2-3 fraze, din perspectiva ta." ] }
 }
 
 # Wade închide
 ⚓️(event: "COUNCIL_END") {
-    ➡️ 💬(type: "Reply", to: @USER) { 📝[ "Gluma ședinței. Una singură." ] }
+    💬(type: "Reply", to: @USER) { 📝[ "Gluma ședinței. Una singură." ] }
 }
 ```
 
@@ -332,7 +342,7 @@ la 40, deci a doua mențiune nu mai trezește nimic.
 ➡️ 📄(paper: "The Great Kernel Grill Disaster", id: @NEX_PAP_BBQ) {
     # regulă a scenei: fără ➡️, în afara agenților
     ⚓️(event: "REPLY", condition: @EVENT::@FROM == @EVENT::@ADDRESSEE and @INPUT has @NEX_AST_FAN and @NEX_AGT_DEADPOOL::@GRILL_TEMPERATURE > 90) {
-        ➡️ 📡(event: "COOLING_REQUESTED", listener: @NEX_LST_THERMAL, input: @INPUT)
+        📡(event: "COOLING_REQUESTED", listener: @NEX_LST_THERMAL, input: @INPUT)
     }
 }
 ```
@@ -409,7 +419,11 @@ instrucțiunea „Îți amintești ce s-a întâmplat înainte…”. Contează 
 - ce a trăit agentul (a vorbit sau i s-a vorbit) bate ce a auzit despre alții;
 - o replică bate o schimbare de stare.
 
-`RECALL @JOURNAL` aduce, separat, ultimele 6 intrări: ce s-a întâmplat chiar acum. Merge și fără `RECALL @JOURNAL`, și mai ales după
+Jurnalul (`Date.journal`) aduce, separat, ultimele 6 intrări: ce s-a întâmplat chiar acum. Un
+răspuns către utilizator îl primește **implicit**, fără `RECALL @JOURNAL`, dar fără conversația
+din consolă cu agentul (aceea e deja în mesaje). `🧬(op: "RECALL", target: @JOURNAL, limit: N)` schimbă câte intrări
+vin, iar `jurnal: false` pe `💬` sau pe `👤` îl scoate, pentru un prompt mai mic. Amintirile
+merg și fără jurnal, și mai ales după
 `/session load`: „Mai e cald procesorul?” îi aduce lui Wuyang aminte de grătar. Un agent care n-a
 fost de față nu primește amintiri, iar o temă fără termen în glosar nu aduce nimic (de aceea
 Kernel Grill are `🔑[ @Grătar, @Procesor ]`).
@@ -496,11 +510,11 @@ evantaiele, Anran se înfurie, iar Wuyang dă alarma.
 📌(set: "STAGE", value: "QUIET")
 🔀(on: "REPLY") {
     ⚓️(condition: @EVENT::@FROM == @NEX_AGT_ANRAN and @INPUT has @NEX_AST_FAN and @SELF::@STAGE == "QUIET") {
-        ➡️ 📌(set: "STAGE", value: "NOTICED")
+        📌(set: "STAGE", value: "NOTICED")
         ➡️ @NEX_FRG_EAVESDROP        # un aparté al lui Deadpool
     }
     ⚓️(condition: @EVENT::@FROM == @NEX_AGT_ANRAN and @INPUT has @NEX_AST_FAN and @SELF::@STAGE == "NOTICED") {
-        ➡️ 📌(set: "STAGE", value: "PLAYED")
+        📌(set: "STAGE", value: "PLAYED")
         ➡️ @NEX_PAP_BBQ              # scena întreagă
     }
 }
@@ -556,13 +570,13 @@ un `🔀` cu ancore pe rând ține loc de `if / else if / else`. Ultima ancoră,
 ```kn
 🔀 {
     ⚓️(condition: @SELF::@HEALTH < 20) {     # dacă e grav rănit
-        ➡️ 🧬(op: "RETREAT")
+        🧬(op: "RETREAT")
     }
     ⚓️(condition: @SELF::@HEALTH < 60) {     # altfel, dacă e rănit
-        ➡️ 🧬(op: "HEAL")
+        🧬(op: "HEAL")
     }
     ⚓️ {                                      # altfel
-        ➡️ 🧬(op: "ATTACK")
+        🧬(op: "ATTACK")
     }
 }
 ```
@@ -586,7 +600,7 @@ rămâne:
     📥(param: "prag") [ "threshold", "stage" ]       # alte nume pentru același parametru
     📥(param: "unghi", value: "Din perspectiva ta.")  # cu valoare implicită
     ⚓️(event: "COUNCIL", condition: @INPUT ≈ @ARGS::@PRAG) {
-        ➡️ 💬(type: "Note", to: @GEN_AGT_CYPHER) {
+        💬(type: "Note", to: @GEN_AGT_CYPHER) {
             📝[ "Biletul tău pentru Cypher: 2-3 fraze.", @ARGS::@UNGHI ]
         }
     }
@@ -630,8 +644,8 @@ un rând nou:
     📥(parametru: "semnal")
     📥(parametru: "replica")
     ⚓️(condition: @INPUT ~ @ARGS::@SEMNAL) {
-        ➡️ 🧬(op: "RECALL", target: @JOURNAL)
-        ➡️ 💬(type: "Reply", to: @USER) {
+        🧬(op: "RECALL", target: @JOURNAL)
+        💬(type: "Reply", to: @USER) {
             📝[ @ARGS::@REPLICA ]
         }
     }
@@ -642,7 +656,7 @@ un rând nou:
     🔀(on: "INPUT") {
         @GEN_FRG_TACTICA(fiecare: @GEN_TAB_KIRIKO_TACTICI)
         ⚓️ {
-            ➡️ 💬(type: "Reply", to: @USER)
+            💬(type: "Reply", to: @USER)
         }
     }
 }
@@ -945,8 +959,8 @@ primi ca date, fără să vadă KN:
 
 # în agentul care scrie musicalul (Cypher)
 ⚓️(event: "SCENE_END") {
-    ➡️ 🧬(op: "RECALL", target: @SCENE)
-    ➡️ 💬(type: "Musical", to: @USER, format: "verses") {
+    🧬(op: "RECALL", target: @SCENE)
+    💬(type: "Musical", to: @USER, format: "verses") {
         📝[ "Transformă scena într-un musical." ]
     }
 }
@@ -981,8 +995,8 @@ primi ca date, fără să vadă KN:
 ```kn
 ⚓️ {
     # amintirile ajută, dar răspunsul pleacă și fără ele
-    ➡️ 🧬(op: "RECALL", căutare: @INPUT, din: @HAB_MEMORIE, sens: true, opțional: true)
-    ➡️ 💬(type: "Reply", to: @USER)
+    🧬(op: "RECALL", căutare: @INPUT, din: @HAB_MEMORIE, sens: true, opțional: true)
+    💬(type: "Reply", to: @USER)
 }
 ```
 - `CARVE` e **Protocolul Carver**: taie notițe vechi (`.md`) în ciorne KN, ca `/card`, dar dintr-un
@@ -1005,7 +1019,7 @@ primi ca date, fără să vadă KN:
     📑(fragment: "Lentilă Cerebro", id: @GEN_FRG_CEREBRO_LENS) {
         📥(parametru: "întrebare")
         ⚓️(eveniment: "FRAGMENT") {
-            ➡️ 💬(tip: "Note", către: @GEN_AGT_CYPHER) {
+            💬(tip: "Note", către: @GEN_AGT_CYPHER) {
                 📝[ "O frază despre fragment, din unghiul tău:", @ARGS::@ÎNTREBARE ]
             }
         }
@@ -1058,7 +1072,7 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 | tag-uri `#Fritos`                                      | `🔑[ @Fritos ]`                               | `#` e doar comentariu                     |
 | `[ @A::@B::@C ]` ca listă                              | `[ @A, @B, @C ]`                              | `::` e doar „membru”                      |
 | `🧬(TYPE: "Description")`, `🧬(POWER: ...)`            | `📝(type: "Description")`                     | `🧬` e doar operație                      |
-| `📌` / `📡` fără `➡️` în reguli                        | `➡️ 📌`, `➡️ 📡`                             | un pas se vede din prima                  |
+| `➡️ 💬`, `➡️ 🧬`... în corpul unei `⚓️`                 | `💬`, `🧬`... (forma scurtă)                  | într-o ancoră sunt oricum pași            |
 | `@TRUE`, `"true"`                                      | `true`                                        | un singur fel de boolean                  |
 | `"95°C"` comparat cu `>`                               | `95`                                          | comparațiile numerice merg pe numere      |
 | `condition: "@A::x == Y"` (șir)                        | `condition: @A::@x == "Y"`                    | expresia se verifică la parsare           |
@@ -1148,29 +1162,29 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
     🔀(on: "INPUT") {
         # 1. exact și gratuit: un cuvânt anume
         ⚓️(condition: @INPUT ~ "^quiz|testează-mă|testeaza-ma") {
-            ➡️ 🧬(op: "RECALL", target: @JOURNAL)
-            ➡️ 💬(type: "Quiz", to: @USER) {
+            🧬(op: "RECALL", target: @JOURNAL)
+            💬(type: "Quiz", to: @USER) {
                 📝[ "Pune trei întrebări scurte despre ce s-a discutat (Date.journal)." ]
             }
         }
         # 2. exact, prin glosar: mesajul pomenește un concept din tema Studiu
         ⚓️(condition: @INPUT has @HAB_STUDIU) {
-            ➡️ 🧬(op: "RECALL", query: @INPUT, from: @HAB_STUDIU)
-            ➡️ 💬(type: "Reply", to: @USER) {
+            🧬(op: "RECALL", query: @INPUT, from: @HAB_STUDIU)
+            💬(type: "Reply", to: @USER) {
                 📝[ "Explică folosind conceptele aduse (Date.context)." ]
             }
         }
         # 3. după sens: un apel LLM, doar dacă nu s-a potrivit nimic mai sus
         ⚓️(condition: @INPUT ≈ "oboseală, lipsă de chef, nu mai pot să învăț") {
-            ➡️ 💬(type: "Reply", to: @USER) {
+            💬(type: "Reply", to: @USER) {
                 🎭(intent: "blând")
                 📝[ "Propune o pauză scurtă și un singur pas mic pentru după." ]
             }
         }
         # 4. altfel
         ⚓️ {
-            ➡️ 🧬(op: "RECALL", target: @JOURNAL)
-            ➡️ 💬(type: "Reply", to: @USER) {
+            🧬(op: "RECALL", target: @JOURNAL)
+            💬(type: "Reply", to: @USER) {
                 📝[ "Răspunde pe scurt, ca un mentor." ]
             }
         }
@@ -1209,7 +1223,8 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 
 ### Greșeli frecvente
 
-- **Un pas fără `➡️`.** Un `💬` fără `➡️` într-o ramură e descriere: nu rulează.
+- **Un pas fără `➡️` în afara unei ancore.** Direct în corpul unui `👤`, `📄` sau `📑`, un `💬`
+  fără `➡️` e descriere: nu rulează. Într-o `⚓️` e pas și fără `➡️`.
 - **Două `🔀(on: "INPUT")` la același agent.** Rulează amândouă, deci agentul răspunde de două
   ori. Pune toate ramurile într-un singur `🔀`.
 - **Un `#` folosit ca etichetă.** `#` e doar comentariu; etichetele sunt `🔑[ ... ]`.
@@ -1234,7 +1249,7 @@ unui rol ascultă mereu, ca ale agentului (§5), iar promptul vine tot din fișa
 # Wade închide orice ședință, fără să-i atingi fișa
 👤(actor: @AGT_WADE) {
     ⚓️(event: "COUNCIL_END") {
-        ➡️ 💬(type: "Reply", to: @USER) { 📝[ "Gluma ședinței: o singură replică." ] }
+        💬(type: "Reply", to: @USER) { 📝[ "Gluma ședinței: o singură replică." ] }
     }
 }
 ```
@@ -1253,7 +1268,7 @@ diferă doar câteva valori, regula se scrie o dată, ca funcție, iar valorile 
 
     📑(fragment: "Membru", id: @FRG_MEMBRU) {
         ⚓️(eveniment: "COUNCIL", condiție: @INPUT ≈ @ARGS::@PRAG) {
-            ➡️ 💬(tip: "Note", către: @AGT_CYPHER) {
+            💬(tip: "Note", către: @AGT_CYPHER) {
                 📝[ "Biletul tău: 2-3 fraze, din perspectiva ta.", @ARGS::@UNGHI ]
             }
         }
@@ -1263,7 +1278,7 @@ diferă doar câteva valori, regula se scrie o dată, ca funcție, iar valorile 
     # Wade nu e în canal: COUNCIL_END pleacă spre toți
     👤(rol: @AGT_WADE) {
         ⚓️(eveniment: "COUNCIL_END") {
-            ➡️ 💬(tip: "Reply", către: @USER) { 📝[ "Gluma ședinței: o singură replică." ] }
+            💬(tip: "Reply", către: @USER) { 📝[ "Gluma ședinței: o singură replică." ] }
         }
     }
 }

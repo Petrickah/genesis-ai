@@ -15,15 +15,15 @@
     # La fiecare mesaj din consolă, prima regulă care se potrivește câștigă
     🔀(on: "INPUT") {
         ⚓️(condition: @INPUT ~ "^(tradu|traduce)") {
-            ➡️ 💬(type: "Reply", to: @USER) {
+            💬(type: "Reply", to: @USER) {
                 📝[ "Tradu în română textul primit, păstrând sensul." ]
             }
         }
         # Mesajul pomenește ceva din habitatul activ (un termen din glosar)
         ⚓️(condition: @INPUT has @HABITAT) {
-            ➡️ 🧬(op: "RECALL", query: @INPUT, from: @HABITAT, limit: 5)
-            ➡️ 🧬(op: "RECALL", target: @JOURNAL, limit: 6)
-            ➡️ 💬(type: "Reply", to: @USER) {
+            🧬(op: "RECALL", query: @INPUT, from: @HABITAT, limit: 5)
+            🧬(op: "RECALL", target: @JOURNAL, limit: 6)
+            💬(type: "Reply", to: @USER) {
                 📝[
                     "Răspunde folosind intrările din context.",
                     "Spune din ce intrare (titlul ei) vine fiecare idee."
@@ -32,8 +32,8 @@
         }
         # Fără condiție: ramura implicită
         ⚓️ {
-            ➡️ 🧬(op: "RECALL", target: @JOURNAL)
-            ➡️ 💬(type: "Reply", to: @USER) {
+            🧬(op: "RECALL", target: @JOURNAL)
+            💬(type: "Reply", to: @USER) {
                 📝[
                     "Dacă mesajul se leagă de ce s-a întâmplat în sesiune (Date.journal), folosește asta."
                 ]
@@ -43,8 +43,8 @@
 
     # O scenă s-a terminat: libretul devine musical
     ⚓️(event: "SCENE_END") {
-        ➡️ 🧬(op: "RECALL", target: @SCENE)
-        ➡️ 💬(type: "Musical", to: @USER, format: "verses") {
+        🧬(op: "RECALL", target: @SCENE)
+        💬(type: "Musical", to: @USER, format: "verses") {
             🎭(intent: "LYRICAL")
             📝[
                 "Transformă scena într-un musical: strofe scurte, cântate după replicile importante.",

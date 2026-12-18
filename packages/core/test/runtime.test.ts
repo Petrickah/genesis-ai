@@ -577,12 +577,19 @@ describe("sesiuni salvate în sessions/", () => {
       "Mai e cald procesorul după grătar?",
     );
     const prompt = r.prompts[0]!.messages[0]!.content;
-    assert.match(prompt, /Ce s-a întâmplat înainte știi din Date\.memory/);
-    const memory = (
-      JSON.parse(prompt.split("Date:\n")[1]!) as { memory: string[] }
-    ).memory;
+    // jurnalul vine implicit (ultimele intrări), amintirile aduc restul, fără repetări
+    assert.match(
+      prompt,
+      /Ce s-a întâmplat înainte știi din Date\.journal, Date\.memory/,
+    );
+    const data = JSON.parse(prompt.split("Date:\n")[1]!) as {
+      memory: string[];
+      journal: string[];
+    };
+    const memory = data.memory;
+    assert.ok(!memory.some((m) => data.journal.includes(m)));
     assert.ok(
-      memory.includes(
+      [...data.journal, ...memory].includes(
         "[The Great Kernel Grill Disaster] Wuyang → Deadpool (Return): Wade, procesorul are 95 de grade! Rozmarinul e în kernel!",
       ),
     );
@@ -1610,10 +1617,18 @@ describe("trecutul are surse: agenții nu inventează", () => {
       /Ce s-a întâmplat înainte știi din Date\.journal și din conversația de mai sus/,
     );
     assert.match(prompt, /spune că nu-ți amintești, nu inventa/);
-    // Anran n-are jurnal în prompt: doar conversația
-    const a = await rt.input(ws.findAgent("anran")!, "salut");
+    // Anran n-are RECALL @JOURNAL, dar răspunsul către utilizator primește jurnalul
+    // implicit: ce au spus alții, nu conversația cu ea (aceea e deja în mesaje)
+    const anran = ws.findAgent("anran")!;
+    const a = await rt.input(anran, "salut");
+    const data = a.prompts[0]!.messages[0]!.content.split("Date:\n")[1]!;
+    assert.match(data, /Cypher → utilizator/);
+    assert.doesNotMatch(data, /utilizator → Anran/);
+    // `jurnal: false` pe agent: doar conversația
+    anran.cmd.attrs!.push({ key: "jurnal", value: false });
+    const b = await rt.input(anran, "salut din nou");
     assert.match(
-      a.prompts[0]!.messages[0]!.content,
+      b.prompts[0]!.messages[0]!.content,
       /știi din conversația de mai sus:/,
     );
   });

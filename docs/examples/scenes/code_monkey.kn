@@ -22,7 +22,7 @@
         📌(set: "STATUS", value: "BUSY")
 
         ⚓️(event: "OFFER_SODA") {
-            ➡️ 💬(type: "Reply", to: @NEX_AGT_CMKY) {
+            💬(type: "Reply", to: @NEX_AGT_CMKY) {
                 📂(content: "Refusal") [ "No thank you, soda makes you fat." ]
             }
         }
@@ -71,8 +71,8 @@
 
         # Rob e critic → furia crește. Se declanșează singură, când condiția devine adevărată.
         ⚓️(condition: @CORP_MGR_ROB::@STANCE == "Judgemental" and @SELF::@LOCATION == "Meeting with Rob") {
-            ➡️ 📌(set: "INTERNAL_RAGE", value: "HIGH")
-            ➡️ 💬(type: "Internal_Monologue", to: @SELF) {
+            📌(set: "INTERNAL_RAGE", value: "HIGH")
+            💬(type: "Internal_Monologue", to: @SELF) {
                 🎭(intent: "DEFIANCE", silent: true)
                 📂(content: "Login Page") [
                     "Poate vrei să scrii singur nenorocita aia de pagină de login!"
@@ -95,12 +95,12 @@
         # Dacă e ocupată, doar se gândește; altfel, îi spune
         ➡️ 🔀 {
             ⚓️(condition: @CORP_FRONT_DESK::@STATUS == "BUSY") {
-                ➡️ 💬(type: "Internal_Monologue", to: @SELF) {
+                💬(type: "Internal_Monologue", to: @SELF) {
                     📂(content: "Hope") [ "Code Monkey think maybe someday, somehow..." ]
                 }
             }
             ⚓️ {
-                ➡️ 💬(type: "Confession", to: @CORP_FRONT_DESK) {
+                💬(type: "Confession", to: @CORP_FRONT_DESK) {
                     📂(content: "Truth") [ "Code Monkey like you a lot." ]
                 }
             }

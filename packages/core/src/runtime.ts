@@ -1066,6 +1066,13 @@ export class Runtime {
         const model = agent.model ?? this.defaultModel;
         // răspunde direct unui mesaj din consolă (nu reacționează la un eveniment)
         const direct = ctx.run.event === "INPUT" && !ctx.event;
+        // un răspuns către utilizator primește jurnalul și fără RECALL @JOURNAL,
+        // afară de `jurnal: false` (pe 💬 sau pe 👤)
+        const journal =
+          ctx.run.journalRecalled ??
+          (recipient.kind === "user" && journalWanted(cmd, agent)
+            ? JOURNAL_RECALL
+            : 0);
         const prompt = buildPrompt({
           ws: this.ws,
           agent,
@@ -1084,11 +1091,24 @@ export class Runtime {
           ),
           ...(ctx.run.sceneRecalled && { scene: this.sceneData(ctx.run) }),
           ...(ctx.event && { event: this.eventData(ctx.event) }),
-          ...(ctx.run.journalRecalled && {
-            journal: this.recalled(ctx).map((j) => `[${j.where}] ${j.text}`),
-          }),
+          ...((lines) => lines.length && { journal: lines })(
+            this.recalled(ctx, journal)
+              // jurnalul implicit nu repetă conversația din consolă cu agentul:
+              // e deja în mesaje
+              .filter(
+                (j) =>
+                  ctx.run.journalRecalled !== undefined ||
+                  !(direct && this.inConversation(agent, j, ctx)),
+              )
+              .map((j) => `[${j.where}] ${j.text}`),
+          ),
           ...((memory) => memory.length && { memory })(
-            this.memories(agent, ctx, recipient.kind === "user" && direct),
+            this.memories(
+              agent,
+              ctx,
+              recipient.kind === "user" && direct,
+              journal,
+            ),
           ),
           ...((summary) => summary && { summary })(this.summaryFor(agent, ctx)),
           ...(notes.length && {
@@ -1259,7 +1279,12 @@ export class Runtime {
    * pomenește mesajul din consolă. Le primește doar un agent care a fost de față,
    * adică apare în jurnal; altfel n-ar avea de unde ști.
    */
-  private memories(agent: Agent, ctx: Ctx, withHistory = false): string[] {
+  private memories(
+    agent: Agent,
+    ctx: Ctx,
+    withHistory = false,
+    journal = ctx.run.journalRecalled ?? 0,
+  ): string[] {
     if (!ctx.run.input) return [];
     const topics = new Set(this.ws.glossary.match(ctx.run.input));
     if (!topics.size) return [];
@@ -1267,14 +1292,10 @@ export class Runtime {
     const present = this.wasPresent(agent, ctx);
     if (!present) return [];
     // ce e deja în Date.journal nu se repetă
-    const recalled = new Set(ctx.run.journalRecalled ? this.recalled(ctx) : []);
+    const recalled = new Set(this.recalled(ctx, journal));
     // nici conversația din consolă cu agentul, din capitolul curent: e deja în mesaje
     const inHistory = (j: JournalEntry) =>
-      withHistory &&
-      (j.chapter ?? 0) === ctx.run.chapter &&
-      j.where === "consolă" &&
-      (j.text.startsWith(`${USER_NAME} → ${agent.name}: `) ||
-        j.text.startsWith(`${agent.name} → ${USER_NAME}`));
+      withHistory && this.inConversation(agent, j, ctx);
     // relevanța, nu vechimea: întâi intrările care ating mai multe teme din mesaj; o temă
     // care e doar numele unui agent cântărește mai puțin decât un concept (altfel „Wade”
     // ar aduce orice a spus Deadpool); ce a trăit agentul (a vorbit sau i s-a vorbit)
@@ -1317,9 +1338,18 @@ export class Runtime {
       });
   }
 
+  /** O intrare din conversația din consolă cu agentul, în capitolul curent. */
+  private inConversation(agent: Agent, j: JournalEntry, ctx: Ctx): boolean {
+    return (
+      (j.chapter ?? 0) === ctx.run.chapter &&
+      j.where === "consolă" &&
+      (j.text.startsWith(`${USER_NAME} → ${agent.name}: `) ||
+        j.text.startsWith(`${agent.name} → ${USER_NAME}`))
+    );
+  }
+
   /** `RECALL @JOURNAL`: ultimele intrări din capitolul curent. */
-  private recalled(ctx: Ctx): JournalEntry[] {
-    const n = ctx.run.journalRecalled ?? 0;
+  private recalled(ctx: Ctx, n = ctx.run.journalRecalled ?? 0): JournalEntry[] {
     return n ? this.chapterJournal(ctx.run.chapter).slice(-n) : [];
   }
 
@@ -1948,4 +1978,11 @@ function ruleConditions(ws: Workspace, rule: Command): (Expr | undefined)[] {
 function shorten(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** `jurnal: false` pe 💬 sau pe agent: răspunsul către utilizator vine fără jurnal. */
+function journalWanted(cmd: Command, agent: Agent): boolean {
+  return (
+    getAttr(cmd, "journal") !== false && getAttr(agent.cmd, "journal") !== false
+  );
 }

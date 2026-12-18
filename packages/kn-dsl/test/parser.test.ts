@@ -324,3 +324,41 @@ describe("outline", () => {
     );
   });
 });
+
+describe("pașii impliciți în ancore", () => {
+  it("în corpul unei ⚓️, 💬 🧬 📌 📡 🔀 sunt pași și fără ➡️; printer-ul îi scrie scurt", () => {
+    const long = `⚓️(condition: @INPUT ~ "x") {
+    ➡️ 🧬(op: "RECALL", target: @JOURNAL)
+    ➡️ 💬 {
+        📝[ "Răspunde." ]
+    }
+    🔀(on: "REPLY") {}
+    ➡️ @F
+}
+`;
+    const anchor = parse(long).body[0] as Command;
+    const [recall, reply, rule, call] = anchor.body!;
+    assert.equal(recall!.step, true);
+    assert.equal(reply!.step, true);
+    // 🔀(on: ...) rămâne regulă; un apel își păstrează ➡️
+    assert.equal(rule!.step, false);
+    assert.equal(call!.step, true);
+    const short = print(parse(long));
+    assert.equal(
+      short,
+      `⚓️(condition: @INPUT ~ "x") {
+    🧬(op: "RECALL", target: @JOURNAL)
+    💬 {
+        📝[ "Răspunde." ]
+    }
+    🔀(on: "REPLY") {}
+    ➡️ @F
+}
+`,
+    );
+    assert.deepEqual(stripSpans(parse(short)), stripSpans(parse(long)));
+    // 📝 dintr-un 💬 rămâne declarație: doar copiii direcți ai ancorei
+    const note = (reply as Command).body![0] as Command;
+    assert.equal(note.step, false);
+  });
+});

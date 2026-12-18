@@ -141,6 +141,7 @@ export const KEY_ALIASES: Readonly<Record<string, readonly string[]>> = {
   semantic: ["sens", "dupa_sens"],
   memory: ["memorie"],
   digests: ["rezumate"],
+  journal: ["jurnal"],
 };
 
 const CANONICAL = new Map(
@@ -184,4 +185,32 @@ export function stripSpans<T>(value: T): T {
   return JSON.parse(
     JSON.stringify(value, (key, v) => (key === "span" ? undefined : v)),
   ) as T;
+}
+
+/** Acțiunile care, în corpul unei ancore `⚓️`, sunt pași și fără `➡️`. */
+const IMPLICIT_STEPS = new Set(["💬", "🧬", "📌", "📡", "🔀"]);
+
+/**
+ * În corpul unei ancore `⚓️` (o regulă sau o ramură), `💬 🧬 📌 📡 🔀` sunt pași și fără
+ * `➡️`: acolo nu au alt sens. Un `🔀(on: ...)` rămâne regulă; apelurile `@F` își păstrează
+ * `➡️` (fără el, conținutul fragmentului se desface pe loc).
+ */
+export function isImplicitStep(parent: Command, child: Node): boolean {
+  const bare = (e: string) => e.replace(/\uFE0F/g, "");
+  return (
+    bare(parent.emoji) === "⚓" &&
+    child.kind === "command" &&
+    IMPLICIT_STEPS.has(bare(child.emoji)) &&
+    !(child.emoji === "🔀" && getAttr(child, "on") !== undefined)
+  );
+}
+
+/** Pune `step: true` pe pașii impliciți din corpurile ancorelor (vezi `isImplicitStep`). */
+export function markImplicitSteps(nodes: readonly Node[]): void {
+  for (const node of nodes) {
+    if (node.kind !== "command" || !node.body) continue;
+    for (const child of node.body)
+      if (isImplicitStep(node, child)) child.step = true;
+    markImplicitSteps(node.body);
+  }
 }

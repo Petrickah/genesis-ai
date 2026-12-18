@@ -1,4 +1,5 @@
 import {
+  isImplicitStep,
   isRef,
   type Call,
   type Command,
@@ -33,21 +34,23 @@ export function printNode(node: Node, indent = ""): string {
   return nodeLines(node, indent).join("\n");
 }
 
-function printNodes(nodes: Node[], indent: string): string[] {
+function printNodes(nodes: Node[], indent: string, parent?: Command): string[] {
   const out: string[] = [];
   nodes.forEach((node, i) => {
     if (i > 0 && node.blankBefore) out.push("");
-    out.push(...nodeLines(node, indent));
+    out.push(...nodeLines(node, indent, parent));
   });
   return out;
 }
 
-function nodeLines(node: Node, indent: string): string[] {
+function nodeLines(node: Node, indent: string, parent?: Command): string[] {
   const before = (node.comments?.before ?? []).map((c) => comment(c, indent));
+  // în corpul unei ⚓️, acțiunile sunt pași și fără ➡️: forma scurtă
+  const implicit = !!parent && isImplicitStep(parent, node);
   const lines =
     node.kind === "call"
       ? [indent + callText(node, indent)]
-      : commandLines(node, indent);
+      : commandLines(node, indent, implicit);
   const after = node.comments?.after;
   if (after !== undefined) {
     const last = lines.length - 1;
@@ -64,8 +67,13 @@ function callText(call: Call, indent: string): string {
   return `${call.step ? "➡️ " : ""}${ref(call.target)}${args}`;
 }
 
-function commandLines(cmd: Command, indent: string): string[] {
-  let first = `${indent}${cmd.step ? "➡️ " : ""}${displayEmoji(cmd.emoji)}`;
+function commandLines(
+  cmd: Command,
+  indent: string,
+  implicit = false,
+): string[] {
+  const arrow = cmd.step && !implicit ? "➡️ " : "";
+  let first = `${indent}${arrow}${displayEmoji(cmd.emoji)}`;
   if (cmd.attrs) {
     const attrs = cmd.attrs.map((a) => `${a.key}: ${expr(a.value, indent)}`);
     first += `(${attrs.join(", ")})`;
@@ -91,7 +99,7 @@ function commandLines(cmd: Command, indent: string): string[] {
   }
 
   if (cmd.body) {
-    const inner = printNodes(cmd.body, indent + INDENT);
+    const inner = printNodes(cmd.body, indent + INDENT, cmd);
     const end = (cmd.comments?.end ?? []).map((c) =>
       comment(c, indent + INDENT),
     );

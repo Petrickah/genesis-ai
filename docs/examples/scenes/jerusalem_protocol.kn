@@ -85,14 +85,14 @@
         🧩(stance: "Staff") [ "Politicos", "Distant" ]
 
         ⚓️(event: "MEETING_INITIATED") {
-            ➡️ 💬(type: "Call", to: @KRK_AGT_AMBS) {
+            💬(type: "Call", to: @KRK_AGT_AMBS) {
                 🎭(intent: "JEST", sneak: true)
                 📂(content: "Message") [
                     "We're sorry to have kept you waiting. Please, come inside.",
                     "I'm Esme. This is Sophie... I'm thinking of taking another name."
                 ]
             }
-            ➡️ 📡(event: "NEGOTIATION_START", listener: @KRK_LST_NEGOTIATION)
+            📡(event: "NEGOTIATION_START", listener: @KRK_LST_NEGOTIATION)
         }
     }
 
@@ -102,7 +102,7 @@
         🧩(stance: "Pragmatic") [ "Elegant", "Ferm" ]
 
         ⚓️(event: "NEGOTIATION_START") {
-            ➡️ 💬(type: "Call", to: @KRK_AGT_AMBS) {
+            💬(type: "Call", to: @KRK_AGT_AMBS) {
                 🎭(intent: "STERN")
                 📂(content: "Diplomatic Opening") [
                     "Charles won't be joining us today, he is otherwise engaged...",
@@ -110,7 +110,7 @@
                 ]
             }
             # Magneto pune oferta pe masă
-            ➡️ 📌(set: "DIPLOMATIC_LEVERAGE", value: @KRK_FRG_DRUG)
+            📌(set: "DIPLOMATIC_LEVERAGE", value: @KRK_FRG_DRUG)
         }
     }
 
@@ -124,13 +124,13 @@
 
         # Reacție la ofertă: se declanșează când starea lui Magneto se schimbă
         ⚓️(condition: @KRK_AGT_MAGN::@DIPLOMATIC_LEVERAGE == @KRK_FRG_DRUG) {
-            ➡️ 💬(type: "Internal_Monologue", to: @SELF) {
+            💬(type: "Internal_Monologue", to: @SELF) {
                 🎭(intent: "ALARM")
                 📂(content: "Analysis") [ "It's not a war if they've already won." ]
             }
-            ➡️ 📌(set: "DIPLOMATIC_RESPONSE", value: "We recognize the sovereignty of Krakoa.")
-            ➡️ 📡(event: "TREATY_SIGNED", listener: @KRK_LST_NEGOTIATION, target: @KRK_AGT_MAGN)
-            ➡️ 🧬(op: "SIGN_TREATY", target: @KRK_PAP_DIPLOMACY, data: @SELF::@DIPLOMATIC_RESPONSE)
+            📌(set: "DIPLOMATIC_RESPONSE", value: "We recognize the sovereignty of Krakoa.")
+            📡(event: "TREATY_SIGNED", listener: @KRK_LST_NEGOTIATION, target: @KRK_AGT_MAGN)
+            🧬(op: "SIGN_TREATY", target: @KRK_PAP_DIPLOMACY, data: @SELF::@DIPLOMATIC_RESPONSE)
         }
     }
 
