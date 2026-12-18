@@ -906,7 +906,9 @@ Programul unui agent nu rulează la fiecare mesaj: rulează doar regulile lui pe
 cele trezite de evenimente, ca `REPLY`), iar starea `📌` se păstrează de la un mesaj la altul.
 Consola arată simularea între replici, ca didascalii: `· Deadpool: STATUS = DAMAGED`,
 `· 📡 SCENE_END`. Drumul complet prin arbore îl arată `/trace`.
-O scenă (`📄`), un fragment sau un agent se rulează cu `/run @ID`, de la starea inițială (variabilele `📌` revin la cele din fișiere; jurnalul și rezumatul sesiunii rămân, iar scena intră în jurnal). Textul de după id devine `@INPUT`: `/run @GEN_PRT_CARVER archive/vault/USER.md`.
+O scenă (`📄`), un fragment sau un agent se rulează cu `/run @ID`, de la starea inițială (variabilele `📌` revin la cele din fișiere; jurnalul și rezumatul sesiunii rămân, iar scena intră în jurnal). Textul de după id devine `@INPUT`: `/run @GEN_PRT_CARVER archive/vault/USER.md`. Cine reacționează la un eveniment din program vede și el textul, ca mesaj al utilizatorului.
+
+Un program se cheamă și din alt program, cu `➡️ @ID`, și rulează în contextul celui care îl cheamă: același mesaj (`@INPUT`), același eveniment. Așa se poate convoca o masă a Consiliului dintr-o ramură: masa emite un eveniment pe canalul ei, membrii scriu bilete pentru gazdă, iar gazda (un `📑` din corpul ei, deci cu vocea ei) spune concluzia.
 
 **Când se cheamă LLM-ul.** Doar la `💬` fără `📂`. Un `💬` cu `📂` e determinist și nu cheamă
 LLM-ul. Așa poți scrie scene fixe, ca în benzile desenate, și răspunsuri generate în același limbaj.

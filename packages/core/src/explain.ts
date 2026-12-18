@@ -189,8 +189,18 @@ function label(node: Node): string {
 }
 
 /** Un pas pe scurt: `🧬 RECALL @X`, `💬 Reply`, `➡️ @X`. */
-function stepLabel(node: Node): string {
-  if (node.kind === "call") return label(node);
+function stepLabel(node: Node, ws?: Workspace): string {
+  if (node.kind === "call") {
+    // un apel spre ceva fără pași (de ex. un concept) nu face nimic
+    const entity = ws?.entities.get(node.target.ref.at(-1)!);
+    const agent = entity && ws!.agentOf(entity.cmd);
+    const steps = agent
+      ? agent.steps(ws!)
+      : entity
+        ? ws!.children(entity.cmd).filter((n) => n.kind === "call" || n.step)
+        : [];
+    return `${label(node)}${entity && !steps.length ? " ⚠ n-are pași: nu face nimic" : ""}`;
+  }
   if (node.emoji === E.op) {
     const target = getAttr(node, "target");
     return `🧬 ${attrText(node, "op") ?? "?"}${target === undefined ? "" : ` ${expr(target)}`}`;
@@ -233,7 +243,7 @@ function branch(ws: Workspace, anchor: Command): string {
 
 function body(ws: Workspace, cmd: Command): string {
   const run = ws.children(cmd).filter((n) => n.kind === "call" || n.step);
-  return run.length ? run.map(stepLabel).join(", ") : "(nimic)";
+  return run.length ? run.map((n) => stepLabel(n, ws)).join(", ") : "(nimic)";
 }
 
 function steps(nodes: Node[], ws?: Workspace): string[] {
@@ -244,7 +254,7 @@ function steps(nodes: Node[], ws?: Workspace): string[] {
       const own = agent?.steps(ws).length ?? 0;
       return `  ${label(n)}  → ${agent ? (own ? `pașii lui ➡️ (${own})` : "n-are pași ➡️: nu face nimic") : "template, nu rulează"}`;
     }
-    return `  ${stepLabel(n)}`;
+    return `  ${stepLabel(n, ws)}`;
   });
 }
 

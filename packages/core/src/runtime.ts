@@ -1132,7 +1132,10 @@ export class Runtime {
                   // o reacție în timpul unui mesaj din consolă: agentul vede și mesajul
                   ctx.run.addressee
                     ? `; utilizatorul i-a scris lui ${ctx.run.addressee.name}: „${ctx.run.input}”`
-                    : ""
+                    : // un program pornit cu text (`/run @X text`): textul e mesajul
+                      ctx.run.input
+                      ? `; mesajul utilizatorului: „${ctx.run.input}”`
+                      : ""
                 }.) Scrie mesajul.`,
           },
         ];

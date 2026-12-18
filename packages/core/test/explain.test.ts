@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
-import { buildPrompt, explain, loadWorkspace } from "../src/index.ts";
+import {
+  buildPrompt,
+  explain,
+  loadWorkspace,
+  MockProvider,
+  Runtime,
+} from "../src/index.ts";
 
 const EXAMPLES = fileURLToPath(
   new URL("../../../docs/examples", import.meta.url),
@@ -33,12 +39,16 @@ async function workspace() {
         🔗(type: "Inheritance") [ @KRK_TPL_GUEST ]
         🔗(type: "Rivală") [ @KRK_CON_GALA_TABLE ]
         🧩(stance: "Rece") [ "Calculată" ]
+        ⚓️(event: "GALA") {
+            💬 { 📝[ "Ridică un toast." ] }
+        }
         🔀(on: "INPUT") {
             ⚓️(condition: @INPUT ~ "gală") {
                 ➡️ 💬(type: "Reply", to: @USER) { 📝[ "Vorbește despre gală." ] }
             }
         }
     }
+    ➡️ 📡(event: "GALA")
 }
 `,
   );
@@ -82,5 +92,16 @@ describe("moștenirea și /explică", () => {
     const template = explain(ws, "@KRK_TPL_GUEST")!.join("\n");
     assert.match(template, /E un template: nu rulează singur\./);
     assert.match(template, /Îl moștenesc: Selene/);
+  });
+
+  it("un program pornit cu text: cine reacționează la eveniment vede textul", async () => {
+    const ws = await workspace();
+    const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+    const r = await rt.run(ws.entities.get("KRK_PAP_GALA")!, "Cine plătește?");
+    const user = r.prompts[0]!.messages.at(-1)!.content;
+    assert.match(
+      user,
+      /Eveniment: GALA; mesajul utilizatorului: „Cine plătește\?”/,
+    );
   });
 });
