@@ -51,6 +51,8 @@ export interface PromptInput {
   memory?: string[];
   /** Rezumatul sesiunilor de dinainte, pentru un agent care a fost de față. */
   summary?: string;
+  /** Biletele primite de la alți agenți (`💬(type: "Note")`). */
+  notes?: { from: string; text: string }[];
 }
 
 /** Cât text dintr-un .md intră în blocul de date. */
@@ -162,6 +164,11 @@ export function buildPrompt(p: PromptInput): string {
     // fără asta, un agent întrebat de ceva ce n-a trăit inventează (pnpm eval, „capcane”)
     // (doar când îi răspunde utilizatorului: o scenă care cere o replică nu întreabă de trecut)
     ...(p.to.kind === "user" ? [pastLine(p)] : []),
+    ...(p.notes?.length
+      ? [
+          "Ai primit bilete de la alți agenți (Date.notes): ce gândește fiecare despre mesaj.",
+        ]
+      : []),
     ...messageLines(p.message),
   ];
 
@@ -175,6 +182,7 @@ export function buildPrompt(p: PromptInput): string {
   if (p.journal?.length) data.journal = p.journal;
   if (p.summary) data.summary = p.summary;
   if (p.memory?.length) data.memory = p.memory;
+  if (p.notes?.length) data.notes = p.notes;
   if (Object.keys(p.state).length) data.state = p.state;
   if (p.event) data.event = p.event;
   if (p.scene) data.scene = p.scene;

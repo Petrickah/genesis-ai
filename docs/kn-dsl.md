@@ -217,6 +217,42 @@ utilizatorului, `(Eveniment: REPLY; utilizatorul i-a scris lui Cypher: „...”
 Agentul care vorbește nu-și aude propriul `REPLY`, iar adâncimea reacțiilor are o limită, deci
 două personaje care își răspund unul altuia nu blochează consola.
 
+### Bilete: o ședință cu mai mulți agenți
+
+Un `💬(type: "Note", to: @AGENT)` e un **bilet**: un mesaj către alt agent, care nu se arată
+pe loc. Biletele se scriu în paralel (apelurile LLM pornesc fără să se aștepte unele pe altele).
+Destinatarul le primește când vorbește următoarea dată, în `Date.notes` (`[{from, text}]`). În
+consolă, biletele apar după răspunsul lui, marcate `(bilet)`. Un bilet pe care nu-l citește
+nimeni apare la finalul rulării. Unul care nu poate fi scris (de exemplu, din cauza unei erori
+LLM) apare cu motivul, iar ședința continuă.
+
+`📡(max: N)` trezește doar primii N dintre cei care ar reacționa, după cel mai bun scor `≈` al
+condiției (o condiție fără `≈` contează ca 1). Ceilalți apar în trace: `nu intră: …`.
+
+```kn
+# Cypher deschide ședința, compilează biletele, apoi o închide
+⚓️(condition: @INPUT ≈ "o decizie grea, un conflict, o criză") {
+    ➡️ 📡(event: "COUNCIL", listener: @KRK_LST_COUNCIL, max: 4)
+    ➡️ 💬(type: "Reply", to: @USER) {
+        📝[ "Compilează biletele din Date.notes: concluziile tale, apoi ce a spus fiecare." ]
+    }
+    ➡️ 📡(event: "COUNCIL_END")
+}
+
+# un membru: pragul lui, judecat împreună cu ale celorlalți (un singur apel)
+⚓️(event: "COUNCIL", condition: @INPUT ≈ "stres, haos, prea multe deodată") {
+    ➡️ 💬(type: "Note", to: @GEN_AGT_CYPHER) { 📝[ "Biletul tău: 2-3 fraze, din perspectiva ta." ] }
+}
+
+# Wade închide
+⚓️(event: "COUNCIL_END") {
+    ➡️ 💬(type: "Reply", to: @USER) { 📝[ "Gluma ședinței. Una singură." ] }
+}
+```
+
+Costul unei ședințe: o triere, cel mult N bilete, sinteza și ce mai rulează după (`/cost` arată
+cât s-a consumat, pe scop: `agent`, `bilet`, `triere`…).
+
 ### Jurnalul sesiunii: urmări între programe
 
 Fiecare replică, schimbare de stare și eveniment, din consolă sau dintr-o scenă rulată cu `/run`,

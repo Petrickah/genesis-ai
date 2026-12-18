@@ -211,6 +211,7 @@ export async function summarizeSession(
   const text = await llm.complete({
     model,
     temperature: 0.2,
+    purpose: "rezumat",
     messages: [
       {
         role: "system",

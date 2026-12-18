@@ -28,6 +28,7 @@ import {
   MERGE_MARK,
   triage,
   type PromptRecord,
+  type UsageMeter,
 } from "@genesis/core";
 import { showResult, type Session } from "./repl.ts";
 
@@ -359,6 +360,24 @@ export const commands: Record<string, Command> = {
     },
   },
 
+  cost: {
+    usage: "/cost [reset]",
+    description:
+      "Ce a consumat sesiunea: apeluri, tokeni și cost, pe scop (agent, triere, bilet…) și model",
+    async run(session, args) {
+      const providers = [...new Set([session.llm, session.matcher])].filter(
+        (p) => p.usage,
+      );
+      if (!providers.length)
+        return out(chalk.dim("  Providerul nu ține socoteala."));
+      if (args[0] === "reset") {
+        for (const p of providers) p.usage!.reset();
+        return out(chalk.dim("  Socoteala pornește de acum."));
+      }
+      for (const p of providers) showCost(p.name, p.usage!);
+    },
+  },
+
   card: {
     usage: "/card <fișier.md|dosar>… | /card merge <ciornă.kn|dosar>…",
     description:
@@ -675,4 +694,74 @@ function showPrompts(prompts: PromptRecord[]): void {
 
 export function reportProblems(session: Session): void {
   for (const problem of session.ws.problems) out(chalk.yellow(`⚠ ${problem}`));
+}
+
+/** `/cost`: un tabel pe scop și model, cu totalul. */
+function showCost(name: string, usage: UsageMeter): void {
+  const rows = usage
+    .entries()
+    .sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.calls - a.calls);
+  const since = usage.since.toLocaleTimeString("ro-RO", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  out(chalk.bold(`  ${name}`) + chalk.dim(` · de la ${since}`));
+  if (!rows.length) return out(chalk.dim("    niciun apel încă"));
+  const n = (v: number) => v.toLocaleString("ro-RO");
+  const money = (v: number | undefined) =>
+    v === undefined
+      ? "—"
+      : v > 0 && v < 0.0001
+        ? "<$0.0001"
+        : `$${v.toFixed(4)}`;
+  const table = [
+    ["scop", "model", "apeluri", "tokeni trimiși", "primiți", "cost"],
+    ...rows.map((r) => [
+      r.purpose,
+      r.model,
+      n(r.calls),
+      `${r.estimated ? "~" : ""}${n(r.prompt)}`,
+      `${r.estimated ? "~" : ""}${n(r.completion)}`,
+      money(r.cost),
+    ]),
+  ];
+  let cost: number | undefined;
+  for (const r of rows) if (r.cost !== undefined) cost = (cost ?? 0) + r.cost;
+  const sum = (f: (r: (typeof rows)[number]) => number) =>
+    rows.reduce((t, r) => t + f(r), 0);
+  table.push([
+    "total",
+    "",
+    n(sum((r) => r.calls)),
+    n(sum((r) => r.prompt)),
+    n(sum((r) => r.completion)),
+    money(cost),
+  ]);
+  const widths = table[0]!.map((_, c) =>
+    Math.max(...table.map((row) => row[c]!.length)),
+  );
+  // textul la stânga, cifrele la dreapta
+  const line = (row: string[]) =>
+    row
+      .map((cell, c) =>
+        c < 2 ? cell.padEnd(widths[c]!) : cell.padStart(widths[c]!),
+      )
+      .join("  ");
+  table.forEach((row, i) => {
+    const text = `    ${line(row)}`;
+    out(
+      i === 0
+        ? chalk.dim(text)
+        : i === table.length - 1
+          ? chalk.bold(text)
+          : text,
+    );
+  });
+  const notes = [
+    rows.some((r) => r.estimated) &&
+      "~ = estimat (serverul n-a raportat tokenii)",
+    rows.some((r) => r.cost === undefined) &&
+      "— = serverul nu raportează costul (un model local e gratuit)",
+  ].filter(Boolean);
+  if (notes.length) out(chalk.dim(`    ${notes.join("; ")}`));
 }

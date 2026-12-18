@@ -217,6 +217,7 @@ export async function compileSession(
     model,
     temperature: 0.2,
     messages: compileRequest(ws, rt, subject),
+    purpose: "scenă",
   });
   return withFacts(parseSceneSpec(text, ws), ws, rt);
 }

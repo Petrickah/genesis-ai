@@ -160,6 +160,7 @@ export async function draftCard(
     model,
     temperature: 0.2,
     messages: cardRequest(card, kind),
+    purpose: "/card",
   });
   return parseCardSpec(text, cardLines(card).lines);
 }

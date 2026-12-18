@@ -9,12 +9,68 @@ export interface CompletionRequest {
   model: string;
   messages: ChatMessage[];
   temperature?: number;
+  /** La ce folosește apelul, pentru `/cost`: „agent”, „triere”, „bilet”, „rezumat”… */
+  purpose?: string;
 }
 
 /** Orice backend LLM (OpenRouter, mock, ...). */
 export interface LlmProvider {
   readonly name: string;
   complete(request: CompletionRequest): Promise<string>;
+  /** Ce a consumat (pentru `/cost`), dacă providerul ține socoteala. */
+  readonly usage?: UsageMeter;
+}
+
+/** Un rând din `/cost`: apelurile unui scop, pe un model. */
+export interface UsageRow {
+  purpose: string;
+  model: string;
+  calls: number;
+  /** Tokenii trimiși (prompt) și primiți (răspuns). */
+  prompt: number;
+  completion: number;
+  /** Costul în dolari, dacă serverul îl raportează (OpenRouter). */
+  cost?: number;
+  /** Tokenii sunt estimați (serverul nu i-a raportat): ~4 caractere pe token. */
+  estimated?: boolean;
+}
+
+/** Socoteala unui provider: tokeni și cost, pe scop și model. */
+export class UsageMeter {
+  private readonly rows = new Map<string, UsageRow>();
+  /** De când se ține socoteala (pornire sau `/cost reset`). */
+  since = new Date();
+
+  add(entry: Omit<UsageRow, "calls">): void {
+    const key = `${entry.purpose}\u0000${entry.model}`;
+    const row = this.rows.get(key) ?? {
+      purpose: entry.purpose,
+      model: entry.model,
+      calls: 0,
+      prompt: 0,
+      completion: 0,
+    };
+    row.calls++;
+    row.prompt += entry.prompt;
+    row.completion += entry.completion;
+    if (entry.cost !== undefined) row.cost = (row.cost ?? 0) + entry.cost;
+    if (entry.estimated) row.estimated = true;
+    this.rows.set(key, row);
+  }
+
+  entries(): UsageRow[] {
+    return [...this.rows.values()];
+  }
+
+  reset(): void {
+    this.rows.clear();
+    this.since = new Date();
+  }
+}
+
+/** Tokenii unui text, estimați: ~4 caractere pe token. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
 }
 
 /**
@@ -75,20 +131,24 @@ export function createMatcher(
 interface ChatResponse {
   choices?: { message?: { content?: string } }[];
   error?: { message?: string } | string;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
 }
 
 /** Client minimal pentru orice API `/chat/completions` compatibil OpenAI, fără SDK. */
 export class OpenAICompatibleProvider implements LlmProvider {
   readonly name: string;
+  readonly usage = new UsageMeter();
   private readonly endpoint: string;
   private readonly key: string | undefined;
   private readonly model: string | undefined;
+  private readonly extra: Record<string, unknown>;
 
   constructor({
     url,
     key,
     model,
     name,
+    extra,
   }: {
     /** Adresa de bază, de exemplu `http://localhost:11434/v1`. */
     url: string;
@@ -96,6 +156,8 @@ export class OpenAICompatibleProvider implements LlmProvider {
     /** Dacă e dat, înlocuiește modelul cerut de agent. */
     model?: string | undefined;
     name?: string;
+    /** Câmpuri în plus în cerere (OpenRouter: `usage: { include: true }`, pentru cost). */
+    extra?: Record<string, unknown>;
   }) {
     const base = url.replace(/\/+$/, "");
     this.endpoint = base.endsWith("/chat/completions")
@@ -103,6 +165,7 @@ export class OpenAICompatibleProvider implements LlmProvider {
       : `${base}/chat/completions`;
     this.key = key;
     this.model = model;
+    this.extra = extra ?? {};
     this.name =
       name ?? `${new URL(this.endpoint).host}${model ? ` · ${model}` : ""}`;
   }
@@ -111,6 +174,7 @@ export class OpenAICompatibleProvider implements LlmProvider {
     model,
     messages,
     temperature = 0.4,
+    purpose = "altele",
   }: CompletionRequest): Promise<string> {
     let res: Response;
     try {
@@ -125,6 +189,7 @@ export class OpenAICompatibleProvider implements LlmProvider {
           model: this.model ?? model,
           messages,
           temperature,
+          ...this.extra,
         }),
       });
     } catch (err) {
@@ -144,6 +209,20 @@ export class OpenAICompatibleProvider implements LlmProvider {
     const content = body.choices?.[0]?.message?.content;
     if (content === undefined)
       throw new Error(`${this.name}: răspuns fără conținut`);
+    const u = body.usage;
+    const reported = u?.prompt_tokens !== undefined;
+    this.usage.add({
+      purpose,
+      model: this.model ?? model,
+      prompt: reported
+        ? (u.prompt_tokens ?? 0)
+        : estimateTokens(messages.map((m) => m.content).join("\n")),
+      completion: reported
+        ? (u.completion_tokens ?? 0)
+        : estimateTokens(content),
+      ...(typeof u?.cost === "number" && { cost: u.cost }),
+      ...(!reported && { estimated: true }),
+    });
     return content;
   }
 }
@@ -155,6 +234,8 @@ export class OpenRouterProvider extends OpenAICompatibleProvider {
       url: "https://openrouter.ai/api/v1",
       key: apiKey,
       name: "openrouter",
+      // OpenRouter spune și costul fiecărui apel (pentru /cost)
+      extra: { usage: { include: true } },
     });
   }
 }
@@ -174,8 +255,23 @@ interface MockData {
 
 export class MockProvider implements LlmProvider {
   readonly name = "mock";
+  /** Socoteala, cu tokeni estimați și cost 0 (ca /cost să meargă și fără cheie). */
+  readonly usage = new UsageMeter();
 
-  async complete({ model, messages }: CompletionRequest): Promise<string> {
+  async complete(request: CompletionRequest): Promise<string> {
+    const text = this.answer(request);
+    this.usage.add({
+      purpose: request.purpose ?? "altele",
+      model: request.model,
+      prompt: estimateTokens(request.messages.map((m) => m.content).join("\n")),
+      completion: estimateTokens(text),
+      cost: 0,
+      estimated: true,
+    });
+    return text;
+  }
+
+  private answer({ model, messages }: CompletionRequest): string {
     const system = messages.find((m) => m.role === "system")?.content ?? "";
     const lines = system.split("\n");
     const user = messages.findLast((m) => m.role === "user")?.content ?? "";

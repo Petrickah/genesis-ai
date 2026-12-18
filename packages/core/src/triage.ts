@@ -138,6 +138,7 @@ export async function triageFile(
     model,
     temperature: 0,
     messages: triageRequest(name, text, known),
+    purpose: "/card",
   });
   const items = parseTriage(answer, lines);
   const kept = new Set(items.flatMap((i) => i.lines)).size;

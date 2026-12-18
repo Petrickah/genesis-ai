@@ -226,7 +226,8 @@ export function showResult(session: Session, result: RunResult): void {
 
 function showMessage(m: Message, result: RunResult): void {
   if (m.verses) return showMusical(m, result);
-  const type = m.type && m.type !== "Reply" ? chalk.dim(` (${m.type})`) : "";
+  const label = m.type === "Note" ? "bilet" : m.type;
+  const type = m.type && m.type !== "Reply" ? chalk.dim(` (${label})`) : "";
   const llm = m.generated ? "" : chalk.dim(" 📂");
   console.log(
     `\n👤 ${chalk.bold(m.from)} ${chalk.dim("→")} ${m.to}${type}${llm}\n${m.text}`,

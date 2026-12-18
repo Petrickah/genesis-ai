@@ -118,6 +118,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `@agent text`, `Agent, text`                                        | trimite doar acest mesaj altui agent decât cel activ                                                                                |
 | `/trace`                                                            | arată drumul prin behavior tree                                                                                                     |
 | `/prompt`                                                           | ce s-a trimis la LLM ultima dată                                                                                                    |
+| `/cost [reset]`                                                     | ce a consumat sesiunea: apeluri, tokeni și cost, pe scop (agent, bilet, triere…) și model                                           |
 | `/dry <mesaj>`, `/dry run <@id>`                                    | simulează fără LLM: drumul, ce s-ar schimba, promptul fiecărui agent                                                                |
 | `/card <fișier.md\|dosar>…`                                         | triază notițe vechi (agent, concept, protocol sau balast) și scrie ciorne .kn în `drafts/`; pentru ce există deja, doar ce lipsește |
 | `/card merge <ciornă\|dosar>`                                       | pune completările în fișele existente, marcate `+ /card`                                                                            |

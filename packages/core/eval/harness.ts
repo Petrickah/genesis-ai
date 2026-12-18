@@ -198,6 +198,7 @@ async function judge(
   const text = await opts.judge.complete({
     model: opts.judgeModel,
     temperature: 0,
+    purpose: "judecător",
     messages: [
       {
         role: "system",
