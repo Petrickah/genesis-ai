@@ -52,6 +52,8 @@ export interface CardSpec {
   guidance: (Sourced & { text: string })[];
   voice: (Sourced & { line: string })[];
   dropped: (Sourced & { why: string })[];
+  /** Sinteza Cerebro (🧬 CARVE): biletul fiecărei lentile despre fragment. */
+  lenses?: { lens: string; text: string }[];
 }
 
 /**
@@ -451,6 +453,16 @@ function knowledge(
       ),
       spec.facts.map((f) => `• ${quote(f)}`),
     );
+  // Sinteza Cerebro: textul biletelor, scris de cod (LLM-ul nu scrie KN)
+  for (const l of spec.lenses ?? [])
+    add(
+      cmd(
+        "📝",
+        [["type", `Cerebro · ${l.lens}`]],
+        [l.text.replace(/\s+/g, " ").trim()],
+      ),
+      [`Sinteza Cerebro: biletul lui ${l.lens}`],
+    );
   for (const s of spec.state)
     add(
       cmd("📌", [
@@ -533,6 +545,8 @@ export async function writeCard(
   from: string,
   kind: CardKind = "agent",
   subdir = "",
+  /** Înainte de scriere, doar dacă ciorna chiar se scrie (de exemplu, biletele Cerebro). */
+  enrich?: (spec: CardSpec) => Promise<void>,
 ): Promise<{ file?: string; id: string; existing?: string }> {
   const agent = kind === "agent" ? ws.findAgent(spec.name) : undefined;
   const entity =
@@ -553,6 +567,7 @@ export async function writeCard(
     );
     if (isEmptySpec(spec)) return { id, existing: existing! };
   }
+  if (enrich) await enrich(spec);
   const dir = join(ws.root, DRAFTS_DIR, subdir);
   await mkdir(dir, { recursive: true });
   const slug = identifier(spec.name).toLowerCase() || kind;

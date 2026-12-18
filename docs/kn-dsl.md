@@ -848,7 +848,7 @@ Programul unui agent nu rulează la fiecare mesaj: rulează doar regulile lui pe
 cele trezite de evenimente, ca `REPLY`), iar starea `📌` se păstrează de la un mesaj la altul.
 Consola arată simularea între replici, ca didascalii: `· Deadpool: STATUS = DAMAGED`,
 `· 📡 SCENE_END`. Drumul complet prin arbore îl arată `/trace`.
-O scenă (`📄`), un fragment sau un agent se rulează cu `/run @ID`, de la starea inițială (variabilele `📌` revin la cele din fișiere; jurnalul și rezumatul sesiunii rămân, iar scena intră în jurnal).
+O scenă (`📄`), un fragment sau un agent se rulează cu `/run @ID`, de la starea inițială (variabilele `📌` revin la cele din fișiere; jurnalul și rezumatul sesiunii rămân, iar scena intră în jurnal). Textul de după id devine `@INPUT`: `/run @GEN_PRT_CARVER archive/vault/USER.md`.
 
 **Când se cheamă LLM-ul.** Doar la `💬` fără `📂`. Un `💬` cu `📂` e determinist și nu cheamă
 LLM-ul. Așa poți scrie scene fixe, ca în benzile desenate, și răspunsuri generate în același limbaj.
@@ -919,7 +919,7 @@ primi ca date, fără să vadă KN:
 - Exemplul complet e `scenes/code_monkey.kn`, cu regula din `agents/cypher.kn`.
 
 **Operații `🧬` și TypeScript.** O operație caută un handler după `op`:
-- cele de bază vin cu GenesisAI: `RECALL`, iar altele se adaugă pe parcurs;
+- cele de bază vin cu GenesisAI: `RECALL` și `CARVE`, iar altele se adaugă pe parcurs;
 - `RECALL` aduce intrări în contextul mesajelor următoare, în două forme:
   `🧬(op: "RECALL", target: @ID)` aduce o intrare anume, iar
   `🧬(op: "RECALL", query: @INPUT, from: @HABITAT, limit: 5)` aduce intrările pe care glosarul
@@ -941,6 +941,35 @@ primi ca date, fără să vadă KN:
     ➡️ 💬(type: "Reply", to: @USER)
 }
 ```
+- `CARVE` e **Protocolul Carver**: taie notițe vechi (`.md`) în ciorne KN, ca `/card`, dar dintr-un
+  program. `din:` e un fișier sau un dosar (de obicei `@INPUT`). Pașii: trierea pe rânduri
+  (balastul pleacă), apoi rândurile despre același subiect, din toate fișierele, devin un
+  fragment. Cu `canal:`, fiecare fragment pleacă la lentile ca eveniment (`eveniment:`, implicit
+  `FRAGMENT`), cu `@EVENT::@SUBIECT`, `@EVENT::@TIP` și `@EVENT::@TEXT`; biletele lentilelor
+  (`💬(tip: "Note")`) le primește operația și intră în ciornă ca
+  `📝(type: "Cerebro · Lentilă") [ … ]`, scrise de cod. Ciornele ajung în `drafts/`, raportul în
+  `drafts/_triaj.md`, iar utilizatorul primește un rezumat. Fișierele sursă nu se schimbă, iar
+  `/dry` nu taie nimic. Fiecare lentilă e un apel pe fragment:
+
+```kn
+📄(paper: "Protocolul Carver", id: @GEN_PRT_CARVER) {
+    🗂️(tabel: "Lentilele Cerebro", id: @GEN_TAB_CEREBRO) {
+        🔹(cheie: @GEN_AGT_BEAST, întrebare: "Care e specificația tehnică minimă necesară?")
+        🔹(cheie: @GEN_AGT_DEADPOOL, întrebare: "Care e varianta TL;DR, nesimțită?")
+    }
+    🛰️(canal: "Cerebro", id: @GEN_LST_CEREBRO) [ @GEN_TAB_CEREBRO ]
+    📑(fragment: "Lentilă Cerebro", id: @GEN_FRG_CEREBRO_LENS) {
+        📥(parametru: "întrebare")
+        ⚓️(eveniment: "FRAGMENT") {
+            ➡️ 💬(tip: "Note", către: @GEN_AGT_CYPHER) {
+                📝[ "O frază despre fragment, din unghiul tău:", @ARGS::@ÎNTREBARE ]
+            }
+        }
+    }
+    @GEN_FRG_CEREBRO_LENS(fiecare: @GEN_TAB_CEREBRO)
+    ➡️ 🧬(op: "CARVE", din: @INPUT, eveniment: "FRAGMENT", canal: @GEN_LST_CEREBRO)
+}
+```
 - o operație fără handler e un **pas narativ**: reușește și apare doar în `/trace`. Așa o scenă
   rulează de la început, iar operațiile primesc cod când e nevoie;
 - cele proprii stau în workspace, în `ops/<nume>.ts`, de exemplu `ops/sign_treaty.ts`:
@@ -953,6 +982,10 @@ export default async function (ctx, args) {
   return "success";
 }
 ```
+
+`ctx` mai are: `get`, `recall`, `find`, `judge` (ca `≈`), `emit(event, listener, câmpuri)`,
+`ask(event, listener, câmpuri)` (emite și întoarce biletele scrise ca răspuns, în loc să le
+livreze), `say(text)` (un mesaj exact către utilizator), `llm` și `model`.
 
 Node rulează TypeScript direct, deci fișierul se încarcă la execuție, fără build. Asta acoperă
 ideea de „cod TypeScript interpretabil la execuție” **fără** ca KN să devină un superset de

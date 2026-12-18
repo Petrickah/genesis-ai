@@ -311,11 +311,20 @@ export async function triage(
     progress = () => {},
     concurrency = 4,
     minLines = files.length === 1 ? 1 : 2,
+    lenses,
   }: {
     progress?: TriageProgress;
     concurrency?: number;
     /** Câte rânduri trebuie să aibă un subiect ca să primească o ciornă. */
     minLines?: number;
+    /**
+     * Sinteza Cerebro (🧬 CARVE): biletele lentilelor despre un subiect; intră în
+     * ciornă. Se cere doar pentru ciornele care chiar se scriu.
+     */
+    lenses?: (
+      subject: Subject,
+      text: string,
+    ) => Promise<{ lens: string; text: string }[]>;
   } = {},
 ): Promise<{
   files: FileTriage[];
@@ -396,6 +405,10 @@ export async function triage(
         from,
         subject.kind,
         subject.kind === "agent" ? "agents" : "concepts",
+        lenses &&
+          (async (s) => {
+            s.lenses = await lenses(subject, subjectText(subject));
+          }),
       );
       result = { subject, ...written };
     } catch (err) {

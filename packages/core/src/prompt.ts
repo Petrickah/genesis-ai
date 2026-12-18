@@ -152,11 +152,19 @@ export function buildPrompt(p: PromptInput): string {
   const message = [
     recipientLine(p.to),
     // un bilet e despre ce a scris utilizatorul, nu despre destinatar
-    ...(attrText(p.message, "type") === "Note" && p.to.kind === "other"
+    // un bilet despre un fragment (🧬 CARVE): textul e în eveniment, nu în mesaj
+    ...(attrText(p.message, "type") === "Note" &&
+    p.to.kind === "other" &&
+    typeof p.event?.text === "string" &&
+    p.event.subiect !== undefined
       ? [
-          `Scrii un bilet pentru ${p.to.name}, despre mesajul utilizatorului: vorbește despre el la persoana a treia, cum îi spui tu de obicei (el a scris mesajul, nu ${p.to.name}). Nu saluta și nu semna. ${p.to.name} are deja mesajul: nu-l repovesti; spune direct ce crezi tu, cu vocea ta.`,
+          `Scrii un bilet pentru ${p.to.name} despre un fragment de notițe (Date.event.text, despre „${String(p.event.subiect)}”). Nu saluta și nu semna; nu-l repovesti.`,
         ]
-      : []),
+      : attrText(p.message, "type") === "Note" && p.to.kind === "other"
+        ? [
+            `Scrii un bilet pentru ${p.to.name}, despre mesajul utilizatorului: vorbește despre el la persoana a treia, cum îi spui tu de obicei (el a scris mesajul, nu ${p.to.name}). Nu saluta și nu semna. ${p.to.name} are deja mesajul: nu-l repovesti; spune direct ce crezi tu, cu vocea ta.`,
+          ]
+        : []),
     // faptele (📌) sunt adevărul jocului: consistența în roleplay vine de aici
     ...(Object.keys(p.state).length
       ? [

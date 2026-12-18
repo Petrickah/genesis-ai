@@ -18,6 +18,7 @@ import {
   type Node,
 } from "@genesis/kn-dsl";
 import { Agent, isRule } from "./agent.ts";
+import { carve } from "./carve.ts";
 import type { ChatMessage, LlmProvider } from "./llm.ts";
 import {
   buildPrompt,
@@ -108,7 +109,26 @@ export interface OpContext {
     descriptions: string[],
     mode?: "route" | "recall",
   ): Promise<Match[]>;
-  emit(event: string, listener?: string): Promise<void>;
+  /** `📡`: câmpurile din `payload` devin `@EVENT::@CHEIE` și `Date.event.cheie`. */
+  emit(
+    event: string,
+    listener?: string,
+    payload?: Record<string, StateValue>,
+  ): Promise<void>;
+  /**
+   * Ca `emit`, dar biletele (`💬(type: "Note")`) scrise ca răspuns le primește operația,
+   * nu destinatarul lor: nu se mai afișează și nu intră în `Date.notes`.
+   */
+  ask(
+    event: string,
+    listener?: string,
+    payload?: Record<string, StateValue>,
+  ): Promise<{ from: string; text: string }[]>;
+  /** Un mesaj către utilizator, cu textul exact (fără LLM), din partea operației. */
+  say(text: string): void;
+  /** LLM-ul runtime-ului și modelul implicit (pentru operațiile care îl cheamă singure). */
+  llm: LlmProvider;
+  model: string;
   log(text: string): void;
 }
 
@@ -143,6 +163,8 @@ export const ops = new Map<string, OpHandler>([
       return found.length ? "success" : "failure";
     },
   ],
+  // Protocolul Carver: triere, fragmente, lentile (Cerebro), ciorne (carve.ts)
+  ["CARVE", carve],
 ]);
 
 /**
@@ -423,9 +445,10 @@ export class Runtime {
   }
 
   /** Rulează un agent (pașii lui) sau un 📄/📑 (pașii din corp). */
-  async run(target: Agent | Entity): Promise<RunResult> {
+  /** `/run`: o scenă, un fragment sau un agent; `input` e `@INPUT` (implicit gol). */
+  async run(target: Agent | Entity, input = ""): Promise<RunResult> {
     const scene = target instanceof Agent ? target.name : titleOf(target.cmd);
-    const run = newRun("", "RUN", scene, this.journal, this.chapter);
+    const run = newRun(input, "RUN", scene, this.journal, this.chapter);
     run.scene = scene;
     const ctx: Ctx = { run, self: null, scope: null };
     const status =
@@ -1460,9 +1483,34 @@ export class Runtime {
         this.ws.mentioned(text, scope?.replace(/^@/, "")).map((e) => e.id),
       judge: (text, descriptions, mode) =>
         this.judge(text, descriptions, ctx, mode),
-      emit: (event, listener) => this.emit(event, listener, ctx),
+      emit: (event, listener, payload) =>
+        this.emit(event, listener, ctx, upper(payload)),
+      ask: async (event, listener, payload) => {
+        const before = new Set(ctx.run.notes);
+        await this.emit(event, listener, ctx, upper(payload));
+        const mine = ctx.run.notes.filter((n) => !before.has(n));
+        ctx.run.notes = ctx.run.notes.filter((n) => before.has(n));
+        return Promise.all(
+          mine.map(async (n) => ({ from: n.from, text: await n.text })),
+        );
+      },
+      say: (text) => {
+        const from = this.opSpeaker(ctx);
+        const to = recipientName({ kind: "user" });
+        ctx.run.messages.push({ from, to, text, generated: false });
+        beat(ctx.run, { kind: "line", from, to, text });
+      },
+      llm: this.llm,
+      model: ctx.self?.model ?? this.defaultModel,
       log: (text) => this.log(ctx, `  ${text}`),
     };
+  }
+
+  /** Cine „spune” mesajul unei operații: agentul, altfel 📄-ul în care rulează. */
+  private opSpeaker(ctx: Ctx): string {
+    if (ctx.self) return ctx.self.name;
+    const entity = ctx.scope ? this.ws.entities.get(ctx.scope) : undefined;
+    return entity ? titleOf(entity.cmd) : (ctx.run.scene ?? "—");
   }
 
   private async loadOp(name: string, ctx: Ctx): Promise<OpHandler | null> {
@@ -1841,6 +1889,15 @@ function eventOf(rule: Command): string | undefined {
 /** `@ID` dintr-o expresie (ultimul segment al unei căi). */
 function refId(e: Expr | undefined): string | undefined {
   return e !== undefined && isRef(e) ? e.ref.at(-1) : undefined;
+}
+
+/** Câmpurile unui eveniment emis dintr-o operație: cheile cu majuscule, ca la `📡`. */
+function upper(
+  payload: Record<string, StateValue> = {},
+): Record<string, StateValue> {
+  return Object.fromEntries(
+    Object.entries(payload).map(([k, v]) => [k.toUpperCase(), v]),
+  );
 }
 
 function truthy(v: StateValue | undefined): boolean {

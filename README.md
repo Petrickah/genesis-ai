@@ -111,7 +111,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `/agents`, `/agent <nume>`                                          | agenții; schimbă agentul activ                                                                                                      |
 | `/habitats`, `/habitat`                                             | habitatele; schimbă habitatul activ                                                                                                 |
 | `/entries`, `/glossary`                                             | intrările și glosarul habitatului activ                                                                                             |
-| `/run <@id>`                                                        | rulează o scenă, un fragment sau un agent                                                                                           |
+| `/run <@id> [text]`                                                 | rulează o scenă, un fragment sau un agent; textul de după e `@INPUT`                                                                |
 | `/state`                                                            | variabilele 📌                                                                                                                      |
 | `/journal [n]`                                                      | ce s-a întâmplat în sesiune: replici, stări, evenimente                                                                             |
 | `/chapter [titlu]`                                                  | începe un capitol nou în sesiune (fără titlu: capitolele)                                                                           |

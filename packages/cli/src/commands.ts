@@ -173,16 +173,16 @@ export const commands: Record<string, Command> = {
   },
 
   run: {
-    usage: "/run <@id|nume>",
+    usage: "/run <@id|nume> [text]",
     description:
-      "Rulează o scenă (📄), un fragment sau un agent, de la starea inițială",
-    async run(session, [name]) {
-      if (!name) return out(chalk.red("Folosire: /run <@id|nume>"));
+      "Rulează o scenă (📄), un fragment sau un agent, de la starea inițială; textul de după e @INPUT (de exemplu, o cale pentru Protocolul Carver)",
+    async run(session, [name, ...rest]) {
+      if (!name) return out(chalk.red("Folosire: /run <@id|nume> [text]"));
       const target = session.ws.findAgent(name) ?? session.ws.findEntity(name);
       if (!target) return out(chalk.red(`Nu găsesc «${name}»`));
       // starea de la început, dar jurnalul sesiunii rămâne (și intră în el scena)
       session.runtime.reset({ keepSession: true });
-      const result = await session.runtime.run(target);
+      const result = await session.runtime.run(target, rest.join(" "));
       showResult(session, result);
       if (!result.messages.length)
         out(
