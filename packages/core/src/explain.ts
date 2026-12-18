@@ -217,7 +217,7 @@ function rule(ws: Workspace, cmd: Command, source: string): string[] {
       (c) => c.emoji === E.anchor,
     );
     return [
-      `  🔀 on: ${attrText(cmd, "on") ?? "?"}  (${source}) — prima ramură potrivită câștigă:`,
+      `  🔀 on: ${attrText(cmd, "on") ?? "?"}  (${source}) — ${getAttr(cmd, "best") === true ? "câștigă cea mai potrivită (scorul ≈)" : "prima ramură potrivită câștigă"}:`,
       ...anchors.map((a, i) => `    ${i + 1}. ${branch(ws, a)}`),
     ];
   }

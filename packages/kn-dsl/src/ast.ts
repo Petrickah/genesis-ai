@@ -142,6 +142,7 @@ export const KEY_ALIASES: Readonly<Record<string, readonly string[]>> = {
   memory: ["memorie"],
   digests: ["rezumate"],
   journal: ["jurnal"],
+  best: ["cel_mai_potrivit", "cea_mai_potrivita"],
 };
 
 const CANONICAL = new Map(

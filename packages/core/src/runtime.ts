@@ -934,6 +934,47 @@ export class Runtime {
   }
 
   /** `🔀`: verifică ancorele în ordine și o rulează pe prima potrivită. */
+  /**
+   * `🔀(cel_mai_potrivit: true)`: dintre ramurile adevărate o rulează pe cea cu cel mai
+   * bun scor `≈`. O condiție fără `≈` (un `~`, un `has`) adevărată bate orice `≈`: e o
+   * potrivire sigură. Ramura fără condiție rulează doar dacă nicio altă ramură nu e adevărată.
+   */
+  private async selectBest(
+    anchors: Command[],
+    who: string,
+    ctx: Ctx,
+  ): Promise<Status> {
+    await this.prepare(
+      anchors.map((a) => ({ expr: getAttr(a, "condition"), ctx })),
+      ctx,
+    );
+    let best: { i: number; score: number } | undefined;
+    for (const [i, anchor] of anchors.entries()) {
+      const condition = getAttr(anchor, "condition");
+      if (condition === undefined || !truthy(this.evaluate(condition, ctx)))
+        continue;
+      const approx = approxOf(condition);
+      const score = approx.length
+        ? Math.max(...approx.map((e) => this.approx(e, ctx)?.score ?? 0))
+        : 2;
+      if (!best || score > best.score) best = { i, score };
+    }
+    const i =
+      best?.i ??
+      anchors.findIndex((a) => getAttr(a, "condition") === undefined);
+    if (i < 0) {
+      if (!quiet(ctx)) this.log(ctx, `🔀${who}: nicio ramură potrivită`);
+      return "failure";
+    }
+    const anchor = anchors[i]!;
+    const condition = getAttr(anchor, "condition");
+    this.log(
+      ctx,
+      `🔀${who}: cea mai potrivită, ramura ${i + 1}/${anchors.length} (${condition === undefined ? "altfel" : printExpr(condition)})${condition === undefined ? "" : this.approxNote(condition, ctx)}`,
+    );
+    return this.nested(ctx, () => this.steps(this.ws.children(anchor), ctx));
+  }
+
   private async select(cmd: Command, ctx: Ctx): Promise<Status> {
     const anchors = commandsOf(this.ws.children(cmd)).filter(
       (c) => c.emoji === E.anchor,
@@ -943,6 +984,8 @@ export class Runtime {
       : ctx.scope
         ? ` ${this.nameOf(ctx.scope)}`
         : "";
+    if (truthy(this.evaluate(getAttr(cmd, "best") ?? false, ctx)))
+      return this.selectBest(anchors, who, ctx);
     for (const [i, anchor] of anchors.entries()) {
       const condition = getAttr(anchor, "condition");
       // la primul ≈, toate ≈ din ramurile rămase se judecă într-un singur apel

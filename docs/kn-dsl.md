@@ -236,6 +236,9 @@ dosar, comenzile de acolo sunt importate în corpul ei (§6).
    cât timp încă rulează, deci un mesaj trimis din ea nu o pornește a doua oară.
 5. **Selecție `🔀`.** Verifică ancorele din corp în ordine și o rulează doar pe prima potrivită.
    `on: "INPUT"` leagă selecția de un eveniment. Așa se scrie și un „altfel” (mai jos).
+   Cu `cel_mai_potrivit: true` (`best`), dintre ramurile adevărate rulează cea cu cel mai bun
+   scor `≈`; o condiție fără `≈` (un `~`, un `has`) bate orice `≈`, iar ramura fără condiție
+   rulează doar dacă nicio alta nu e adevărată. Așa alege ședința Consiliului masa potrivită.
 6. **Moștenire `🔗`.** `🔗(type: "Inheritance") [ @TEMPLATE ]` copiază în agent declarațiile
    template-ului (identitatea) și regulile lui. Ce declară agentul are prioritate: o declarație
    proprie de același fel (aceeași primă cheie, ca `🧩(stance:)`, sau aceeași variabilă `📌`) o

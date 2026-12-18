@@ -235,4 +235,51 @@ describe("clasificatorul", () => {
     assert.equal(a!.score, 1);
     assert.equal(b!.score, 0);
   });
+
+  it("🔀(cel_mai_potrivit: true) rulează ramura cu cel mai bun scor; un ~ bate orice ≈", async () => {
+    const dir = workspace();
+    writeFileSync(
+      join(dir, "agents/gazda.kn"),
+      `👤(agent: "Gazda", id: @T_AGT_GAZDA) {
+    🔀(on: "INPUT", cel_mai_potrivit: true) {
+        ⚓️(condition: @INPUT ≈ "strategie pe termen lung") {
+            💬 { 📂[ "toamna" ] }
+        }
+        ⚓️(condition: @INPUT ≈ "bani și resurse") {
+            💬 { 📂[ "primavara" ] }
+        }
+        ⚓️(condition: @INPUT ~ "masa de iarn") {
+            💬 { 📂[ "iarna" ] }
+        }
+        ⚓️ {
+            💬 { 📂[ "agenti" ] }
+        }
+    }
+}
+`,
+    );
+    const ws = await loadWorkspace(dir);
+    const scores: Record<string, number> = {};
+    const { matcher } = spy((d) => scores[d] ?? 0);
+    const rt = new Runtime(ws, {
+      llm: new MockProvider(),
+      defaultModel: "agenti",
+      matcher,
+    });
+    const gazda = ws.findAgent("gazda")!;
+    // amândouă trec pragul: câștigă scorul mai mare, nu prima ramură
+    scores["strategie pe termen lung"] = 0.7;
+    scores["bani și resurse"] = 0.9;
+    assert.deepEqual(said(await rt.input(gazda, "un buget pe cinci ani")), [
+      "primavara",
+    ]);
+    // o potrivire sigură (~) bate orice ≈
+    assert.deepEqual(said(await rt.input(gazda, "masa de iarnă, buget")), [
+      "iarna",
+    ]);
+    // nicio ramură adevărată: „altfel”
+    scores["strategie pe termen lung"] = 0;
+    scores["bani și resurse"] = 0;
+    assert.deepEqual(said(await rt.input(gazda, "altceva")), ["agenti"]);
+  });
 });
