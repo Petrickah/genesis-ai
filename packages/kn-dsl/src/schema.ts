@@ -1,0 +1,706 @@
+// Registrul limbajului: ce emoji-uri, chei și operații știe KN-DSL. E singura sursă
+// pentru aliasurile cheilor (`KEY_ALIASES`), pentru verificările de la încărcare și
+// pentru completarea din editor. Numele canonice sunt în engleză; aliasurile (în
+// română) rămân valide, dar editorul le propune pe cele canonice.
+
+/** Ce fel de valoare primește un atribut. */
+export type AttrType =
+  "text" | "number" | "bool" | "ref" | "expr" | "list" | "any";
+
+/** O cheie a limbajului: numele canonic, celelalte nume și ce înseamnă. */
+export interface KeySpec {
+  /** Aliasurile, fără diacritice (`condiție` se scrie și așa, dar aici e `conditie`). */
+  aliases: readonly string[];
+  doc: string;
+}
+
+/** Un atribut al unei comenzi sau al unei operații. */
+export interface AttrSpec {
+  /** Numele canonic (o cheie din `KEYS` sau o cheie proprie comenzii). */
+  name: string;
+  type: AttrType;
+  /** Lipsa lui e o problemă. */
+  required?: boolean;
+  /** Valorile cunoscute (pentru completare). */
+  values?: readonly string[];
+  /** Ce face, într-un rând (implicit, descrierea cheii din `KEYS`). */
+  doc?: string;
+}
+
+/** Un emoji: o comandă de nucleu (rulează) sau o fațetă (descrie). */
+export interface EmojiSpec {
+  /** Emoji-ul fără variation selector (U+FE0F), cum apare în AST. */
+  emoji: string;
+  name: string;
+  /** Runtime-ul îi rulează pașii / îl execută. Celelalte sunt fațete. */
+  runnable: boolean;
+  /** Atributele în afara celor cunoscute sunt permise (fațete, date, payload). */
+  open: boolean;
+  doc: string;
+  attrs: readonly AttrSpec[];
+}
+
+/** O operație `🧬(op: "NUME")` care vine cu GenesisAI. */
+export interface OpSpec {
+  name: string;
+  doc: string;
+  attrs: readonly AttrSpec[];
+}
+
+/** Un șablon de completare: scrii cuvântul, primești comanda cu emoji-ul ei. */
+export interface Snippet {
+  /** Cuvintele care îl aduc (în engleză și în română). */
+  words: readonly string[];
+  label: string;
+  /** Textul, în sintaxa de snippet a VS Code (`$1`, `${1:implicit}`, `$0`). */
+  body: string;
+  doc: string;
+}
+
+/** Cheile limbajului: numele canonic → aliasurile și sensul. */
+export const KEYS: Readonly<Record<string, KeySpec>> = {
+  id: { aliases: [], doc: "numele unic al comenzii: se referă cu @ID" },
+  file: {
+    aliases: ["fisier"],
+    doc: "conținutul vine dintr-un fișier .md, .kn sau un dosar",
+  },
+  paper: { aliases: ["foaie"], doc: "titlul unei foi 📄" },
+  concept: { aliases: [], doc: "titlul unui concept 🧠" },
+  agent: { aliases: [], doc: "numele agentului" },
+  template: {
+    aliases: ["sablon"],
+    doc: "un agent-șablon: se moștenește, nu rulează",
+  },
+  actor: {
+    aliases: ["rol"],
+    doc: "rolul unui agent într-o scenă (@ID-ul agentului)",
+  },
+  fragment: { aliases: [], doc: "titlul unui fragment 📑" },
+  struct: { aliases: ["structura"], doc: "numele unui tip de date 🧱" },
+  table: { aliases: ["tabel"], doc: "titlul unui tabel 🗂️" },
+  key: { aliases: ["cheie"], doc: "cheia unui rând 🔹" },
+  each: {
+    aliases: ["fiecare", "foreach", "for_each", "pentru_fiecare"],
+    doc: "cheamă fragmentul o dată pentru fiecare rând al tabelului",
+  },
+  for: { aliases: ["pentru"], doc: "agentul pentru care se cheamă fragmentul" },
+  param: {
+    aliases: ["parametru", "parameter"],
+    doc: "numele unui parametru 📥",
+  },
+  source: { aliases: ["sursa"], doc: "de unde vine conținutul" },
+  model: { aliases: [], doc: "modelul LLM al agentului" },
+  temperature: {
+    aliases: ["temperatura"],
+    doc: "temperatura LLM-ului (0 = consecvent)",
+  },
+  type: {
+    aliases: ["tip"],
+    doc: "felul comenzii (Note, Inheritance, ...) sau tipul ei 🧱 (@TIP)",
+  },
+  to: {
+    aliases: ["catre"],
+    doc: "cui îi vorbește 💬 (implicit utilizatorului)",
+  },
+  from: { aliases: ["de_la", "din"], doc: "de unde citește operația" },
+  content: { aliases: ["continut"], doc: "textul exact" },
+  set: { aliases: ["variabila"], doc: "numele variabilei 📌" },
+  value: {
+    aliases: ["valoare"],
+    doc: "valoarea variabilei sau a parametrului",
+  },
+  add: { aliases: ["adauga"], doc: "adaugă o valoare în lista variabilei" },
+  remove: {
+    aliases: ["scoate", "sterge"],
+    doc: "scoate o valoare din lista variabilei",
+  },
+  clear: { aliases: ["goleste"], doc: "golește lista variabilei" },
+  target: { aliases: ["tinta"], doc: "asupra cui lucrează (@ID)" },
+  query: { aliases: ["cautare"], doc: "textul după care caută" },
+  limit: { aliases: ["limita"], doc: "câte rezultate, cel mult" },
+  event: { aliases: ["eveniment"], doc: "numele evenimentului" },
+  condition: {
+    aliases: ["conditie"],
+    doc: "expresia care trebuie să fie adevărată",
+  },
+  anchor: {
+    aliases: ["ancora"],
+    doc: "un principiu fix (ancoră fără condiție)",
+  },
+  on: { aliases: ["la"], doc: "pe ce rulează selecția (INPUT, un eveniment)" },
+  best: {
+    aliases: ["cel_mai_potrivit", "cea_mai_potrivita"],
+    doc: "dintre ramurile adevărate o alege pe cea cu scorul ≈ cel mai bun",
+  },
+  listener: { aliases: ["canal"], doc: "canalul de evenimente 🛰️" },
+  max: { aliases: [], doc: "câți abonați răspund, cel mult" },
+  intent: { aliases: ["intentie"], doc: "intenția / tonul" },
+  stance: { aliases: ["atitudine"], doc: "atitudinea" },
+  critical: { aliases: ["critic"], doc: "ce e critic" },
+  op: { aliases: ["operatie"], doc: "numele operației 🧬" },
+  part: { aliases: ["parte"], doc: "partea unui cântec 🎵" },
+  status: { aliases: ["stare"], doc: "starea descrisă" },
+  semantic: {
+    aliases: ["sens", "dupa_sens"],
+    doc: "caută după sens, nu după cuvinte",
+  },
+  optional: {
+    aliases: [],
+    doc: "dacă nu găsește nimic, ramura merge mai departe",
+  },
+  memory: {
+    aliases: ["memorie"],
+    doc: "foaia e rădăcina memoriei pe termen lung",
+  },
+  prefix: { aliases: [], doc: "prefixul id-urilor din memorie" },
+  digests: {
+    aliases: ["rezumate"],
+    doc: "grupul ține rezumatele conversațiilor",
+  },
+  group: { aliases: ["grup"], doc: "grupul de memorie al amintirii" },
+  tags: { aliases: ["etichete"], doc: "etichetele unei amintiri" },
+  updated: { aliases: ["actualizat"], doc: "ziua ultimei schimbări" },
+  journal: {
+    aliases: ["jurnal"],
+    doc: "aduce jurnalul sesiunii în context (false = nu)",
+  },
+  format: { aliases: [], doc: "forma răspunsului (verses)" },
+  in: {
+    aliases: [],
+    doc: "unde scrie WRITE: un habitat (@HABITAT = cel activ)",
+  },
+  direct: { aliases: [], doc: "fără ciornă: scrie direct" },
+  text: { aliases: [], doc: "textul de scris (implicit, mesajul curent)" },
+  chapter: { aliases: ["capitol"], doc: "capitolul unei sesiuni" },
+  habitat: { aliases: [], doc: "habitatul unei sesiuni" },
+};
+
+/** Cheile limbajului cu aliasurile lor, pentru `canonicalKey`. */
+export const KEY_ALIASES: Readonly<Record<string, readonly string[]>> =
+  Object.fromEntries(
+    Object.entries(KEYS)
+      .filter(([, k]) => k.aliases.length)
+      .map(([name, k]) => [name, k.aliases]),
+  );
+
+const a = (
+  name: string,
+  type: AttrType,
+  extra: Omit<AttrSpec, "name" | "type"> = {},
+): AttrSpec => ({ name, type, ...extra });
+
+/** Atributele pe care le poate avea orice comandă. */
+export const COMMON_ATTRS: readonly AttrSpec[] = [
+  a("id", "ref"),
+  a("file", "text"),
+];
+
+/** Emoji-urile cunoscute: nucleul, apoi fațetele obișnuite. */
+export const EMOJIS: readonly EmojiSpec[] = [
+  {
+    emoji: "📄",
+    name: "paper",
+    runnable: true,
+    open: true,
+    doc: "o foaie: namespace pentru orice; indexul unui habitat; cu ➡️, un program",
+    attrs: [
+      a("paper", "text"),
+      a("memory", "bool"),
+      a("prefix", "text"),
+      a("habitat", "ref"),
+      a("chapter", "text"),
+    ],
+  },
+  {
+    emoji: "🧠",
+    name: "concept",
+    runnable: true,
+    open: true,
+    doc: "o unitate de cunoaștere; cu pași, rulează când e chemat",
+    attrs: [
+      a("concept", "text"),
+      a("source", "text"),
+      a("type", "ref", { doc: "tipul ei 🧱: primește câmpurile lui" }),
+      a("group", "ref"),
+      a("tags", "text"),
+      a("updated", "text"),
+    ],
+  },
+  {
+    emoji: "👤",
+    name: "agent",
+    runnable: true,
+    open: true,
+    doc: "un agent: identitate, pași și reguli",
+    attrs: [
+      a("agent", "text"),
+      a("template", "text"),
+      a("actor", "ref"),
+      a("model", "text"),
+      a("temperature", "number"),
+      a("journal", "bool"),
+      a("type", "ref", { doc: "tipul lui 🧱: primește câmpurile lui" }),
+    ],
+  },
+  {
+    emoji: "📑",
+    name: "fragment",
+    runnable: true,
+    open: false,
+    doc: "un bloc cu nume: date și/sau pași; cu parametri 📥, o funcție",
+    attrs: [a("fragment", "text"), a("source", "text"), a("type", "ref")],
+  },
+  {
+    emoji: "📥",
+    name: "param",
+    runnable: false,
+    open: false,
+    doc: "un parametru al fragmentului (value: = valoarea implicită); datele = alte nume",
+    attrs: [a("param", "text", { required: true }), a("value", "any")],
+  },
+  {
+    emoji: "🧱",
+    name: "struct",
+    runnable: false,
+    open: false,
+    doc: "un tip de date: câmpurile sunt 📌; o entitate cu type: @TIP le primește",
+    attrs: [a("struct", "text", { required: true })],
+  },
+  {
+    emoji: "🗂",
+    name: "table",
+    runnable: false,
+    open: false,
+    doc: "un tabel: rânduri 🔹 căutate după cheie (@TABEL::@CHEIE::@COLOANĂ)",
+    attrs: [a("table", "text")],
+  },
+  {
+    emoji: "🔹",
+    name: "row",
+    runnable: false,
+    open: true,
+    doc: "un rând al tabelului; celelalte atribute sunt coloanele",
+    attrs: [a("key", "any", { required: true })],
+  },
+  {
+    emoji: "🔑",
+    name: "keys",
+    runnable: false,
+    open: false,
+    doc: "termenii de glosar ai părintelui (în date: [ @Termen ])",
+    attrs: [],
+  },
+  {
+    emoji: "📝",
+    name: "note",
+    runnable: false,
+    open: true,
+    doc: "text despre părinte; într-un 💬, instrucțiuni pentru LLM",
+    attrs: [a("type", "text")],
+  },
+  {
+    emoji: "📂",
+    name: "content",
+    runnable: false,
+    open: true,
+    doc: "text exact; într-un 💬, chiar cuvintele spuse",
+    attrs: [a("content", "text")],
+  },
+  {
+    emoji: "📌",
+    name: "state",
+    runnable: true,
+    open: false,
+    doc: "o variabilă a părintelui (sau a lui target:); în 🧱, un câmp",
+    attrs: [
+      a("set", "text", { required: true }),
+      a("value", "any"),
+      a("target", "ref"),
+      a("type", "text", {
+        values: ["text", "number", "bool", "ref", "list"],
+        doc: "tipul valorii",
+      }),
+      a("add", "any"),
+      a("remove", "any"),
+      a("clear", "bool"),
+    ],
+  },
+  {
+    emoji: "⚓",
+    name: "anchor",
+    runnable: true,
+    open: false,
+    doc: "o regulă: rulează corpul la condiție sau eveniment; fără ele, un principiu",
+    attrs: [
+      a("condition", "expr"),
+      a("event", "text"),
+      a("anchor", "text"),
+      a("listener", "ref"),
+    ],
+  },
+  {
+    emoji: "🔀",
+    name: "select",
+    runnable: true,
+    open: false,
+    doc: "dintre ancorele din corp rulează doar prima care se potrivește",
+    attrs: [a("on", "text", { values: ["INPUT"] }), a("best", "bool")],
+  },
+  {
+    emoji: "🛰",
+    name: "channel",
+    runnable: false,
+    open: false,
+    doc: "un canal de evenimente; datele = agenții abonați",
+    attrs: [a("listener", "text", { required: true })],
+  },
+  {
+    emoji: "📡",
+    name: "signal",
+    runnable: true,
+    open: true,
+    doc: "emite un eveniment; celelalte atribute se citesc cu @EVENT::@CHEIE",
+    attrs: [
+      a("event", "text", { required: true }),
+      a("listener", "ref"),
+      a("max", "number"),
+    ],
+  },
+  {
+    emoji: "💬",
+    name: "message",
+    runnable: true,
+    open: false,
+    doc: "agentul vorbește: cu 📂 textul exact, fără 📂 generează cu LLM",
+    attrs: [
+      a("type", "text", { values: ["Note"] }),
+      a("to", "ref"),
+      a("format", "text", { values: ["verses"] }),
+      a("journal", "bool"),
+    ],
+  },
+  {
+    emoji: "🧬",
+    name: "op",
+    runnable: true,
+    open: true,
+    doc: "rulează o operație cu nume (RECALL, WRITE, CARVE sau una din ops/)",
+    attrs: [a("op", "text", { required: true }), a("optional", "bool")],
+  },
+  {
+    emoji: "🔗",
+    name: "link",
+    runnable: false,
+    open: false,
+    doc: 'o legătură; type: "Inheritance" moștenește un template',
+    attrs: [a("type", "text", { values: ["Inheritance", "Uses", "Derived"] })],
+  },
+  // fațete: descriu, nu rulează; acceptă orice atribut
+  {
+    emoji: "🧩",
+    name: "stance",
+    runnable: false,
+    open: true,
+    doc: "atitudine, trăsături",
+    attrs: [a("stance", "text")],
+  },
+  {
+    emoji: "🎭",
+    name: "tone",
+    runnable: false,
+    open: true,
+    doc: "tonul unui mesaj",
+    attrs: [a("intent", "text")],
+  },
+  {
+    emoji: "☢",
+    name: "critical",
+    runnable: false,
+    open: true,
+    doc: "ce e critic",
+    attrs: [a("critical", "text")],
+  },
+  {
+    emoji: "⚖",
+    name: "policy",
+    runnable: false,
+    open: true,
+    doc: "politică, principiu",
+    attrs: [a("intent", "text")],
+  },
+  {
+    emoji: "🔓",
+    name: "asset",
+    runnable: false,
+    open: true,
+    doc: "o resursă",
+    attrs: [a("asset", "text"), a("type", "ref")],
+  },
+  {
+    emoji: "🩺",
+    name: "status",
+    runnable: false,
+    open: true,
+    doc: "proprietăți, stare descriptivă",
+    attrs: [a("type", "text"), a("status", "text")],
+  },
+  {
+    emoji: "🎵",
+    name: "music",
+    runnable: false,
+    open: true,
+    doc: "un cântec",
+    attrs: [a("part", "text")],
+  },
+];
+
+/** Operațiile `🧬` care vin cu GenesisAI. */
+export const OPS: readonly OpSpec[] = [
+  {
+    name: "RECALL",
+    doc: "aduce o intrare (sau un câmp: @X::@C) în context; ori caută după cuvinte/sens",
+    attrs: [
+      a("target", "ref"),
+      a("query", "any"),
+      a("from", "ref"),
+      a("limit", "number"),
+      a("semantic", "bool"),
+    ],
+  },
+  {
+    name: "WRITE",
+    doc: "notează ceva: o amintire (implicit) sau o notiță .md (in: @HABITAT)",
+    attrs: [
+      a("in", "ref"),
+      a("direct", "bool"),
+      a("text", "text"),
+      a("group", "ref"),
+    ],
+  },
+  {
+    name: "CARVE",
+    doc: "Protocolul Carver: triază un text în fragmente și ciorne",
+    attrs: [a("from", "text"), a("event", "text"), a("listener", "ref")],
+  },
+];
+
+/** Șabloanele de completare: cuvântul → comanda cu emoji-ul corect. */
+export const SNIPPETS: readonly Snippet[] = [
+  {
+    words: ["chat", "say", "spune", "mesaj"],
+    label: "💬 mesaj",
+    body: '💬 {\n\t📝[ "$1" ]\n}',
+    doc: "agentul răspunde (generat de LLM după instrucțiuni)",
+  },
+  {
+    words: ["exact", "content", "continut"],
+    label: "💬 text exact",
+    body: '💬 {\n\t📂[ "$1" ]\n}',
+    doc: "agentul spune exact textul",
+  },
+  {
+    words: ["note", "bilet", "notita"],
+    label: "💬 bilet",
+    body: '💬(type: "Note", to: @$1) {\n\t📝[ "$2" ]\n}',
+    doc: "un bilet către alt agent",
+  },
+  {
+    words: ["write", "scrie", "noteaza"],
+    label: "🧬 WRITE",
+    body: '🧬(op: "WRITE"${1:, in: @HABITAT})',
+    doc: "notează: amintire sau notiță .md",
+  },
+  {
+    words: ["recall", "aminteste", "adu"],
+    label: "🧬 RECALL",
+    body: '🧬(op: "RECALL", target: @$1)',
+    doc: "aduce o intrare în context",
+  },
+  {
+    words: ["search", "cauta", "find"],
+    label: "🧬 RECALL după sens",
+    body: '🧬(op: "RECALL", query: @INPUT, semantic: true${1:, from: @$2})',
+    doc: "caută după sens",
+  },
+  {
+    words: ["op", "operatie"],
+    label: "🧬 operație",
+    body: '🧬(op: "$1")',
+    doc: "o operație cu nume",
+  },
+  {
+    words: ["set", "variabila", "stare"],
+    label: "📌 variabilă",
+    body: '📌(set: "$1", value: $2)',
+    doc: "o variabilă",
+  },
+  {
+    words: ["list", "lista"],
+    label: "📌 listă",
+    body: '📌(set: "$1", type: "list") [ $2 ]',
+    doc: "o variabilă listă",
+  },
+  {
+    words: ["add", "adauga"],
+    label: "📌 adaugă în listă",
+    body: '📌(set: "$1", add: $2)',
+    doc: "adaugă în listă",
+  },
+  {
+    words: ["emit", "event", "eveniment", "semnal"],
+    label: "📡 eveniment",
+    body: '📡(event: "$1"${2:, listener: @$3})',
+    doc: "emite un eveniment",
+  },
+  {
+    words: ["select", "on", "selectie"],
+    label: "🔀 selecție",
+    body: '🔀(on: "INPUT") {\n\t⚓️(condition: @INPUT ~ "$1") {\n\t\t$0\n\t}\n}',
+    doc: "prima ramură care se potrivește",
+  },
+  {
+    words: ["best", "potrivit"],
+    label: "🔀 cea mai potrivită",
+    body: '🔀(best: true) {\n\t⚓️(condition: @INPUT ≈ "$1") {\n\t\t$0\n\t}\n}',
+    doc: "ramura cu cel mai bun scor ≈",
+  },
+  {
+    words: ["anchor", "if", "when", "ancora", "daca"],
+    label: "⚓️ ramură",
+    body: "⚓️(condition: $1) {\n\t$0\n}",
+    doc: "o ramură / regulă",
+  },
+  {
+    words: ["agent"],
+    label: "👤 agent",
+    body: '👤(agent: "$1", id: @$2) {\n\t$0\n}',
+    doc: "un agent",
+  },
+  {
+    words: ["paper", "foaie"],
+    label: "📄 foaie",
+    body: '📄(paper: "$1", id: @$2) {\n\t$0\n}',
+    doc: "o foaie (habitat sau namespace)",
+  },
+  {
+    words: ["program"],
+    label: "➡️ 📄 program",
+    body: '➡️ 📄(paper: "$1", id: @$2) {\n\t$0\n}',
+    doc: "un program: rulează când e chemat",
+  },
+  {
+    words: ["call", "cheama", "run"],
+    label: "➡️ @ apel",
+    body: "➡️ @$1",
+    doc: "rulează pașii unui program / fragment",
+  },
+  {
+    words: ["fragment", "function", "functie"],
+    label: "📑 fragment",
+    body: '📑(fragment: "$1", id: @$2) {\n\t$0\n}',
+    doc: "un fragment (cu 📥, o funcție)",
+  },
+  {
+    words: ["param", "parametru"],
+    label: "📥 parametru",
+    body: '📥(param: "$1")',
+    doc: "un parametru al fragmentului",
+  },
+  {
+    words: ["concept"],
+    label: "🧠 concept",
+    body: '🧠(concept: "$1", id: @$2) {\n\t🔑[ @$3 ]\n\t📝[ "$4" ]\n}',
+    doc: "un concept",
+  },
+  {
+    words: ["struct", "type", "tip", "structura"],
+    label: "🧱 tip de date",
+    body: '🧱(struct: "$1", id: @$2) {\n\t📌(set: "$3", type: "${4|text,number,bool,ref,list|}")\n}',
+    doc: "un tip de date",
+  },
+  {
+    words: ["table", "tabel"],
+    label: "🗂️ tabel",
+    body: '🗂️(table: "$1", id: @$2) {\n\t🔹(key: @$3)\n}',
+    doc: "un tabel",
+  },
+  {
+    words: ["row", "rand"],
+    label: "🔹 rând",
+    body: "🔹(key: @$1)",
+    doc: "un rând de tabel",
+  },
+  {
+    words: ["channel", "canal", "listener"],
+    label: "🛰️ canal",
+    body: '🛰️(listener: "$1", id: @$2) [ @$3 ]',
+    doc: "un canal de evenimente",
+  },
+  {
+    words: ["link", "legatura"],
+    label: "🔗 legătură",
+    body: '🔗(type: "$1") [ @$2 ]',
+    doc: "o legătură",
+  },
+  {
+    words: ["inherit", "extends", "mosteneste"],
+    label: "🔗 moștenire",
+    body: '🔗(type: "Inheritance") [ @$1 ]',
+    doc: "moștenește un template",
+  },
+  {
+    words: ["keys", "chei", "glosar"],
+    label: "🔑 chei",
+    body: "🔑[ @$1 ]",
+    doc: "termenii de glosar",
+  },
+  {
+    words: ["text", "descriere", "nota"],
+    label: "📝 text",
+    body: '📝[ "$1" ]',
+    doc: "text / instrucțiuni",
+  },
+];
+
+const BY_EMOJI = new Map(EMOJIS.map((e) => [e.emoji, e]));
+const BY_OP = new Map(OPS.map((o) => [o.name, o]));
+
+/** Descrierea unui emoji (fără variation selector), dacă e cunoscut. */
+export function emojiSpec(emoji: string): EmojiSpec | undefined {
+  return BY_EMOJI.get(emoji.replace(/\uFE0F/g, ""));
+}
+
+/** Descrierea unei operații `🧬`, dacă vine cu GenesisAI. */
+export function opSpec(name: string): OpSpec | undefined {
+  return BY_OP.get(name.toUpperCase());
+}
+
+/** Atributele valide ale unei comenzi (cu cele comune și, la 🧬, cele ale operației). */
+export function attrsFor(emoji: string, op?: string): AttrSpec[] {
+  const spec = emojiSpec(emoji);
+  return [
+    ...(spec?.attrs ?? []),
+    ...COMMON_ATTRS,
+    ...(op ? (opSpec(op)?.attrs ?? []) : []),
+  ];
+}
+
+/** Tabelul cheilor pentru docs/kn-dsl.md (§4), generat din `KEYS`. */
+export function keysTable(): string {
+  const rows = Object.entries(KEYS)
+    .filter(([, k]) => k.aliases.length)
+    .map(
+      ([name, k]) =>
+        `| \`${name}\` | ${k.aliases.map((x) => `\`${x}\``).join(", ")} | ${k.doc} |`,
+    );
+  const same = Object.entries(KEYS)
+    .filter(([, k]) => !k.aliases.length)
+    .map(([name]) => `\`${name}\``);
+  return [
+    "| Cheie | Alias în română | Ce înseamnă |",
+    "| ----- | --------------- | ----------- |",
+    ...rows,
+    "",
+    `Fără alias: ${same.join(", ")}.`,
+  ].join("\n");
+}

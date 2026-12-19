@@ -1,4 +1,5 @@
 import type { Span } from "./grammar.ts";
+import { KEY_ALIASES } from "./schema.ts";
 
 // AST-ul KN-DSL v0.3. Obiectele sunt JSON simplu: forma JSON a unui program
 // (docs/kn-dsl.md §6) e chiar acest AST, iar `span` și `comments` sunt opționale,
@@ -101,49 +102,6 @@ export interface Program {
 export function isRef(v: unknown): v is Ref {
   return typeof v === "object" && v !== null && Array.isArray((v as Ref).ref);
 }
-
-/**
- * Cheile pe care le folosește interpretorul, cu numele lor în română. O cheie se poate
- * scrie în oricare limbă, cu sau fără diacritice: `condiție:` e același lucru cu `condition:`.
- */
-export const KEY_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  paper: ["foaie"],
-  template: ["sablon"],
-  actor: ["rol"],
-  table: ["tabel"],
-  key: ["cheie"],
-  each: ["fiecare", "foreach", "for_each", "pentru_fiecare"],
-  for: ["pentru"],
-  param: ["parametru", "parameter"],
-  file: ["fisier"],
-  source: ["sursa"],
-  temperature: ["temperatura"],
-  type: ["tip"],
-  to: ["catre"],
-  from: ["de_la", "din"],
-  content: ["continut"],
-  set: ["variabila"],
-  value: ["valoare"],
-  target: ["tinta"],
-  query: ["cautare"],
-  limit: ["limita"],
-  event: ["eveniment"],
-  condition: ["conditie"],
-  anchor: ["ancora"],
-  on: ["la"],
-  listener: ["canal"],
-  intent: ["intentie"],
-  stance: ["atitudine"],
-  critical: ["critic"],
-  op: ["operatie"],
-  part: ["parte"],
-  status: ["stare"],
-  semantic: ["sens", "dupa_sens"],
-  memory: ["memorie"],
-  digests: ["rezumate"],
-  journal: ["jurnal"],
-  best: ["cel_mai_potrivit", "cea_mai_potrivita"],
-};
 
 const CANONICAL = new Map(
   Object.entries(KEY_ALIASES).flatMap(([key, aliases]) =>

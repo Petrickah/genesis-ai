@@ -746,7 +746,7 @@ function tacticsFor(ws: Workspace, spec: CardSpec, id: string): Tactics {
     for (let n = 2; used.has(key); n++) key = `${base}_${n}`;
     used.add(key);
     const row = cmd("🔹", [
-      ["cheie", ref(key)],
+      ["key", ref(key)],
       ["semnal", right.right],
       ["replica", r.do],
     ]);
@@ -756,7 +756,7 @@ function tacticsFor(ws: Workspace, spec: CardSpec, id: string): Tactics {
   const tab = cmd(
     "🗂️",
     [
-      ["tabel", `Tactici ${spec.name}`],
+      ["table", `Tactici ${spec.name}`],
       ["id", ref(table)],
     ],
     undefined,
@@ -783,7 +783,7 @@ function tacticsFor(ws: Workspace, spec: CardSpec, id: string): Tactics {
       kind: "call",
       step: false,
       target: { ref: [fn] },
-      args: [{ key: "fiecare", value: ref(table) }],
+      args: [{ key: "each", value: ref(table) }],
     },
     nodes,
   };
@@ -799,8 +799,8 @@ function tacticDefinition(id: string): Command {
     ],
     undefined,
     [
-      cmd("📥", [["parametru", "semnal"]]),
-      cmd("📥", [["parametru", "replica"]]),
+      cmd("📥", [["param", "semnal"]]),
+      cmd("📥", [["param", "replica"]]),
       cmd(
         "⚓️",
         [

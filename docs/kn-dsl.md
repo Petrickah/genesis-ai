@@ -43,7 +43,7 @@ Reguli:
 - **Primul atribut numește comanda**, prin convenție: `👤(agent: "Magneto", ...)`, `🧠(concept: "The Cradle", ...)`.
 - **`id: @NUME` declară un identificator** la care se pot referi alte comenzi.
 - **Cheile nu țin cont de majuscule**: `ID`, `Id` și `id` sunt același lucru. În exemple folosim litere mici.
-  Cheile pe care le folosește interpretorul se pot scrie și în română: `condiție:` = `condition:` (§4).
+  Cheile pe care le folosește interpretorul au nume în engleză și un alias în română: `condition:` = `condiție:` (§4).
 - **Comentariile încep cu `#`** și țin până la capătul rândului. `#` nu se folosește pentru altceva.
 - **Liniile `%%` sunt ignorate**, ca fișierele să poată sta și în notițe Obsidian.
 
@@ -170,35 +170,68 @@ Regula de extindere: **o fațetă nouă nu cere cod. O comandă de nucleu nouă 
 
 ### Cheile, în oricare limbă
 
-Cheile pe care le citește interpretorul au și un nume în română. Se scriu cu sau fără diacritice
-și înseamnă exact același lucru; în fișier rămân cum le-ai scris:
+Limbajul vorbește engleză: cheile pe care le citește interpretorul au un nume canonic în
+engleză, pe care îl propune și editorul. Au și un alias în română, care rămâne valid: se scrie cu
+sau fără diacritice și înseamnă exact același lucru (`genesis check` sugerează numele englez):
 
+<!-- alias -->
 ```kn
 ⚓️(eveniment: "COUNCIL", condiție: @INPUT ≈ "o decizie grea") {
     💬(tip: "Note", către: @GEN_AGT_CYPHER) { 📝[ "Biletul tău." ] }
 }
 ```
 
-| Cheie       | În română        | Cheie         | În română          |
-| ----------- | ---------------- | ------------- | ------------------ |
-| `paper`     | `foaie`          | `event`       | `eveniment`        |
-| `template`  | `șablon`         | `condition`   | `condiție`         |
-| `actor`     | `rol`            | `anchor`      | `ancoră`           |
-| `table`     | `tabel`          | `on`          | `la`               |
-| `key`       | `cheie`          | `listener`    | `canal`            |
-| `each`      | `fiecare`, `foreach` | `set`     | `variabilă`        |
-| `param`     | `parametru`, `parameter` | `value` | `valoare`        |
-| `for`       | `pentru`         | `semantic`    | `sens`             |
-| `file`      | `fișier`         | `target`      | `țintă`            |
-| `source`    | `sursă`          | `query`       | `căutare`          |
-| `type`      | `tip`            | `limit`       | `limită`           |
-| `to`        | `către`          | `op`          | `operație`         |
-| `from`      | `de_la`, `din`   | `content`     | `conținut`         |
-| `intent`    | `intenție`       | `stance`      | `atitudine`        |
-| `critical`  | `critic`         | `part`        | `parte`            |
-| `status`    | `stare`          | `temperature` | `temperatură`      |
+<!-- keys:start (generat din packages/kn-dsl/src/schema.ts: node scripts/keys-table.ts) -->
+| Cheie | Alias în română | Ce înseamnă |
+| ----- | --------------- | ----------- |
+| `file` | `fisier` | conținutul vine dintr-un fișier .md, .kn sau un dosar |
+| `paper` | `foaie` | titlul unei foi 📄 |
+| `template` | `sablon` | un agent-șablon: se moștenește, nu rulează |
+| `actor` | `rol` | rolul unui agent într-o scenă (@ID-ul agentului) |
+| `struct` | `structura` | numele unui tip de date 🧱 |
+| `table` | `tabel` | titlul unui tabel 🗂️ |
+| `key` | `cheie` | cheia unui rând 🔹 |
+| `each` | `fiecare`, `foreach`, `for_each`, `pentru_fiecare` | cheamă fragmentul o dată pentru fiecare rând al tabelului |
+| `for` | `pentru` | agentul pentru care se cheamă fragmentul |
+| `param` | `parametru`, `parameter` | numele unui parametru 📥 |
+| `source` | `sursa` | de unde vine conținutul |
+| `temperature` | `temperatura` | temperatura LLM-ului (0 = consecvent) |
+| `type` | `tip` | felul comenzii (Note, Inheritance, ...) sau tipul ei 🧱 (@TIP) |
+| `to` | `catre` | cui îi vorbește 💬 (implicit utilizatorului) |
+| `from` | `de_la`, `din` | de unde citește operația |
+| `content` | `continut` | textul exact |
+| `set` | `variabila` | numele variabilei 📌 |
+| `value` | `valoare` | valoarea variabilei sau a parametrului |
+| `add` | `adauga` | adaugă o valoare în lista variabilei |
+| `remove` | `scoate`, `sterge` | scoate o valoare din lista variabilei |
+| `clear` | `goleste` | golește lista variabilei |
+| `target` | `tinta` | asupra cui lucrează (@ID) |
+| `query` | `cautare` | textul după care caută |
+| `limit` | `limita` | câte rezultate, cel mult |
+| `event` | `eveniment` | numele evenimentului |
+| `condition` | `conditie` | expresia care trebuie să fie adevărată |
+| `anchor` | `ancora` | un principiu fix (ancoră fără condiție) |
+| `on` | `la` | pe ce rulează selecția (INPUT, un eveniment) |
+| `best` | `cel_mai_potrivit`, `cea_mai_potrivita` | dintre ramurile adevărate o alege pe cea cu scorul ≈ cel mai bun |
+| `listener` | `canal` | canalul de evenimente 🛰️ |
+| `intent` | `intentie` | intenția / tonul |
+| `stance` | `atitudine` | atitudinea |
+| `critical` | `critic` | ce e critic |
+| `op` | `operatie` | numele operației 🧬 |
+| `part` | `parte` | partea unui cântec 🎵 |
+| `status` | `stare` | starea descrisă |
+| `semantic` | `sens`, `dupa_sens` | caută după sens, nu după cuvinte |
+| `memory` | `memorie` | foaia e rădăcina memoriei pe termen lung |
+| `digests` | `rezumate` | grupul ține rezumatele conversațiilor |
+| `group` | `grup` | grupul de memorie al amintirii |
+| `tags` | `etichete` | etichetele unei amintiri |
+| `updated` | `actualizat` | ziua ultimei schimbări |
+| `journal` | `jurnal` | aduce jurnalul sesiunii în context (false = nu) |
+| `chapter` | `capitol` | capitolul unei sesiuni |
 
-`agent`, `concept`, `fragment`, `id`, `model`, `max`, `format` și `optional` (`opțional`) se scriu la fel în ambele limbi.
+Fără alias: `id`, `concept`, `agent`, `fragment`, `model`, `max`, `optional`, `prefix`, `format`, `in`, `direct`, `text`, `habitat`.
+<!-- keys:end -->
+
 Două chei care spun același lucru în aceeași comandă (`event:` și `eveniment:`) apar ca problemă
 la încărcare.
 
@@ -236,7 +269,7 @@ dosar, comenzile de acolo sunt importate în corpul ei (§6).
    cât timp încă rulează, deci un mesaj trimis din ea nu o pornește a doua oară.
 5. **Selecție `🔀`.** Verifică ancorele din corp în ordine și o rulează doar pe prima potrivită.
    `on: "INPUT"` leagă selecția de un eveniment. Așa se scrie și un „altfel” (mai jos).
-   Cu `cel_mai_potrivit: true` (`best`), dintre ramurile adevărate rulează cea cu cel mai bun
+   Cu `best: true` (`cel_mai_potrivit`), dintre ramurile adevărate rulează cea cu cel mai bun
    scor `≈`; o condiție fără `≈` (un `~`, un `has`) bate orice `≈`, iar ramura fără condiție
    rulează doar dacă nicio alta nu e adevărată. Așa alege ședința Consiliului masa potrivită.
 6. **Moștenire `🔗`.** `🔗(type: "Inheritance") [ @TEMPLATE ]` copiază în agent declarațiile
@@ -425,7 +458,7 @@ instrucțiunea „Îți amintești ce s-a întâmplat înainte…”. Contează 
 Jurnalul (`Date.journal`) aduce, separat, ultimele 6 intrări: ce s-a întâmplat chiar acum. Un
 răspuns către utilizator îl primește **implicit**, fără `RECALL @JOURNAL`, dar fără conversația
 din consolă cu agentul (aceea e deja în mesaje). `🧬(op: "RECALL", target: @JOURNAL, limit: N)` schimbă câte intrări
-vin, iar `jurnal: false` pe `💬` sau pe `👤` îl scoate, pentru un prompt mai mic. Amintirile
+vin, iar `journal: false` pe `💬` sau pe `👤` îl scoate, pentru un prompt mai mic. Amintirile
 merg și fără jurnal, și mai ales după
 `/session load`: „Mai e cald procesorul?” îi aduce lui Wuyang aminte de grătar. Un agent care n-a
 fost de față nu primește amintiri, iar o temă fără termen în glosar nu aduce nimic (de aceea
@@ -610,7 +643,7 @@ rămâne:
 }
 
 # doar pentru Shaw: regula devine a lui, ca într-un 👤(actor: @GEN_AGT_SEBASTIAN_SHAW)
-@KRK_FRG_MEMBRU(pentru: @GEN_AGT_SEBASTIAN_SHAW, prag: "bani, profit", unghi: "Fă calculul la rece.")
+@KRK_FRG_MEMBRU(for: @GEN_AGT_SEBASTIAN_SHAW, prag: "bani, profit", unghi: "Fă calculul la rece.")
 ```
 
 Un apel are trei forme, după cine primește conținutul:
@@ -621,9 +654,9 @@ Un apel are trei forme, după cine primește conținutul:
 | `@F(pentru: @AGENT, prag: "...")`      | în rolul agentului (`for:` în engleză)                     |
 | `@F(fiecare: @TABEL)`                  | o dată pe rând; în rolul agentului din cheie (`each:`, `foreach:`) |
 
-`pentru:` și `fiecare:` nu sunt parametri: oricare ar fi parametrii fragmentului, ele spun doar
+`for:` și `each:` nu sunt parametri: oricare ar fi parametrii fragmentului, ele spun doar
 unde ajunge conținutul. Agentul (sau cheia rândului) se citește în fragment cu `@ARGS::@KEY`.
-Scris direct într-un `📄`, fără `pentru:`, conținutul ar deveni o regulă a scenei, fără un
+Scris direct într-un `📄`, fără `for:`, conținutul ar deveni o regulă a scenei, fără un
 agent care să vorbească.
 
 - **Parametrii `📥`** sunt opționali. Când există, un argument necunoscut, unul lipsă (fără
@@ -644,8 +677,8 @@ un rând nou:
 ```kn
 # habitats/protocols/common.kn, o singură dată
 📑(fragment: "Tactică", id: @GEN_FRG_TACTICA) {
-    📥(parametru: "semnal")
-    📥(parametru: "replica")
+    📥(param: "semnal")
+    📥(param: "replica")
     ⚓️(condition: @INPUT ~ @ARGS::@SEMNAL) {
         🧬(op: "RECALL", target: @JOURNAL)
         💬(type: "Reply", to: @USER) {
@@ -657,14 +690,14 @@ un rând nou:
 # în fișa agentului: apelul în 🔀, tabelul după 👤 (în corpul lui ar intra în identitate)
 ➡️ 👤(agent: "Kiriko", id: @GEN_AGT_KIRIKO) {
     🔀(on: "INPUT") {
-        @GEN_FRG_TACTICA(fiecare: @GEN_TAB_KIRIKO_TACTICI)
+        @GEN_FRG_TACTICA(each: @GEN_TAB_KIRIKO_TACTICI)
         ⚓️ {
             💬(type: "Reply", to: @USER)
         }
     }
 }
-🗂️(tabel: "Tactici Kiriko", id: @GEN_TAB_KIRIKO_TACTICI) {
-    🔹(cheie: @CLEANSE, semnal: "stabiliz|clutch|nu mai pot", replica: "Cleanse: numește ce te trage în jos, apoi un pas mic.")
+🗂️(table: "Tactici Kiriko", id: @GEN_TAB_KIRIKO_TACTICI) {
+    🔹(key: @CLEANSE, semnal: "stabiliz|clutch|nu mai pot", replica: "Cleanse: numește ce te trage în jos, apoi un pas mic.")
 }
 ```
 
@@ -770,28 +803,28 @@ servesc și ca teste pentru runtime: fiecare folosește altă parte a limbajului
 
 ### Memoria pe termen lung
 
-Memoria e un habitat ca oricare altul, marcat cu `memorie: true`. Amintirile sunt `🧠` în
+Memoria e un habitat ca oricare altul, marcat cu `memory: true`. Amintirile sunt `🧠` în
 grupuri `📄`, iar legăturile dintre ele sunt `🔗`. Nu e nevoie de o bază de date: agenții le aduc
 cu `RECALL` după sens (§7), iar fișierul se citește și se editează de mână.
 
 ```kn
-📄(paper: "Memorie", id: @HAB_MEMORIE, memorie: true, prefix: "MEM") {
+📄(paper: "Memorie", id: @HAB_MEMORIE, memory: true, prefix: "MEM") {
     📄(paper: "Proiecte", id: @MEM_PAP_PROIECTE) {
-        🧠(concept: "Blogul: un articol pe lună", id: @MEM_BLOG_RITM, etichete: "blog") {
-            🔗(tip: "Derivat din") [ @MEM_JOB_PRIORITATE ]
+        🧠(concept: "Blogul: un articol pe lună", id: @MEM_BLOG_RITM, tags: "blog") {
+            🔗(type: "Derivat din") [ @MEM_JOB_PRIORITATE ]
             📝[ "Cel mult un articol pe lună, fără recuperări." ]
         }
     }
     # rezumatele sesiunilor
-    📄(paper: "Rezumate", id: @MEM_PAP_REZUMATE, rezumate: true)
+    📄(paper: "Rezumate", id: @MEM_PAP_REZUMATE, digests: true)
 }
 ```
 
 - `prefix:` dă id-urile amintirilor noi: slug-ul `blog-ritm` devine `@MEM_BLOG_RITM`.
 - La salvarea unei sesiuni (`/session save`, `/exit`) cu cel puțin 4 mesaje de la tine, un singur
   apel LLM răspunde cu JSON: rezumatul sesiunii și cel mult două amintiri noi.
-  - Rezumatul intră direct în grupul cu `rezumate: true`; aceeași sesiune își actualizează rezumatul.
-  - Amintirile noi ajung ciorne în `drafts/memorie/`, cu grupul ales în `grup:`. Le poți edita.
+  - Rezumatul intră direct în grupul cu `digests: true`; aceeași sesiune își actualizează rezumatul.
+  - Amintirile noi ajung ciorne în `drafts/memorie/`, cu grupul ales în `group:`. Le poți edita.
 - `/amintiri` arată ciornele; `/amintiri accept <slug…|toate>` le pune în memorie, dacă legăturile
   lor duc la ceva ce există; `/amintiri respinge` le mută în `drafts/memorie/respinse/`, iar
   propunerile următoare le ocolesc. O ciornă cu id-ul unei amintiri existente o actualizează.
@@ -989,25 +1022,25 @@ primi ca date, fără să vadă KN:
   le găsește în text (fără `from:`, din tot workspace-ul). Conținutul `.md` al fiecăreia ajunge
   în blocul de date al promptului. `target: @SCENE` aduce scena curentă, iar `target: @JOURNAL`
   ultimele intrări din jurnalul sesiunii (§5);
-- `RECALL` **după sens**: cu `sens: true` (sau `semantic: true`), clasificatorul `≈` primește
+- `RECALL` **după sens**: cu `semantic: true` (`sens: true`), clasificatorul `≈` primește
   titlurile intrărilor din `from:` (cu cheile `🔑`) și alege pe cele despre care e mesajul, chiar
   spus cu alte cuvinte sau în altă limbă. Intră cele mai potrivite, cel mult `limit` (implicit 4).
   E un singur apel, cu titlurile, nu cu textul intrărilor; așa merge o memorie de sute de
   intrări fără bază de date vectorială. O intrare adusă vine cu legăturile ei `🔗`, cu nume;
-- orice `🧬` primește `opțional: true`: dacă nu reușește (de ex. `RECALL` n-a găsit nimic),
+- orice `🧬` primește `optional: true`: dacă nu reușește (de ex. `RECALL` n-a găsit nimic),
   ramura merge mai departe. Fără el, un pas nereușit oprește ramura:
 
 ```kn
 ⚓️ {
     # amintirile ajută, dar răspunsul pleacă și fără ele
-    🧬(op: "RECALL", căutare: @INPUT, din: @HAB_MEMORIE, sens: true, opțional: true)
+    🧬(op: "RECALL", query: @INPUT, from: @HAB_MEMORIE, semantic: true, optional: true)
     💬(type: "Reply", to: @USER)
 }
 ```
 - `CARVE` e **Protocolul Carver**: taie notițe vechi (`.md`) în ciorne KN, ca `/card`, dar dintr-un
-  program. `din:` e un fișier sau un dosar (de obicei `@INPUT`). Pașii: trierea pe rânduri
+  program. `from:` e un fișier sau un dosar (de obicei `@INPUT`). Pașii: trierea pe rânduri
   (balastul pleacă), apoi rândurile despre același subiect, din toate fișierele, devin un
-  fragment. Cu `canal:`, fiecare fragment pleacă la lentile ca eveniment (`eveniment:`, implicit
+  fragment. Cu `listener:`, fiecare fragment pleacă la lentile ca eveniment (`event:`, implicit
   `FRAGMENT`), cu `@EVENT::@SUBIECT`, `@EVENT::@TIP` și `@EVENT::@TEXT`; biletele lentilelor
   (`💬(tip: "Note")`) le primește operația și intră în ciornă ca
   `📝(type: "Cerebro · Lentilă") [ … ]`, scrise de cod. Ciornele ajung în `drafts/`, raportul în
@@ -1016,25 +1049,25 @@ primi ca date, fără să vadă KN:
 
 ```kn
 📄(paper: "Protocolul Carver", id: @GEN_PRT_CARVER) {
-    🗂️(tabel: "Lentilele Cerebro", id: @GEN_TAB_CEREBRO) {
-        🔹(cheie: @GEN_AGT_BEAST, întrebare: "Care e specificația tehnică minimă necesară?")
-        🔹(cheie: @GEN_AGT_DEADPOOL, întrebare: "Care e varianta TL;DR, nesimțită?")
+    🗂️(table: "Lentilele Cerebro", id: @GEN_TAB_CEREBRO) {
+        🔹(key: @GEN_AGT_BEAST, întrebare: "Care e specificația tehnică minimă necesară?")
+        🔹(key: @GEN_AGT_DEADPOOL, întrebare: "Care e varianta TL;DR, nesimțită?")
     }
-    🛰️(canal: "Cerebro", id: @GEN_LST_CEREBRO) [ @GEN_TAB_CEREBRO ]
+    🛰️(listener: "Cerebro", id: @GEN_LST_CEREBRO) [ @GEN_TAB_CEREBRO ]
     📑(fragment: "Lentilă Cerebro", id: @GEN_FRG_CEREBRO_LENS) {
-        📥(parametru: "întrebare")
-        ⚓️(eveniment: "FRAGMENT") {
-            💬(tip: "Note", către: @GEN_AGT_CYPHER) {
+        📥(param: "întrebare")
+        ⚓️(event: "FRAGMENT") {
+            💬(type: "Note", to: @GEN_AGT_CYPHER) {
                 📝[ "O frază despre fragment, din unghiul tău:", @ARGS::@ÎNTREBARE ]
             }
         }
     }
-    @GEN_FRG_CEREBRO_LENS(fiecare: @GEN_TAB_CEREBRO)
-    ➡️ 🧬(op: "CARVE", din: @INPUT, eveniment: "FRAGMENT", canal: @GEN_LST_CEREBRO)
+    @GEN_FRG_CEREBRO_LENS(each: @GEN_TAB_CEREBRO)
+    ➡️ 🧬(op: "CARVE", from: @INPUT, event: "FRAGMENT", listener: @GEN_LST_CEREBRO)
 }
 ```
 - `WRITE` notează ceva din mijlocul conversației. Modul îl dă `in:` (unde scrie):
-  - fără `in:` (sau `in:` memoria): o **amintire** în habitatul cu `memorie: true`;
+  - fără `in:` (sau `in:` memoria): o **amintire** în habitatul cu `memory: true`;
   - `in: @GAMING` (un habitat) sau `in: @HABITAT` (cel activ): o **notiță `.md`** în dosarul
     habitatului, cu frontmatter (`concept`, `id: GEN_NOT_…`, `keys`, `summary`). Ciorna e
     fișierul nelegat (îl arată `/index`); `/index add <fișier>` îl pune în indexul habitatului
@@ -1045,7 +1078,7 @@ primi ca date, fără să vadă KN:
   din jurnal și răspunde doar cu JSON (titlu, text, chei, legături), iar codul scrie amintirea.
   Implicit e o **ciornă** în `drafts/memorie/`, pe care o accepți cu `/amintiri accept`; cu
   `direct: true` intră direct în memorie (se găsește după sens de la următorul `/reload`). Cu
-  `grup: @ID` alegi tu grupul. Utilizatorul primește o confirmare exactă, iar titlul ajunge în
+  `group: @ID` alegi tu grupul. Utilizatorul primește o confirmare exactă, iar titlul ajunge în
   variabila `NOTITA` a agentului; `/dry` nu scrie nimic:
 
 ```kn
@@ -1053,7 +1086,7 @@ primi ca date, fără să vadă KN:
     🧬(op: "WRITE")
 }
 ⚓️(condition: @INPUT ~ "notează direct") {
-    🧬(op: "WRITE", direct: true, grup: @MV_PAP_PROIECTE)
+    🧬(op: "WRITE", direct: true, group: @MV_PAP_PROIECTE)
 }
 ⚓️(condition: @INPUT ~ "fă o notiță") {
     🧬(op: "WRITE", in: @HABITAT)
@@ -1298,25 +1331,25 @@ diferă doar câteva valori, regula se scrie o dată, ca funcție, iar valorile 
 ```kn
 # sedinta.kn: toată ședința, într-un loc
 📄(paper: "Ședința", id: @PAP_SEDINTA) {
-    🗂️(tabel: "Membrii", id: @TAB_MEMBRI) {
-        🔹(cheie: @AGT_STORM, prag: "echipă, oameni, conflict între colegi", unghi: "Ce simt oamenii.")
-        🔹(cheie: @AGT_MAGNETO, prag: "o decizie de putere, a nu ceda", unghi: "Ce nu se negociază.")
+    🗂️(table: "Membrii", id: @TAB_MEMBRI) {
+        🔹(key: @AGT_STORM, prag: "echipă, oameni, conflict între colegi", unghi: "Ce simt oamenii.")
+        🔹(key: @AGT_MAGNETO, prag: "o decizie de putere, a nu ceda", unghi: "Ce nu se negociază.")
     }
-    🛰️(canal: "Ședința", id: @LST_SEDINTA) [ @TAB_MEMBRI ]
+    🛰️(listener: "Ședința", id: @LST_SEDINTA) [ @TAB_MEMBRI ]
 
     📑(fragment: "Membru", id: @FRG_MEMBRU) {
-        ⚓️(eveniment: "COUNCIL", condiție: @INPUT ≈ @ARGS::@PRAG) {
-            💬(tip: "Note", către: @AGT_CYPHER) {
+        ⚓️(event: "COUNCIL", condition: @INPUT ≈ @ARGS::@PRAG) {
+            💬(type: "Note", to: @AGT_CYPHER) {
                 📝[ "Biletul tău: 2-3 fraze, din perspectiva ta.", @ARGS::@UNGHI ]
             }
         }
     }
-    @FRG_MEMBRU(fiecare: @TAB_MEMBRI)
+    @FRG_MEMBRU(each: @TAB_MEMBRI)
 
     # Wade nu e în canal: COUNCIL_END pleacă spre toți
-    👤(rol: @AGT_WADE) {
-        ⚓️(eveniment: "COUNCIL_END") {
-            💬(tip: "Reply", către: @USER) { 📝[ "Gluma ședinței: o singură replică." ] }
+    👤(actor: @AGT_WADE) {
+        ⚓️(event: "COUNCIL_END") {
+            💬(type: "Reply", to: @USER) { 📝[ "Gluma ședinței: o singură replică." ] }
         }
     }
 }

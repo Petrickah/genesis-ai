@@ -87,7 +87,7 @@ describe("WRITE: o notiță în memorie", () => {
     assert.match(draft, /notată de Storm: nouă/);
     assert.match(
       draft,
-      /🧠\(concept: "notează porțile de pe Arakko", id: @TM_NOTEAZA_PORTILE_DE, grup: @TM_PAP_CTX/,
+      /🧠\(concept: "notează porțile de pe Arakko", id: @TM_NOTEAZA_PORTILE_DE, group: @TM_PAP_CTX/,
     );
     assert.match(
       r.messages.at(-1)!.text,

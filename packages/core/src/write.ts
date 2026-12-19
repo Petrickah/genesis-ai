@@ -52,14 +52,14 @@ export const write: OpHandler = async (ctx, args) => {
   const direct = args.direct === true || args.direct === "true";
   const groups = memory.groups.filter((g) => !g.digests);
   const fixed =
-    args.grup === undefined && args.group === undefined
+    args.group === undefined
       ? undefined
       : groups.findIndex(
-          (g) => g.id === String(args.grup ?? args.group).replace(/^@/, ""),
+          (g) => g.id === String(args.group).replace(/^@/, ""),
         );
   if (fixed === -1) {
     ctx.log(
-      `✍️ WRITE: grupul ${String(args.grup ?? args.group)} nu e în memorie`,
+      `✍️ WRITE: grupul ${String(args.group)} nu e în memorie`,
     );
     return "failure";
   }

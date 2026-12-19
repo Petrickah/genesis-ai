@@ -239,8 +239,8 @@ export async function draftPoint(
     text: p.text.trim(),
     day,
     attrs: [
-      ...(group?.id ? [{ key: "grup", value: { ref: [group.id] } }] : []),
-      ...(tags ? [{ key: "etichete", value: tags }] : []),
+      ...(group?.id ? [{ key: "group", value: { ref: [group.id] } }] : []),
+      ...(tags ? [{ key: "tags", value: tags }] : []),
     ],
     links: [...links, ...(lenses.length ? [[LENSES, lenses] as const] : [])],
   });
@@ -430,14 +430,14 @@ function memoryCommand(m: {
       { key: "concept", value: m.title },
       { key: "id", value: { ref: [m.id] } },
       ...(m.attrs ?? []),
-      { key: "actualizat", value: m.day },
+      { key: "updated", value: m.day },
     ],
     body: [
       ...(m.links ?? []).map(([label, refs]): Command => ({
         kind: "command",
         step: false,
         emoji: E.link,
-        attrs: [{ key: "tip", value: label }],
+        attrs: [{ key: "type", value: label }],
         data: refs,
       })),
       { kind: "command", step: false, emoji: E.note, data: [m.text] },
@@ -571,7 +571,7 @@ export async function acceptMemoryDrafts(
       );
       continue;
     }
-    const groupAttr = cmd.attrs?.find((a) => canonicalKey(a.key) === "grup");
+    const groupAttr = cmd.attrs?.find((a) => canonicalKey(a.key) === "group");
     const groupId =
       groupAttr && isRef(groupAttr.value)
         ? groupAttr.value.ref.at(-1)
