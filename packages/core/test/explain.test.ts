@@ -147,3 +147,33 @@ describe("moștenirea și /explică", () => {
     );
   });
 });
+
+describe("/explică: rândurile lungi", () => {
+  it("un rând tăiat își închide șirul și parantezele", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "genesis-short-"));
+    const long = "porțile Krakoa, Cerebro, Hellfire Gala, Arakko, ".repeat(4);
+    writeFileSync(
+      join(dir, "index.kn"),
+      `👤(agent: "Storm", id: @T_AGT_STORM) {
+    📝[ "${long}" ]
+    🔀(on: "INPUT") {
+        ⚓️(condition: @INPUT ≈ "${long}") {
+            💬 { 📝[ "x" ] }
+        }
+    }
+}
+`,
+    );
+    const ws = await loadWorkspace(dir);
+    const cut = explain(ws, "@T_AGT_STORM")!.filter((l) => l.includes("…"));
+    assert.ok(cut.length >= 2, cut.join("\n"));
+    for (const line of cut) {
+      assert.equal((line.match(/"/g) ?? []).length % 2, 0, line);
+      assert.equal(
+        (line.match(/\[/g) ?? []).length,
+        (line.match(/\]/g) ?? []).length,
+        line,
+      );
+    }
+  });
+});

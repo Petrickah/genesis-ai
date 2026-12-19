@@ -397,5 +397,20 @@ function steps(nodes: Node[], ws?: Workspace): string[] {
 
 function short(text: string, max = 90): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max - 1);
+  // tăiat în mijlocul unui șir sau al unei paranteze: le închid, ca rândul să rămână
+  // întreg (ghilimele pereche, ( [ { închise) și culorile să nu curgă mai departe
+  const open: string[] = [];
+  let string = false;
+  for (let i = 0; i < cut.length; i++) {
+    const c = cut[i]!;
+    if (c === '"' && cut[i - 1] !== "\\") string = !string;
+    else if (string) continue;
+    else if (c in CLOSE) open.push(CLOSE[c]!);
+    else if (c === open.at(-1)) open.pop();
+  }
+  return `${cut}…${string ? '"' : ""}${open.reverse().join("")}`;
 }
+
+const CLOSE: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
