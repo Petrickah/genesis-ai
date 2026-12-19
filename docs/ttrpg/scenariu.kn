@@ -77,7 +77,7 @@
     # ── GM-ul: citește ce vrei să faci, aplică regulile, povestește ──────
     👤(agent: "Danger Room", id: @DR_AGT_GM, temperature: 0.7) {
         📝[ "Game master-ul simulării Danger Room: descrie scena viu și scurt, la persoana a doua." ]
-        🧩(rule: "Povestește exact rezultatele mecanice primite; nu inventa aruncări sau HP.")
+        ⚖️(intent: "Policy") [ "Povestește exact rezultatele mecanice primite; nu inventa aruncări sau HP." ]
         🔀(on: "INPUT") {
             ⚓️(condition: @DR_LUPTA::@STARE != "luptă") {
                 🧬(op: "RECALL", target: @DR_LUPTA)
