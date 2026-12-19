@@ -37,7 +37,7 @@ Casca se pune pe cap.
 
 Se reglează pe fiecare telepat.
 
-## Rețeaua
+## Rețeaua — cum leagă
 
 \`\`\`
 ## nu e un heading, e cod
@@ -67,7 +67,7 @@ describe("secțiuni dintr-un .md", () => {
       "1:Cerebro",
       "2:Interfața",
       "3:Calibrare",
-      "2:Rețeaua",
+      "2:Rețeaua — cum leagă",
       "2:Gala",
     ]);
     const s = findSection(CEREBRO, "interfața")!;
@@ -103,6 +103,23 @@ describe("secțiuni dintr-un .md", () => {
     );
     const t = entityText(ws.entities.get("KRK_CON_INTERFATA")!, ws);
     assert.match(t, /^Cum te conectezi\.[\s\S]*\n\n## Interfața/);
+  });
+
+  it("#Titlu trece prin importuri; un heading cu subtitlu se potrivește după titlu", async () => {
+    const ws = await loadWorkspace(
+      workspace({
+        "index.kn": `📄(paper: "Cerebro", id: @KRK_PAP_CEREBRO, file: "notes/cerebro.md") {
+    📄(paper: "Concepte", file: "concepte.kn")
+}`,
+        "concepte.kn": `🧠(concept: "Rețeaua", id: @KRK_CON_RETEA, file: "#")`,
+        "notes/cerebro.md": CEREBRO,
+      }),
+    );
+    assert.deepEqual(ws.problems, []);
+    const e = ws.entities.get("KRK_CON_RETEA")!;
+    assert.equal(e.contentSection, "Rețeaua — cum leagă");
+    assert.match(e.content!, /Leagă toți mutanții/);
+    assert.doesNotMatch(e.content!, /Hellfire/);
   });
 
   it("o secțiune lipsă sau fără fișier e o eroare", async () => {

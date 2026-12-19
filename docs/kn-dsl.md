@@ -264,8 +264,11 @@ dosar, comenzile de acolo sunt importate în corpul ei (§6). Cu un `.ts`, doar 
 **O secțiune dintr-un `.md`.** `file: "x.md#Titlu"` leagă comanda doar de bucata de sub
 heading-ul „Titlu” (orice nivel, `#` … `######`; majusculele și spațiile nu contează), până la
 următorul heading de același nivel sau mai sus. Fără cale, `file: "#Titlu"` caută în fișierul
-celui mai apropiat bloc-părinte legat de un `.md`, iar `file: "#"` caută heading-ul cu titlul
-comenzii. Așa un fișier mare devine o colecție: fiecare concept cu secțiunea lui.
+celui mai apropiat bloc-părinte legat de un `.md` (și peste importuri: un `📄(file: "x.kn")`
+dintr-un bloc legat de `USER.md` caută tot în `USER.md`), iar `file: "#"` caută heading-ul cu
+titlul comenzii. Un heading cu subtitlu se potrivește după partea dinainte de „ — ”, „ - ” sau
+„: ”: `#Cognitive Model` găsește `## Cognitive Model — how it works`. Așa un fișier mare devine
+o colecție: fiecare concept cu secțiunea lui.
 
 ```kn
 📄(paper: "About Me", id: @ME_PAP_ABOUT, file: "USER.md") {

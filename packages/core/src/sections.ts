@@ -49,10 +49,23 @@ export function sectionsOf(md: string): Section[] {
   });
 }
 
-/** Secțiunea cu titlul dat (prima, dacă sunt mai multe). */
+/** Titlul fără subtitlu: „Cognitive Model — how it works” → „Cognitive Model”. */
+function headOf(title: string): string {
+  return title.split(/\s+[—–-]\s+|:\s+/u)[0]!;
+}
+
+/**
+ * Secțiunea cu titlul dat (prima, dacă sunt mai multe). Dacă niciun heading nu are
+ * exact titlul, se potrivește unul care începe cu el și continuă cu un subtitlu
+ * („Cognitive Model — how it works, practically”, „Career: status”).
+ */
 export function findSection(md: string, title: string): Section | undefined {
   const key = sectionKey(title);
-  return sectionsOf(md).find((s) => sectionKey(s.title) === key);
+  const all = sectionsOf(md);
+  return (
+    all.find((s) => sectionKey(s.title) === key) ??
+    all.find((s) => sectionKey(headOf(s.title)) === key)
+  );
 }
 
 /** Textul fără bucățile date (secțiunile luate de alte intrări). */

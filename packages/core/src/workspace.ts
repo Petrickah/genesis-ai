@@ -1108,6 +1108,8 @@ export class Workspace {
     file: string,
     stack: string[],
     from = "",
+    /** Fișierul .md al blocului care importă: `file: "#Titlu"` caută în el și aici. */
+    md?: string,
   ): Promise<Node[]> {
     if (stack.includes(file)) {
       this.report(
@@ -1149,7 +1151,7 @@ export class Workspace {
         if (cmd.emoji === E.paper && !cmd.step) this.habitatRoots.add(cmd);
       }
     }
-    await this.resolveLinks(body, file, [...stack, file]);
+    await this.resolveLinks(body, file, [...stack, file], md);
     return body;
   }
 
@@ -1283,11 +1285,16 @@ export class Workspace {
       const nodes: Node[] = [];
       for (const f of await knFiles(target))
         nodes.push(
-          ...(await this.loadFile(f, stack, `${where} (dosarul „${link}”)`)),
+          ...(await this.loadFile(
+            f,
+            stack,
+            `${where} (dosarul „${link}”)`,
+            md,
+          )),
         );
       this.imports.set(cmd, nodes);
     } else if (target.endsWith(".kn")) {
-      this.imports.set(cmd, await this.loadFile(target, stack, where));
+      this.imports.set(cmd, await this.loadFile(target, stack, where, md));
     } else if (target.endsWith(".ts")) {
       // codul unei scheme: o fațetă, o operație, o funcție, un zar
       if (cmd.emoji !== "🧱")
