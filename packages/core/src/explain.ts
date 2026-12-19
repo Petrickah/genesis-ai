@@ -127,7 +127,14 @@ function memberValue(m: Member): string {
 
 /** Datele unei entități: câmpurile (cu tipul și sursa), fațetele, copiii, rândurile. */
 function explainMembers(ws: Workspace, cmd: Command): string[] {
-  const members = membersOf(ws, cmd).filter((m) => m.kind !== "text");
+  // copiii apar deja la „Conține”, iar titlul în antet: aici doar datele propriu-zise
+  const title = cmd.attrs?.find((a) => typeof a.value === "string")?.key;
+  const members = membersOf(ws, cmd).filter(
+    (m) =>
+      m.kind !== "text" &&
+      m.kind !== "child" &&
+      !(m.kind === "attr" && m.name === title?.toUpperCase()),
+  );
   if (!members.length) return [];
   const struct = structOf(ws, cmd);
   const id = getId(cmd) ?? titleOf(cmd);

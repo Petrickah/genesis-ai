@@ -534,6 +534,9 @@ export function complete(
 
 // ── Hover, definiție, referințe ─────────────────────────────────────────
 
+/** Câte rânduri din /explică arată hover-ul (doar o plasă pentru intrări uriașe). */
+const MAX_HOVER = 400;
+
 /** Ce apare când ții mouse-ul pe un `@ID`, pe un membru, pe un emoji sau pe o cheie. */
 export function hover(
   ws: Workspace,
@@ -555,8 +558,9 @@ export function hover(
       const summary = explain(ws, `@${head}`) ?? [];
       return [
         "```",
-        ...summary.slice(0, 30),
-        ...(summary.length > 30 ? ["…"] : []),
+        // tot rezumatul: hover-ul are bară de derulare, iar „La /run” e la final
+        ...summary.slice(0, MAX_HOVER),
+        ...(summary.length > MAX_HOVER ? ["…"] : []),
         "```",
       ].join("\n");
     }
