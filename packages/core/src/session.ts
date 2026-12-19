@@ -61,10 +61,15 @@ export function sessionProgram(
 ): Program {
   const ref = (id: string): Value =>
     ws.entities.has(id) || ws.agents.has(id) ? { ref: [id] } : id;
-  const value = (v: StateValue): Value =>
+  const value = (v: Exclude<StateValue, StateValue[]>): Value =>
     typeof v === "string" && (ws.entities.has(v) || ws.agents.has(v))
       ? { ref: [v] }
       : v;
+  // o listă se scrie ca date: 📌(set: "X", type: "list") [ a, b ]; în ea, doar valori simple
+  const flat = (v: StateValue): Value[] =>
+    Array.isArray(v)
+      ? v.map((x) => (Array.isArray(x) ? JSON.stringify(x) : value(x)))
+      : [];
   const body: Node[] = [];
 
   const state = rt.changedState();
@@ -72,12 +77,18 @@ export function sessionProgram(
     body.push(
       command(
         "📌",
-        [
-          ["target", ref(owner)],
-          ["set", key],
-          ["value", value(v)],
-        ],
-        undefined,
+        Array.isArray(v)
+          ? [
+              ["target", ref(owner)],
+              ["set", key],
+              ["type", "list"],
+            ]
+          : [
+              ["target", ref(owner)],
+              ["set", key],
+              ["value", value(v)],
+            ],
+        Array.isArray(v) ? flat(v) : undefined,
         undefined,
         i === 0 ? ["Starea 📌 care s-a schimbat față de început"] : undefined,
       ),
@@ -296,17 +307,20 @@ export function restoreSession(
     if (c.emoji === E.state) {
       const owner = refOf(getAttr(c, "target"));
       const key = attrText(c, "set");
-      const v = getAttr(c, "value");
+      const list = attrText(c, "type") === "list";
+      const v = list ? true : getAttr(c, "value");
       if (!owner || !key || v === undefined) continue;
       if (!known(owner)) {
         problems.push(`@${owner} nu mai există: ${key} nu se reia`);
         continue;
       }
-      const restored = isRef(v)
-        ? v.ref.at(-1)!
-        : typeof v === "object"
-          ? undefined
-          : v;
+      const restored: StateValue | undefined = list
+        ? (c.data ?? []).map((x) => (isRef(x) ? x.ref.at(-1)! : x))
+        : isRef(v)
+          ? v.ref.at(-1)!
+          : typeof v === "object"
+            ? undefined
+            : v;
       if (restored !== undefined) rt.restoreVar(owner, key, restored);
     } else if (c.emoji === E.fragment) {
       const agentId = refOf(getAttr(c, "agent"));

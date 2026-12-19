@@ -368,9 +368,11 @@ export function sceneProgram(
   };
   const ref = (key: string): Value => ({ ref: [key] });
   const val = (v: StateValue): Value =>
-    typeof v === "string" && (ws.entities.has(v) || ws.agents.has(v))
-      ? ref(v)
-      : v;
+    Array.isArray(v)
+      ? v.join(", ")
+      : typeof v === "string" && (ws.entities.has(v) || ws.agents.has(v))
+        ? ref(v)
+        : v;
 
   const body: Node[] = [];
   if (spec.summary) body.push(cmd("📝", [], [spec.summary]));

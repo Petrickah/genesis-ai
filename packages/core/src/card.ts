@@ -471,7 +471,7 @@ function knowledge(
     add(
       cmd("📌", [
         ["set", s.key],
-        ["value", s.value],
+        ["value", Array.isArray(s.value) ? s.value.join(", ") : s.value],
       ]),
       [quote(s)],
     );

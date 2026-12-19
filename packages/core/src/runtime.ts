@@ -11,6 +11,7 @@ import {
   canonicalKey,
   expr as printExpr,
   getAttr,
+  getId,
   isRef,
   type Call,
   type Command,
@@ -19,9 +20,19 @@ import {
 } from "@genesis/kn-dsl";
 import { Agent, isRule } from "./agent.ts";
 import { carve } from "./carve.ts";
+import {
+  memberKey,
+  memberOf,
+  STRUCT,
+  structOf,
+  fieldsOf,
+  textOf,
+  type Member,
+} from "./members.ts";
 import { write } from "./write.ts";
 import type { ChatMessage, LlmProvider } from "./llm.ts";
 import {
+  facetText,
   buildPrompt,
   entityText,
   identityLines,
@@ -131,6 +142,13 @@ export interface OpContext {
   input: string;
   /** Ultimele `n` intrări din jurnalul capitolului curent, ca text. */
   recent(n: number): string[];
+  /** Atributul operației, neevaluat (de ex. lanțul `@X::@CÂMP` din `target:`). */
+  expr(key: string): Expr | undefined;
+  /**
+   * Aduce în context doar un membru (`@X::@CÂMP`, vezi members.ts): un câmp, o coloană
+   * sau o fațetă, cu titlul intrării în față. `false` dacă membrul nu există.
+   */
+  recallMember(ref: string[]): boolean;
   /** LLM-ul runtime-ului și modelul implicit (pentru operațiile care îl cheamă singure). */
   llm: LlmProvider;
   model: string;
@@ -152,6 +170,13 @@ export const ops = new Map<string, OpHandler>([
     async (ctx, args) => {
       if (truthy(args.semantic) && args.query !== undefined)
         return recallByMeaning(ctx, args);
+      // target: @X::@CÂMP → doar membrul acela
+      const raw = ctx.expr("target");
+      if (isRef(raw) && raw.ref.length > 1 && args.query === undefined) {
+        const ok = ctx.recallMember(raw.ref);
+        if (ok) ctx.log(`în context: @${raw.ref.join("::@")}`);
+        return ok ? "success" : "failure";
+      }
       const ids =
         args.query === undefined
           ? [String(args.target ?? "")]
@@ -397,11 +422,18 @@ export class Runtime {
           if (!c.step && c.emoji === E.state)
             this.assign(c, { ...ctx, self: agent, scope: agent.key });
     for (const entity of this.ws.entities.values()) {
+      // un tip 🧱 nu are stare: câmpurile lui le primesc obiectele
+      if (entity.cmd.emoji === STRUCT) continue;
       const agent = this.ws.agentOf(entity.cmd);
       const decls = agent
         ? agent.declarations(this.ws)
         : commandsOf(this.ws.children(entity.cmd)).filter((c) => !c.step);
       const scoped = { ...ctx, self: agent ?? null, scope: entity.id };
+      // întâi valorile implicite din tip, apoi câmpurile proprii le suprascriu
+      const struct = structOf(this.ws, entity.cmd);
+      if (struct)
+        for (const f of fieldsOf(this.ws, struct))
+          if (f.cmd && f.value !== undefined) this.assign(f.cmd, scoped);
       for (const c of decls.filter((c) => c.emoji === E.state))
         this.assign(c, scoped);
     }
@@ -707,11 +739,64 @@ export class Runtime {
     ctx: Ctx,
   ): { owner: string; key: string; value: StateValue } | null {
     const key = attrText(cmd, "set");
-    const value = this.evaluate(getAttr(cmd, "value") ?? true, ctx) ?? "";
     const owner = refId(getAttr(cmd, "target")) ?? ctx.scope;
     if (!owner || !key) return null;
+    const value = this.newValue(cmd, owner, key, ctx);
+    if (value === undefined) return null;
+    const type = attrText(cmd, "type");
+    if (type && !fitsType(value, type))
+      this.log(
+        ctx,
+        `⚠ 📌 ${key}: ${JSON.stringify(value)} nu e de tipul ${type}`,
+      );
     this.setVar(owner, key, value);
     return { owner, key, value };
+  }
+
+  /**
+   * Valoarea nouă a unei variabile: `value:`, datele unei liste, sau lista schimbată cu
+   * `add:` / `remove:` / `clear:`. Fără valoare: implicitul tipului (fără tip, `true`).
+   */
+  private newValue(
+    cmd: Command,
+    owner: string,
+    key: string,
+    ctx: Ctx,
+  ): StateValue | undefined {
+    const add = getAttr(cmd, "add");
+    const remove = getAttr(cmd, "remove");
+    const clear = truthy(this.evaluate(getAttr(cmd, "clear") ?? false, ctx));
+    if (add !== undefined || remove !== undefined || clear) {
+      const current = this.state.get(owner)?.get(key);
+      let list: StateValue[] = clear
+        ? []
+        : Array.isArray(current)
+          ? [...current]
+          : current === undefined || current === ""
+            ? []
+            : [current];
+      if (remove !== undefined) {
+        const gone = this.evaluate(remove, ctx);
+        const out = Array.isArray(gone) ? gone : [gone];
+        list = list.filter((x) => !out.some((y) => sameValue(x, y)));
+      }
+      if (add !== undefined) {
+        const more = this.evaluate(add, ctx);
+        if (more !== undefined)
+          list.push(...(Array.isArray(more) ? more : [more]));
+      }
+      return list;
+    }
+    const type = attrText(cmd, "type");
+    const value = getAttr(cmd, "value");
+    if (value !== undefined) return this.evaluate(value, ctx) ?? "";
+    if (type === "list")
+      return (cmd.data ?? []).map((v) => this.evaluate(v, ctx) ?? "");
+    if (type === "text") return "";
+    if (type === "number") return 0;
+    if (type === "bool") return false;
+    if (type === "ref") return undefined;
+    return true;
   }
 
   /** Înregistrează o schimbare de stare: în trace și ca moment al scenei. */
@@ -1526,7 +1611,7 @@ export class Runtime {
       this.log(ctx, `🧬 ${name} (fără handler: pas narativ)`);
       return "success";
     }
-    const status = (await handler(this.opContext(ctx), args)) ?? "success";
+    const status = (await handler(this.opContext(ctx, cmd), args)) ?? "success";
     // `optional: true`: un pas care n-a găsit nimic nu oprește ramura
     const optional = truthy(args.optional) && status === "failure";
     this.log(
@@ -1536,11 +1621,53 @@ export class Runtime {
     return optional ? "success" : status;
   }
 
-  private opContext(ctx: Ctx): OpContext {
+  /** `RECALL @X::@CÂMP`: în context intră doar membrul, cu titlul intrării în față. */
+  private recallMember(ref: string[], ctx: Ctx): boolean {
+    const [head = "", ...path] = ref;
+    const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
+    const base =
+      this.ws.entities.get(owner) ??
+      (this.ws.agents.get(owner) && {
+        id: owner,
+        cmd: this.ws.agents.get(owner)!.cmd,
+        file: this.ws.agents.get(owner)!.file,
+        parent: null,
+      });
+    if (!base || !path.length) return false;
+    const found = this.ws.isTable(owner)
+      ? { value: this.lookup(owner, path, ctx) }
+      : this.member(owner, path, ctx);
+    if (!found || found.value === undefined) return false;
+    const title = [titleOf(base.cmd), ...path].join(" › ");
+    const body = found.cmd
+      ? facetText(found.cmd) || String(found.value)
+      : Array.isArray(found.value)
+        ? found.value.join(", ")
+        : String(found.value);
+    const id = ref.join("::");
+    if (ctx.run.context.some((e) => e.id === id)) return true;
+    ctx.run.context.push({
+      id,
+      cmd: {
+        kind: "command",
+        step: false,
+        emoji: base.cmd.emoji,
+        attrs: [{ key: "concept", value: title }],
+      },
+      file: base.file,
+      parent: base,
+      content: `${path.at(-1)}: ${body}`,
+    });
+    return true;
+  }
+
+  private opContext(ctx: Ctx, cmd?: Command): OpContext {
     return {
       self: ctx.scope,
       workspace: this.ws,
       input: ctx.run.input,
+      expr: (key) => (cmd ? getAttr(cmd, key) : undefined),
+      recallMember: (ref) => this.recallMember(ref, ctx),
       recent: (n) =>
         this.chapterJournal(ctx.run.chapter)
           .slice(-n)
@@ -1640,6 +1767,11 @@ export class Runtime {
     const left = this.side(e.left, ctx);
     if (e.op === "≈")
       return (this.approx(e, ctx)?.score ?? 0) >= MATCH_THRESHOLD;
+    if (e.op === "has" && Array.isArray(left)) {
+      // o listă: conține valoarea (o referință se compară după id)
+      const item = this.evaluate(e.right, ctx);
+      return left.some((x) => sameValue(x, item));
+    }
     if (e.op === "has") {
       // @X: textul menționează intrarea X sau ceva din ea (pentru un habitat: orice intrare).
       // Referința se evaluează întâi, ca @HABITAT să devină id-ul habitatului activ.
@@ -1692,7 +1824,67 @@ export class Runtime {
     if (head === "EVENT") return ctx.event?.[rest.join("::").toUpperCase()];
     if (this.ws.isTable(head)) return this.lookup(head, rest, ctx);
     const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
-    return this.state.get(owner)?.get(rest.join("::"));
+    const direct = this.state.get(owner)?.get(rest.join("::"));
+    if (direct !== undefined) return direct;
+    return this.member(owner, rest, ctx)?.value;
+  }
+
+  /**
+   * `@X::@A::@B`: membrul, pas cu pas. Întâi variabilele (starea), apoi ce e scris în
+   * fișier (câmpuri din tip, atribute, copii, fațete; vezi members.ts). Când un membru e
+   * o referință la o intrare, lanțul continuă în ea.
+   */
+  private member(
+    owner: string,
+    path: string[],
+    ctx: Ctx,
+  ):
+    | { value: StateValue | undefined; cmd?: Command; found?: Member }
+    | undefined {
+    let id: string | null = owner;
+    let cmd: Command | undefined =
+      this.ws.entities.get(owner)?.cmd ?? this.ws.agents.get(owner)?.cmd;
+    let value: StateValue | undefined;
+    let found: Member | undefined;
+    for (const [i, name] of path.entries()) {
+      const last = i === path.length - 1;
+      found = undefined;
+      value = undefined;
+      const vars = id ? this.state.get(id) : undefined;
+      const k = memberKey(name);
+      const key = vars && [...vars.keys()].find((v) => memberKey(v) === k);
+      if (key !== undefined) value = vars!.get(key);
+      else {
+        found = cmd && memberOf(this.ws, cmd, name);
+        if (!found) return undefined;
+        if (found.cmd && found.kind !== "field") {
+          // un copil, o fațetă sau un rând: lanțul continuă în ea
+          id = found.kind === "child" ? (getId(found.cmd) ?? null) : null;
+          cmd = found.cmd;
+          if (last)
+            return {
+              value: id ?? (textOf(found.cmd) || true),
+              cmd: found.cmd,
+              found,
+            };
+          continue;
+        }
+        value = Array.isArray(found.value)
+          ? found.value.map((v) => this.evaluate(v, ctx) ?? "")
+          : found.value === undefined
+            ? undefined
+            : this.evaluate(found.value, ctx);
+      }
+      if (last) return { value, ...(found && { found }) };
+      // o referință: mai departe, în intrarea la care duce
+      if (typeof value !== "string") return undefined;
+      const next =
+        this.ws.entities.get(value)?.cmd ?? this.ws.agents.get(value)?.cmd;
+      if (!next) return undefined;
+      id = value;
+      cmd = next;
+    }
+    return { value };
   }
 
   /**
@@ -1989,7 +2181,37 @@ function upper(
 }
 
 function truthy(v: StateValue | undefined): boolean {
+  if (Array.isArray(v)) return v.length > 0;
   return v !== undefined && v !== false && v !== 0 && v !== "";
+}
+
+/** Două valori dintr-o listă sunt aceeași (texte fără majuscule și diacritice). */
+function sameValue(
+  a: StateValue | undefined,
+  b: StateValue | undefined,
+): boolean {
+  if (Array.isArray(a) || Array.isArray(b))
+    return JSON.stringify(a) === JSON.stringify(b);
+  if (typeof a === "string" && typeof b === "string")
+    return normalize(a) === normalize(b);
+  return equal(a, b);
+}
+
+/** Valoarea se potrivește cu tipul unui câmp (`📌(type: ...)`)? */
+function fitsType(v: StateValue, type: string): boolean {
+  switch (type) {
+    case "list":
+      return Array.isArray(v);
+    case "number":
+      return typeof v === "number";
+    case "bool":
+      return typeof v === "boolean";
+    case "text":
+    case "ref":
+      return typeof v === "string";
+    default:
+      return true;
+  }
 }
 
 function equal(a: StateValue | undefined, b: StateValue | undefined): boolean {

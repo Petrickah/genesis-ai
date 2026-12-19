@@ -11,6 +11,7 @@ import {
   type Node,
 } from "@genesis/kn-dsl";
 import { isRule, lineageOf, type Agent } from "./agent.ts";
+import { membersOf, STRUCT, structOf, type Member } from "./members.ts";
 import {
   attrText,
   commandsOf,
@@ -116,8 +117,44 @@ function explainTemplate(ws: Workspace, cmd: Command): string[] {
   return lines;
 }
 
+/** Valoarea unui membru, scurt: `"READY"`, `@ID`, `[a, b]`; un câmp cerut, „(cerut)”. */
+function memberValue(m: Member): string {
+  if (m.value === undefined) return m.required ? "(cerut)" : "";
+  if (Array.isArray(m.value))
+    return `[${m.value.map((v) => expr(v)).join(", ")}]`;
+  return expr(m.value);
+}
+
+/** Datele unei entități: câmpurile (cu tipul și sursa), fațetele, copiii, rândurile. */
+function explainMembers(ws: Workspace, cmd: Command): string[] {
+  const members = membersOf(ws, cmd).filter((m) => m.kind !== "text");
+  if (!members.length) return [];
+  const struct = structOf(ws, cmd);
+  const id = getId(cmd) ?? titleOf(cmd);
+  const lines = [
+    "",
+    struct
+      ? `Date (obiect ${titleOf(struct)}, @${getId(struct)}): se citesc cu @${id}::@NUME`
+      : cmd.emoji === STRUCT
+        ? `Câmpurile tipului (le primește orice intrare cu type: @${id}):`
+        : `Date: se citesc cu @${id}::@NUME`,
+  ];
+  for (const m of members) {
+    const type = m.type ? ` (${m.type})` : "";
+    const origin =
+      m.kind === "field"
+        ? m.from !== undefined && cmd.emoji !== STRUCT
+          ? `   ← din ${titleOf(ws.entities.get(m.from)?.cmd ?? cmd)}`
+          : ""
+        : `   (${{ attr: "atribut", child: "copil", facet: "fațetă", row: "rând", column: "coloană", field: "", text: "" }[m.kind]})`;
+    const value = m.cmd && m.kind !== "field" ? label(m.cmd) : memberValue(m);
+    lines.push(`  ::@${m.name}${type} = ${value}${origin}`);
+  }
+  return lines;
+}
+
 function explainEntity(ws: Workspace, cmd: Command): string[] {
-  const lines = [header(ws, cmd)];
+  const lines = [header(ws, cmd), ...explainMembers(ws, cmd)];
   const body = ws.children(cmd);
   const decls = commandsOf(body).filter((c) => !c.step);
   if (decls.length) {

@@ -1,6 +1,21 @@
 export { Agent, isRule, lineageOf, type Lineage } from "./agent.ts";
 export { explain, programs, uses, type Use } from "./explain.ts";
 export {
+  duplicateFacets,
+  facetName,
+  FIELD_TYPES,
+  fieldsOf,
+  memberKey,
+  memberOf,
+  membersOf,
+  STRUCT,
+  structOf,
+  textOf,
+  typeOfValue,
+  type FieldType,
+  type Member,
+} from "./members.ts";
+export {
   NOTE_FORMAT,
   noteRequest,
   write,

@@ -139,7 +139,8 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 | 🔑    | chei        | (date: `[ @Termen, ... ]`)             | termenii de glosar ai comenzii-părinte                                            |
 | 📝    | descriere   | `type` (opțional)                      | „hârtie și creion”: text despre părinte; într-un `💬`, instrucțiuni pentru LLM    |
 | 📂    | conținut    | `content`                              | text exact; într-un `💬`, chiar cuvintele spuse                                   |
-| 📌    | stare       | `set`, `value`                         | o variabilă a părintelui (vezi §3)                                                |
+| 📌    | stare       | `set`, `value`, `type`, `add`, `remove`, `clear` | o variabilă a părintelui (vezi §3); cu `type: "list"`, o listă; într-un `🧱`, un câmp |
+| 🧱    | tip de date | `struct`, `id`, câmpuri `📌`           | un tip: o intrare cu `type: @TIP` primește câmpurile lui (§5, „Date”)              |
 | ⚓️    | ancoră      | `condition`, `event`, `anchor`, `id`   | o **regulă** care rulează corpul la condiție/eveniment, sau un principiu fix (§5) |
 | 🔀    | selecție    | `on`                                   | dintre ancorele din corp rulează **doar prima** care se potrivește                |
 | 🛰️    | canal       | `listener`, `id`, date: abonați        | un canal de evenimente și agenții abonați la el                                   |
@@ -740,6 +741,80 @@ Ce poți face cu el:
 Un tabel nu ar trebui să repete ce stă deja altundeva: dacă legăturile „Guvernează” sunt scrise
 cu `🔗` în fișe, un tabel cu aceleași legături ar fi a doua sursă de adevăr.
 
+### Date: entități ca structuri, tipuri 🧱, liste
+
+Orice intrare cu `id` e o structură, iar `@ID::@NUME` îi citește un membru. Membrii, în ordinea
+în care se caută:
+
+| Membru | Ce dă | Exemplu |
+| ------ | ----- | ------- |
+| o variabilă `📌` (din fișier sau schimbată la rulare) | valoarea ei | `@KRK_POARTA::@STATUS` |
+| un câmp din tipul ei `🧱` | valoarea implicită, dacă intrarea nu are una proprie | `@KRK_POARTA::@DESTINATIE` |
+| un atribut al declarației | valoarea lui | `@KRK_AST_CEREBRO::@ASSET` → `"Cerebro"` |
+| un copil cu `id` | copilul (lanțul continuă în el) | `@KRK::@KRK_AST_CEREBRO::@ASSET` |
+| o fațetă fără `id`, numită după primul ei atribut | fațeta: textul ei, iar mai departe atributele ei | `@KRK_AST_CEREBRO::@UTILITY::@STATUS` |
+| `TEXT` | textul `📝`/`📂` sau datele `[ ]` | `@KRK_AST_CEREBRO::@SCAN_MUTANTS::@TEXT` |
+
+Un tabel are ca membri cheile rândurilor, iar un rând are coloanele lui (vezi „Tabele”). Numele
+se compară fără majuscule și diacritice. Când un membru e o referință, lanțul continuă în
+intrarea la care duce:
+
+```kn
+🔓(asset: "Cerebro", id: @KRK_AST_CEREBRO) {
+    🩺(type: "Utility", status: "READY") [ "Găsește mutanți oriunde." ]
+    💉(ability: "SCAN_MUTANTS") [ "Caută semnătura genei X." ]
+}
+👤(agent: "Storm", id: @KRK_AGT_STORM) {
+    📌(set: "ECHIPAMENT", value: @KRK_AST_CEREBRO)
+    🔀(on: "INPUT") {
+        ⚓️(condition: @SELF::@ECHIPAMENT::@UTILITY::@STATUS == "READY") {
+            🧬(op: "RECALL", target: @KRK_AST_CEREBRO::@SCAN_MUTANTS)
+            💬 { 📝[ "Spune ce poate găsi Cerebro." ] }
+        }
+    }
+}
+```
+
+`RECALL` pe o intrare întreagă aduce și datele ei (câmpurile și fațetele). Pe un membru
+(`target: @X::@CÂMP`), aduce doar membrul, cu titlul intrării în față: „Cerebro › SCAN_MUTANTS”.
+
+**Tipuri.** Un `🧱` declară câmpuri, ca variabile `📌` cu tip și, opțional, o valoare implicită.
+Un câmp fără valoare e cerut. O intrare devine un obiect al tipului cu `type: @TIP`: primește
+valorile implicite, iar variabilele ei le suprascriu.
+
+```kn
+🧱(struct: "Poartă", id: @KRK_TYP_POARTA) {
+    📌(set: "STATUS", value: "ÎNCHISĂ")
+    📌(set: "DESTINATIE", type: "text")
+    📌(set: "VIZITATORI", type: "list")
+}
+🧠(concept: "Poarta din Sahara", id: @KRK_POARTA_SAHARA, type: @KRK_TYP_POARTA) {
+    📌(set: "DESTINATIE", value: "Arakko")
+}
+```
+
+La încărcare (și în editor, și cu `genesis check`) apar ca avertismente: un câmp cerut care
+lipsește, un câmp care nu e în tip, o valoare de alt tip decât câmpul, un `type: @X` care nu e
+un `🧱` și un membru care nu există într-un tabel, un rând sau un obiect cu tip. Variabilele
+unei intrări fără tip pot apărea la rulare, deci acolo nu se verifică. `/explică @OBIECT` arată
+câmpurile și de unde vine fiecare.
+
+**Tipuri de variabile.** `📌(type: ...)` primește `text`, `number`, `bool`, `ref` sau `list`.
+Fără valoare, variabila pornește goală (`""`, `0`, `false`, lista goală).
+
+**Liste.** O listă își ia valorile din date și se schimbă cu `add:`, `remove:` și `clear:`;
+`has` spune dacă o valoare e în ea:
+
+```kn
+📌(set: "VIZITATORI", target: @KRK_POARTA_SAHARA, add: "Kurt")
+📌(set: "VIZITATORI", target: @KRK_POARTA_SAHARA, remove: "Kurt")
+⚓️(condition: @KRK_POARTA_SAHARA::@VIZITATORI has "Ororo") {
+    💬 { 📝[ "Ororo a trecut deja prin poartă." ] }
+}
+```
+
+O sesiune salvată păstrează listele: `📌(target: @X, set: "VIZITATORI", type: "list") [ "Ororo" ]`.
+
 ## 6. Workspace, habitate și fișiere markdown
 
 Un workspace e un dosar cu fișiere `.kn` și `.md`. Fișierele `.kn` sunt **harta**: cine există,
@@ -1017,7 +1092,8 @@ primi ca date, fără să vadă KN:
 **Operații `🧬` și TypeScript.** O operație caută un handler după `op`:
 - cele de bază vin cu GenesisAI: `RECALL`, `WRITE` și `CARVE`, iar altele se adaugă pe parcurs;
 - `RECALL` aduce intrări în contextul mesajelor următoare, în două forme:
-  `🧬(op: "RECALL", target: @ID)` aduce o intrare anume, iar
+  `🧬(op: "RECALL", target: @ID)` aduce o intrare anume (cu `target: @ID::@CÂMP`, doar un
+  membru al ei: un câmp, o coloană, o fațetă; vezi „Date” în §5), iar
   `🧬(op: "RECALL", query: @INPUT, from: @HABITAT, limit: 5)` aduce intrările pe care glosarul
   le găsește în text (fără `from:`, din tot workspace-ul). Conținutul `.md` al fiecăreia ajunge
   în blocul de date al promptului. `target: @SCENE` aduce scena curentă, iar `target: @JOURNAL`
@@ -1299,6 +1375,9 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
   habitat (apare la `/habitats`); un program (o masă, un protocol) are `➡️ 📄`.
 - **Două `🔀(on: "INPUT")` la același agent.** Rulează amândouă, deci agentul răspunde de două
   ori. Pune toate ramurile într-un singur `🔀`.
+- **Un câmp citit dintr-o fațetă cu nume dublu.** Două `🩺(type: "Utility")` în aceeași
+  intrare se numesc amândouă `UTILITY`: `@X::@UTILITY` o găsește doar pe prima. Pune-le `id:`.
+- **O listă cu `value:`.** Lista își ia valorile din date: `📌(set: "X", type: "list") [ "a" ]`.
 - **Un `#` folosit ca etichetă.** `#` e doar comentariu; etichetele sunt `🔑[ ... ]`.
 - **Un `≈` prea larg sau prea îngust.** Prea larg prinde orice mesaj, prea îngust nu prinde
   nimic. Scrie 3–6 situații concrete, separate prin virgulă. `/dry` arată scorul și motivul;

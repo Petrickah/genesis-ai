@@ -203,7 +203,10 @@ describe("funcții și tabele", () => {
 `,
       }),
     );
-    assert.deepEqual(ws.problems, []);
+    // o cheie scrisă direct, care nu e în tabel: probabil o greșeală (dar nu oprește nimic)
+    assert.deepEqual(ws.problems, [
+      "index.kn:10: @T_TAB_TURE::@NOAPTEA::@PAS: «NOAPTEA» nu e în Ture (are: dimineata, seara)",
+    ]);
     const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
     await rt.run(ws.entities.get("W")!);
     assert.deepEqual(rt.stateOf("W"), {

@@ -21,6 +21,17 @@ import {
 } from "@genesis/kn-dsl";
 import { Agent } from "./agent.ts";
 import { parseFrontmatter } from "./frontmatter.ts";
+import {
+  duplicateFacets,
+  FIELD_TYPES,
+  fieldsOf,
+  type FieldType,
+  memberOf,
+  membersOf,
+  STRUCT,
+  structOf,
+  typeOfValue,
+} from "./members.ts";
 
 /** Punctul de pornire al unui workspace. */
 export const INDEX_FILE = "index.kn";
@@ -277,6 +288,7 @@ export class Workspace {
     }
     ws.checkReferences(ws.body);
     ws.checkEmptyCalls(ws.body);
+    ws.checkTypes();
     for (const entity of ws.habitatEntities)
       ws.habitats.set(entity.id, new Habitat(ws, entity));
     ws.glossary = new Glossary(
@@ -298,16 +310,162 @@ export class Workspace {
    * `from:`, `target:`, `listener:`, `for:`, `each:`) și valorile din rândurile unui tabel
    * (în afară de cheie). Simbolurile rezervate (§8) și `@ARGS` nu sunt id-uri.
    */
+  /** `📌(type: ...)`: un tip cunoscut și o valoare scrisă care i se potrivește. */
+  private lintField(cmd: Command, rel: string): void {
+    const type = attrText(cmd, "type");
+    if (type === undefined) return;
+    const at = `${rel}:${cmd.span?.line ?? "?"}`;
+    if (!FIELD_TYPES.includes(type as FieldType)) {
+      this.report(
+        `${at}: type: "${type}" nu e un tip de variabilă (${FIELD_TYPES.join(", ")})`,
+        "warning",
+        { token: type },
+      );
+      return;
+    }
+    const value = getAttr(cmd, "value");
+    const actual = typeOfValue(value);
+    if (actual && actual !== type && !(type === "text" && actual === "ref"))
+      this.report(
+        `${at}: «${attrText(cmd, "set")}» e de tipul ${type}, dar primește ${actual}`,
+        "warning",
+      );
+    if (type === "list" && value !== undefined)
+      this.report(
+        `${at}: o listă își ia valorile din date: 📌(set: "${attrText(cmd, "set")}", type: "list") [ ... ]`,
+        "warning",
+      );
+  }
+
+  /**
+   * `@X::@A::@B`: fiecare membru există? Se verifică doar unde membrii sunt ficși: tabele,
+   * rânduri și obiecte cu tip 🧱. Variabilele unei entități obișnuite pot apărea la
+   * rulare, iar o cheie din execuție (`@EVENT`, `@SELF`, ...) nu se știe dinainte.
+   */
+  private checkChain(node: Node, ref: string[]): void {
+    const [head = "", ...path] = ref;
+    let cmd = this.entities.get(head)?.cmd ?? this.agents.get(head)?.cmd;
+    for (const name of path) {
+      if (!cmd || RESERVED.has(name)) return;
+      const strict =
+        cmd.emoji === E.table || cmd.emoji === E.row || !!structOf(this, cmd);
+      const m = memberOf(this, cmd, name);
+      if (!m) {
+        if (!strict) return;
+        const has = membersOf(this, cmd).map((x) => x.name);
+        this.report(
+          `${this.rel(this.fileOf(node as Command))}:${node.span?.line ?? "?"}: @${ref.join("::@")}: «${name}» nu e în ${titleOf(cmd)}${has.length ? ` (are: ${has.slice(0, 10).join(", ")}${has.length > 10 ? ", ..." : ""})` : ""}`,
+          "warning",
+          { token: `@${name}` },
+        );
+        return;
+      }
+      if (m.cmd && m.kind !== "field") {
+        cmd = m.cmd;
+        continue;
+      }
+      const v = m.value;
+      if (!isRef(v) || v.ref.length !== 1) return;
+      cmd =
+        this.entities.get(v.ref[0]!)?.cmd ?? this.agents.get(v.ref[0]!)?.cmd;
+    }
+  }
+
+  /**
+   * Tipurile 🧱: `type: @TIP` duce la un 🧱; obiectul are câmpurile cerute, nu are câmpuri
+   * străine, iar valorile se potrivesc cu tipul câmpului. Fațetele cu același nume în
+   * aceeași comandă nu se pot deosebi după `::@` (sugestie: un `id:`).
+   */
+  private checkTypes(): void {
+    for (const entity of this.entities.values()) {
+      const { cmd } = entity;
+      const where = `${this.rel(entity.file)}:${cmd.span?.line ?? "?"}`;
+      for (const name of duplicateFacets(cmd))
+        this.report(
+          `${where}: două fațete se numesc «${name}»; @${entity.id}::@${name} o găsește doar pe prima (pune-le id:)`,
+          "hint",
+        );
+      const type = getAttr(cmd, "type");
+      if (!isRef(type) || type.ref.length !== 1) continue;
+      const target = this.entities.get(type.ref[0]!);
+      if (!target) continue; // legătură ruptă: o raportează checkReferences
+      if (target.cmd.emoji !== STRUCT) {
+        if (cmd.emoji !== E.link)
+          this.report(
+            `${where}: type: @${target.id} nu e un tip 🧱`,
+            "warning",
+            { token: `@${target.id}` },
+          );
+        continue;
+      }
+      const struct = titleOf(target.cmd);
+      const fields = new Map(
+        fieldsOf(this, target.cmd).map((f) => [f.name.toUpperCase(), f]),
+      );
+      const own = commandsOf(this.children(cmd)).filter(
+        (c) => c.emoji === E.state && !c.step,
+      );
+      const given = new Set<string>();
+      for (const c of own) {
+        const name = attrText(c, "set") ?? "";
+        given.add(name.toUpperCase());
+        const at = `${this.rel(this.fileOf(c))}:${c.span?.line ?? "?"}`;
+        const f = fields.get(name.toUpperCase());
+        if (!f) {
+          this.report(
+            `${at}: «${name}» nu e un câmp al lui ${struct} (câmpuri: ${[...fields.values()].map((x) => x.name).join(", ")})`,
+            "warning",
+            { token: name },
+          );
+          continue;
+        }
+        const value =
+          getAttr(c, "value") ??
+          (attrText(c, "type") === "list" ? (c.data ?? []) : undefined);
+        const actual = typeOfValue(value);
+        if (
+          f.type &&
+          actual &&
+          actual !== f.type &&
+          !(f.type === "text" && actual === "ref")
+        )
+          this.report(
+            `${at}: «${name}» e de tipul ${f.type} în ${struct}, dar primește ${actual}`,
+            "warning",
+            { token: name },
+          );
+      }
+      for (const f of fields.values())
+        if (f.required && !given.has(f.name.toUpperCase()))
+          this.report(
+            `${where}: lipsește câmpul «${f.name}», cerut de ${struct}`,
+            "warning",
+            { token: `@${target.id}` },
+          );
+    }
+  }
+
   private checkReferences(
     nodes: readonly Node[],
     seen = new Set<Node>(),
   ): void {
-    const ATTRS = new Set(["to", "from", "target", "listener", "for", "each"]);
+    const ATTRS = new Set([
+      "to",
+      "from",
+      "target",
+      "listener",
+      "for",
+      "each",
+      "type",
+    ]);
     const report = (node: Node, value: unknown, what: string) => {
       if (!isRef(value)) return;
       const id = value.ref[0]!;
-      if (RESERVED.has(id) || this.entities.has(id) || this.agents.has(id))
+      if (this.entities.has(id) || this.agents.has(id)) {
+        this.checkChain(node, value.ref);
         return;
+      }
+      if (RESERVED.has(id)) return;
       this.report(
         `${this.rel(this.fileOf(node as Command))}:${node.span?.line ?? "?"}: ${what} @${id} nu există (legătură ruptă)`,
         "error",
@@ -534,6 +692,7 @@ export class Workspace {
             "warning",
             { line: node.span?.line, col: node.span?.col, token: node.emoji },
           );
+      if (node.emoji === E.state) this.lintField(node, rel);
       if (node.body) this.lintFile(node.body, file);
     }
   }

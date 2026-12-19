@@ -11,6 +11,7 @@ import {
 } from "@genesis/kn-dsl";
 import { displayEmoji } from "@genesis/kn-dsl";
 import { isRule, type Agent } from "./agent.ts";
+import { membersOf } from "./members.ts";
 import { VERSES_FORMAT, type SceneData } from "./scene.ts";
 import {
   attrText,
@@ -24,7 +25,8 @@ import {
   type Workspace,
 } from "./workspace.ts";
 
-export type StateValue = string | number | boolean;
+/** Valoarea unei variabile `📌`: o listă ține mai multe valori (`type: "list"`). */
+export type StateValue = string | number | boolean | StateValue[];
 
 /** Cui îi vorbește agentul. */
 export type Recipient =
@@ -437,6 +439,29 @@ export function entityText(e: Entity, ws?: Workspace): string {
         .map((c) => IDENTITY[E.link]!(c, ws))
         .filter((l): l is string => !!l)
     : [];
-  const text = [body, ...links].filter(Boolean).join(" ");
+  const text = [body, ...links, structure(e, ws)].filter(Boolean).join(" ");
   return text.length > MAX_CONTENT ? `${text.slice(0, MAX_CONTENT)}…` : text;
+}
+
+/**
+ * Datele unei intrări: câmpurile (cu valorile din tipul ei 🧱) și fațetele de date
+ * (`🩺(type: "Utility", status: "READY")`), ca RECALL să aducă tot obiectul.
+ */
+function structure(e: Entity, ws?: Workspace): string {
+  if (!ws || e.content !== undefined || e.cmd.emoji === E.table) return "";
+  if (ws.agentOf(e.cmd)) return "";
+  const parts = membersOf(ws, e.cmd).flatMap((m) => {
+    if (m.kind === "field" && m.value !== undefined)
+      return [
+        `${m.name}: ${Array.isArray(m.value) ? m.value.map(plain).join(", ") : plain(m.value as Value)}`,
+      ];
+    if (m.kind === "facet" && m.cmd) return [generic(m.cmd)];
+    return [];
+  });
+  return parts.length ? `(${parts.join("; ")})` : "";
+}
+
+/** O fațetă, cum apare în prompt: „emoji cheie: valoare — date”. */
+export function facetText(cmd: Command): string {
+  return generic(cmd);
 }
