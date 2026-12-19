@@ -42,7 +42,8 @@ atribute, parametri) și iese cu cod 1 dacă găsește erori; `--hints` arată �
 packages/
   kn-dsl/   @genesis/kn-dsl   gramatica Peggy (grammar/kn.peggy), AST, printer
   core/     @genesis/core     workspace, habitate, glosar, behavior tree, prompt, LLM
-  cli/      @genesis/cli      comanda `genesis` (REPL)
+  cli/      @genesis/cli      comanda `genesis` (REPL) și `genesis check`
+  vscode/   genesis-kn        extensia VS Code: culori, verificări, completare (language server)
 docs/
   kn-dsl.md                   specificația limbajului
   examples/                   workspace de exemple (folosit și de `pnpm dev` și `genesis init`)
@@ -59,6 +60,18 @@ habitat-x/notes/*.md conținutul intrărilor
 ops/<nume>.ts        operații 🧬 proprii, în TypeScript
 archive/             referințe care nu se încarcă (/index nu le propune)
 .env                 opțional
+```
+
+## Editorul (VS Code)
+
+Extensia din `packages/vscode` colorează fișierele `.kn` și le verifică la tastare, cu aceleași
+probleme ca `genesis check`. Completează comenzile după cuvinte (`write` → `🧬(op: "WRITE", ...)`),
+id-urile după `@`, membrii după `@X::@`, iar atributele în `( )`. Hover și Ctrl+click duc la
+declarații.
+
+```sh
+pnpm --filter genesis-kn package
+code --install-extension packages/vscode/genesis-kn.vsix
 ```
 
 ## KN-DSL pe scurt

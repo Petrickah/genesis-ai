@@ -15,3 +15,7 @@ eval-results/
 .env
 .env.*
 !.env.example
+
+# Extensia VS Code: gramatica copiată la build și pachetul .vsix
+packages/vscode/grammar/
+*.vsix

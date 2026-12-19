@@ -1,0 +1,265 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { loadWorkspace } from "@genesis/core";
+import {
+  complete,
+  definition,
+  diagnostics,
+  findRoot,
+  hover,
+  readFromDisk,
+  references,
+  refAt,
+  symbols,
+  type Pos,
+} from "../src/language.ts";
+
+const INDEX = `📄(paper: "Krakoa", id: @KRK) {
+    📄(paper: "Agenți", file: "agents/")
+    🧱(struct: "Poartă", id: @KRK_TYP_POARTA) {
+        📌(set: "STATUS", value: "ÎNCHISĂ")
+        📌(set: "DESTINATIE", type: "text")
+    }
+    🧠(concept: "Poarta din Sahara", id: @KRK_POARTA_SAHARA, type: @KRK_TYP_POARTA) {
+        📌(set: "DESTINATIE", value: "Arakko")
+    }
+    🗂️(table: "Ture", id: @KRK_TAB_TURE) {
+        🔹(key: @KRK_AGT_STORM, pas: "patrulare", unghi: "Vremea.")
+    }
+    🔓(asset: "Cerebro", id: @KRK_AST_CEREBRO) {
+        🩺(type: "Utility", status: "READY") [ "Găsește mutanți." ]
+    }
+    📑(fragment: "Membru", id: @KRK_FRG_MEMBRU) {
+        📥(param: "prag")
+        ⚓️(condition: @INPUT ≈ @ARGS::@PRAG) {
+            💬 { 📝[ "x" ] }
+        }
+    }
+}
+`;
+
+const STORM = `👤(agent: "Storm", id: @KRK_AGT_STORM) {
+    📝[ "Storm." ]
+    📌(set: "ECHIPAMENT", value: @KRK_AST_CEREBRO)
+    🔀(on: "INPUT") {
+        ⚓️(condiție: @INPUT ~ "poart") {
+            💬(to: @NIMENI) { 📝[ "x" ] }
+        }
+    }
+}
+`;
+
+async function setup() {
+  const root = mkdtempSync(join(tmpdir(), "genesis-lsp-"));
+  mkdirSync(join(root, "agents"));
+  writeFileSync(join(root, "index.kn"), INDEX);
+  writeFileSync(join(root, "agents", "storm.kn"), STORM);
+  const ws = await loadWorkspace(root);
+  return {
+    root,
+    ws,
+    index: join(root, "index.kn"),
+    storm: join(root, "agents", "storm.kn"),
+  };
+}
+
+/** Completarea la sfârșitul textului dat, adăugat pe un rând nou în fișier. */
+function at(text: string, line: string): { text: string; pos: Pos } {
+  const all = `${text}${line}`;
+  const lines = all.split("\n");
+  return {
+    text: all,
+    pos: { line: lines.length - 1, character: lines.at(-1)!.length },
+  };
+}
+
+describe("editorul: limbajul KN-DSL", () => {
+  it("rădăcina workspace-ului se găsește de la fișier în sus", async () => {
+    const { root, storm } = await setup();
+    assert.equal(findRoot(storm), root);
+  });
+
+  it("diagnostice cu loc exact: legătura ruptă și aliasul, pe tokenul lor", async () => {
+    const { ws, storm } = await setup();
+    const d = diagnostics(ws, readFromDisk).filter((x) => x.file === storm);
+    const broken = d.find((x) => x.message.includes("@NIMENI"))!;
+    assert.equal(broken.severity, "error");
+    const line = STORM.split("\n")[broken.range.start.line]!;
+    assert.equal(
+      line.slice(broken.range.start.character, broken.range.end.character),
+      "@NIMENI",
+    );
+    const alias = d.find((x) => x.fix?.to === "condition")!;
+    assert.equal(alias.severity, "hint");
+    const aliasLine = STORM.split("\n")[alias.range.start.line]!;
+    assert.equal(
+      aliasLine.slice(alias.range.start.character, alias.range.end.character),
+      "condiție",
+    );
+  });
+
+  it("un cuvânt la început de rând → comanda cu emoji-ul ei", async () => {
+    const { ws, storm } = await setup();
+    const { text, pos } = at(STORM, "    wri");
+    const items = complete(ws, text, pos, storm);
+    const write = items.find((i) => i.insert.startsWith('🧬(op: "WRITE"'));
+    assert.ok(write, JSON.stringify(items.map((i) => i.label)));
+    assert.equal(write.kind, "snippet");
+    assert.equal(write.from, 4);
+    const chat = complete(
+      ws,
+      at(STORM, "    ➡️ spu").text,
+      at(STORM, "    ➡️ spu").pos,
+      storm,
+    );
+    assert.ok(chat.some((i) => i.insert.startsWith("💬")));
+  });
+
+  it("@ → id-urile reale; type: @ → doar tipurile 🧱", async () => {
+    const { ws, storm } = await setup();
+    const ids = complete(ws, ...args(at(STORM, "    ➡️ @KRK_")), storm);
+    assert.ok(ids.some((i) => i.label === "KRK_POARTA_SAHARA"));
+    assert.ok(ids.some((i) => i.label === "INPUT"));
+    const types = complete(
+      ws,
+      ...args(at(STORM, '    🧠(concept: "x", type: @')),
+      storm,
+    );
+    assert.deepEqual(
+      types.map((i) => i.label),
+      ["KRK_TYP_POARTA"],
+    );
+  });
+
+  it("@X::@ → membrii, la orice adâncime (tabel → rând → coloană, obiect, fațetă)", async () => {
+    const { ws, storm } = await setup();
+    const labels = (line: string) =>
+      complete(ws, ...args(at(STORM, line)), storm).map((i) => i.label);
+    assert.deepEqual(labels('    ➡️ 📌(set: "A", value: @KRK_TAB_TURE::@'), [
+      "KRK_AGT_STORM",
+    ]);
+    assert.deepEqual(
+      labels('    ➡️ 📌(set: "A", value: @KRK_TAB_TURE::@KRK_AGT_STORM::@'),
+      ["pas", "unghi"],
+    );
+    assert.ok(
+      labels('    ➡️ 📌(set: "A", value: @KRK_POARTA_SAHARA::@').includes(
+        "STATUS",
+      ),
+    );
+    assert.ok(
+      labels(
+        '    ➡️ 📌(set: "A", value: @KRK_AST_CEREBRO::@UTILITY::@',
+      ).includes("STATUS"),
+    );
+    // @SELF: agentul în care e cursorul; lanțul continuă prin referința din variabilă
+    assert.ok(
+      labels('    ➡️ 📌(set: "A", value: @SELF::@ECHIPAMENT::@').includes(
+        "UTILITY",
+      ),
+    );
+  });
+
+  it("@ARGS::@ → parametrii fragmentului în care e cursorul", async () => {
+    const { ws, index } = await setup();
+    const lines = INDEX.split("\n");
+    const row = lines.findIndex((l) => l.includes("@ARGS::@PRAG"));
+    const prefix = lines[row]!.slice(0, lines[row]!.indexOf("@ARGS::@") + 8);
+    const text = [...lines.slice(0, row), prefix].join("\n");
+    const items = complete(
+      ws,
+      text,
+      { line: row, character: prefix.length },
+      index,
+    );
+    assert.deepEqual(
+      items.map((i) => i.label),
+      ["PRAG", "KEY"],
+    );
+  });
+
+  it('în ( ) → atributele comenzii sau ale operației; după op: " → operațiile', async () => {
+    const { ws, storm } = await setup();
+    const keys = complete(
+      ws,
+      ...args(at(STORM, '    🧬(op: "WRITE", ')),
+      storm,
+    );
+    assert.ok(keys.some((i) => i.label === "in"));
+    assert.ok(!keys.some((i) => i.label === "op"), "op e deja scris");
+    const ops = complete(ws, ...args(at(STORM, '    🧬(op: "')), storm);
+    assert.deepEqual(
+      ops.map((i) => i.label),
+      ["RECALL", "WRITE", "CARVE"],
+    );
+    const types = complete(
+      ws,
+      ...args(at(STORM, '    📌(set: "X", type: "')),
+      storm,
+    );
+    assert.ok(types.some((i) => i.label === "list"));
+    const params = complete(
+      ws,
+      ...args(at(STORM, "    @KRK_FRG_MEMBRU(")),
+      storm,
+    );
+    assert.deepEqual(
+      params.map((i) => i.label),
+      ["prag", "each", "for"],
+    );
+  });
+
+  it("hover, definiție, referințe, simboluri", async () => {
+    const { ws, root, storm, index } = await setup();
+    const line = STORM.split("\n").findIndex((l) =>
+      l.includes("@KRK_AST_CEREBRO"),
+    );
+    const character = STORM.split("\n")[line]!.indexOf("@KRK_AST_CEREBRO") + 3;
+    const shown = hover(ws, STORM, { line, character }, storm)!;
+    assert.match(shown, /Cerebro/);
+    const def = definition(ws, STORM, { line, character }, storm)!;
+    assert.equal(def.file, index);
+    const declared = readFileSync(index, "utf8").split("\n");
+    assert.match(declared[def.line - 1]!, /KRK_AST_CEREBRO/);
+    const refs = references(ws, STORM, { line, character }, readFromDisk);
+    assert.equal(refs.length, 2);
+    assert.ok(refs.every((r) => r.file.startsWith(root)));
+    assert.ok(
+      symbols(ws, index).some(
+        (s) => s.name === "Poartă" && s.kind === "struct",
+      ),
+    );
+    // un emoji și o cheie au și ele explicație
+    assert.match(
+      hover(
+        ws,
+        '🧬(op: "WRITE", in: @HABITAT)',
+        { line: 0, character: 1 },
+        storm,
+      )!,
+      /operație/,
+    );
+    assert.match(
+      hover(
+        ws,
+        '🧬(op: "WRITE", in: @HABITAT)',
+        { line: 0, character: 17 },
+        storm,
+      )!,
+      /habitat/,
+    );
+  });
+
+  it("refAt: segmentul de sub cursor dintr-un lanț", () => {
+    const r = refAt("x @A::@B::@C y", 8)!;
+    assert.deepEqual(r.segments, ["A", "B"]);
+    assert.deepEqual(r.full, ["A", "B", "C"]);
+  });
+});
+
+function args(a: { text: string; pos: Pos }): [string, Pos] {
+  return [a.text, a.pos];
+}

@@ -1,0 +1,63 @@
+{
+  "name": "genesis-kn",
+  "displayName": "GenesisAI KN-DSL",
+  "description": "Krakoa Nexus DSL: culori, verificări și completare pentru programele .kn ale GenesisAI.",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "publisher": "genesis-local",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Petrickah/genesis-ai"
+  },
+  "type": "module",
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "kn",
+        "aliases": [
+          "KN-DSL",
+          "kn"
+        ],
+        "extensions": [
+          ".kn"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kn",
+        "scopeName": "source.kn",
+        "path": "./syntaxes/kn.tmLanguage.json"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node build.ts",
+    "package": "node build.ts && vsce package --no-dependencies --skip-license --out genesis-kn.vsix"
+  },
+  "dependencies": {
+    "@genesis/core": "workspace:*",
+    "@genesis/kn-dsl": "workspace:*",
+    "vscode-languageclient": "^12.0.0",
+    "vscode-languageserver": "^11.0.2",
+    "vscode-languageserver-textdocument": "^1.0.16"
+  },
+  "devDependencies": {
+    "@types/vscode": "~1.150.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  }
+}

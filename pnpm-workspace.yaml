@@ -1,2 +1,8 @@
 packages:
   - "packages/*"
+
+# esbuild merge și fără postinstall (binarul vine din @esbuild/<platformă>);
+# semnarea vsce nu ne trebuie: extensia se instalează local, nu se publică
+allowBuilds:
+  esbuild: false
+  "@vscode/vsce-sign": false

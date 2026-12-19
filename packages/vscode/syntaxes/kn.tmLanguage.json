@@ -1,0 +1,126 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "KN-DSL",
+  "scopeName": "source.kn",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string-triple" },
+    { "include": "#regex" },
+    { "include": "#string" },
+    { "include": "#step" },
+    { "include": "#command" },
+    { "include": "#structure" },
+    { "include": "#facet" },
+    { "include": "#key" },
+    { "include": "#ref" },
+    { "include": "#operator" },
+    { "include": "#constant" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.kn",
+      "match": "#.*$"
+    },
+    "string-triple": {
+      "name": "string.quoted.triple.kn",
+      "begin": "\"\"\"",
+      "end": "\"\"\""
+    },
+    "string": {
+      "name": "string.quoted.double.kn",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [{ "name": "constant.character.escape.kn", "match": "\\\\." }]
+    },
+    "regex": {
+      "begin": "(~)\\s*(\")",
+      "beginCaptures": {
+        "1": { "name": "keyword.operator.match.kn" },
+        "2": {
+          "name": "string.regexp.kn punctuation.definition.string.begin.kn"
+        }
+      },
+      "end": "\"",
+      "endCaptures": {
+        "0": { "name": "string.regexp.kn punctuation.definition.string.end.kn" }
+      },
+      "contentName": "string.regexp.kn",
+      "patterns": [{ "name": "constant.character.escape.kn", "match": "\\\\." }]
+    },
+    "step": {
+      "name": "keyword.control.step.kn",
+      "match": "➡\\x{FE0F}?"
+    },
+    "command": {
+      "comment": "comenzile pe care runtime-ul le rulează",
+      "name": "keyword.control.command.kn",
+      "match": "(?:📄|🧠|👤|📑|📌|📡|💬|🧬|🔀|⚓)\\x{FE0F}?"
+    },
+    "structure": {
+      "comment": "structuri: tipuri, tabele, rânduri, parametri, canale, legături, chei, text",
+      "name": "storage.type.structure.kn",
+      "match": "(?:🧱|🗂|🔹|📥|🛰|🔗|🔑|📝|📂)\\x{FE0F}?"
+    },
+    "facet": {
+      "comment": "orice alt emoji e o fațetă",
+      "name": "entity.name.tag.facet.kn",
+      "match": "\\p{Extended_Pictographic}\\x{FE0F}?(?:\\x{200D}\\p{Extended_Pictographic}\\x{FE0F}?)*"
+    },
+    "key": {
+      "match": "([\\p{L}_][\\p{L}\\p{N}_-]*)\\s*(:)(?!:)",
+      "captures": {
+        "1": { "name": "variable.parameter.attribute.kn" },
+        "2": { "name": "punctuation.separator.key-value.kn" }
+      }
+    },
+    "ref": {
+      "patterns": [
+        {
+          "match": "(@)(INPUT|SELF|USER|HABITAT|JOURNAL|EVENT|ARGS|SCENE|GLOBAL)(?![\\p{L}\\p{N}_-])",
+          "captures": {
+            "1": { "name": "punctuation.definition.variable.kn" },
+            "2": { "name": "variable.language.kn" }
+          }
+        },
+        {
+          "match": "(@)([\\p{L}\\p{N}_-]+)",
+          "captures": {
+            "1": { "name": "punctuation.definition.variable.kn" },
+            "2": { "name": "entity.name.type.ref.kn" }
+          }
+        },
+        { "name": "punctuation.separator.member.kn", "match": "::" }
+      ]
+    },
+    "operator": {
+      "patterns": [
+        {
+          "name": "keyword.operator.comparison.kn",
+          "match": "==|!=|>=|<=|>|<|≈|~"
+        },
+        {
+          "name": "keyword.operator.word.kn",
+          "match": "\\b(?:and|or|not|has)\\b"
+        }
+      ]
+    },
+    "constant": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.kn",
+          "match": "\\b(?:true|false)\\b"
+        },
+        { "name": "constant.numeric.kn", "match": "-?\\b\\d+(?:\\.\\d+)?\\b" }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        { "name": "punctuation.section.parens.kn", "match": "[()]" },
+        { "name": "punctuation.section.brackets.kn", "match": "[\\[\\]]" },
+        { "name": "punctuation.section.braces.kn", "match": "[{}]" },
+        { "name": "punctuation.separator.comma.kn", "match": "," }
+      ]
+    }
+  }
+}
