@@ -26,6 +26,7 @@ import {
   readFromDisk,
   references,
   symbols,
+  type CompletionKind,
   type Location,
   type ReadText,
 } from "./language.ts";
@@ -106,7 +107,9 @@ function schedule(uri: string): void {
 connection.onInitialize(() => ({
   capabilities: {
     textDocumentSync: TextDocumentSyncKind.Incremental,
-    completionProvider: { triggerCharacters: ["@", ":", "(", ",", '"', " "] },
+    completionProvider: {
+      triggerCharacters: ["@", ":", "(", ",", '"', " ", "\\"],
+    },
     hoverProvider: true,
     definitionProvider: true,
     referencesProvider: true,
@@ -119,14 +122,28 @@ documents.onDidOpen((e) => schedule(e.document.uri));
 documents.onDidChangeContent((e) => schedule(e.document.uri));
 documents.onDidSave((e) => schedule(e.document.uri));
 
-const KIND: Record<string, CompletionItemKind> = {
-  snippet: CompletionItemKind.Snippet,
-  id: CompletionItemKind.Reference,
-  member: CompletionItemKind.Field,
+// iconița fiecărui fel de completare (vezi CompletionKind în language.ts)
+const KIND: Record<CompletionKind, CompletionItemKind> = {
+  command: CompletionItemKind.Snippet,
+  symbol: CompletionItemKind.Operator,
+  reserved: CompletionItemKind.Constant,
+  agent: CompletionItemKind.Class,
+  concept: CompletionItemKind.Interface,
+  paper: CompletionItemKind.Module,
+  fragment: CompletionItemKind.Function,
+  table: CompletionItemKind.Enum,
+  struct: CompletionItemKind.Struct,
+  entity: CompletionItemKind.Reference,
+  field: CompletionItemKind.Field,
   attr: CompletionItemKind.Property,
-  value: CompletionItemKind.EnumMember,
-  op: CompletionItemKind.Function,
-  keyword: CompletionItemKind.Keyword,
+  facet: CompletionItemKind.Color,
+  row: CompletionItemKind.EnumMember,
+  column: CompletionItemKind.Field,
+  key: CompletionItemKind.Property,
+  param: CompletionItemKind.TypeParameter,
+  event: CompletionItemKind.Event,
+  op: CompletionItemKind.Method,
+  value: CompletionItemKind.Value,
 };
 
 connection.onCompletion(async ({ textDocument, position }) => {
@@ -142,7 +159,7 @@ connection.onCompletion(async ({ textDocument, position }) => {
       sortText: c.sort,
       filterText: c.label,
       insertTextFormat:
-        c.kind === "snippet"
+        c.kind === "command"
           ? InsertTextFormat.Snippet
           : InsertTextFormat.PlainText,
       textEdit: {

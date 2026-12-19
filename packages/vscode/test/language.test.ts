@@ -107,7 +107,7 @@ describe("editorul: limbajul KN-DSL", () => {
     const items = complete(ws, text, pos, storm);
     const write = items.find((i) => i.insert.startsWith('🧬(op: "WRITE"'));
     assert.ok(write, JSON.stringify(items.map((i) => i.label)));
-    assert.equal(write.kind, "snippet");
+    assert.equal(write.kind, "command");
     assert.equal(write.from, 4);
     const chat = complete(
       ws,
@@ -251,6 +251,54 @@ describe("editorul: limbajul KN-DSL", () => {
       )!,
       /habitat/,
     );
+  });
+
+  it("\\nume → un simbol greu de tastat (≈, ➡️, emoji-uri), oriunde pe rând", async () => {
+    const { ws, storm } = await setup();
+    const approx = complete(
+      ws,
+      ...args(at(STORM, "    ⚓️(condition: @INPUT \\appr")),
+      storm,
+    );
+    assert.deepEqual(
+      approx.map((i) => [i.label, i.insert, i.kind]),
+      [["\\approx", "≈", "symbol"]],
+    );
+    assert.equal(approx[0]!.from, "    ⚓️(condition: @INPUT ".length);
+    const chat = complete(ws, ...args(at(STORM, "    \\spu")), storm);
+    assert.equal(chat[0]!.insert, "💬");
+    // într-un șir, nu
+    assert.deepEqual(
+      complete(ws, ...args(at(STORM, '    📝[ "a \\apr')), storm),
+      [],
+    );
+  });
+
+  it("felurile completării: agent, tabel, tip, câmp, fațetă, parametru", async () => {
+    const { ws, storm } = await setup();
+    const kinds = (line: string) =>
+      Object.fromEntries(
+        complete(ws, ...args(at(STORM, line)), storm).map((i) => [
+          i.label,
+          i.kind,
+        ]),
+      );
+    const ids = kinds("    ➡️ @KRK_");
+    assert.equal(ids.KRK_AGT_STORM, "agent");
+    assert.equal(ids.KRK_TAB_TURE, "table");
+    assert.equal(ids.KRK_TYP_POARTA, "struct");
+    assert.equal(ids.KRK_FRG_MEMBRU, "fragment");
+    assert.equal(ids.KRK_POARTA_SAHARA, "concept");
+    assert.equal(ids.INPUT, "reserved");
+    const gear = kinds('    ➡️ 📌(set: "A", value: @KRK_AST_CEREBRO::@');
+    assert.equal(gear.UTILITY, "facet");
+    assert.equal(gear.ASSET, "attr");
+    assert.equal(
+      kinds('    ➡️ 📌(set: "A", value: @KRK_POARTA_SAHARA::@').STATUS,
+      "field",
+    );
+    assert.equal(kinds("    @KRK_FRG_MEMBRU(").prag, "param");
+    assert.equal(kinds('    🧬(op: "WRITE", ').in, "key");
   });
 
   it("refAt: segmentul de sub cursor dintr-un lanț", () => {

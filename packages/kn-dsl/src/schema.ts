@@ -707,3 +707,127 @@ export function keysTable(): string {
     `Fără alias: ${same.join(", ")}.`,
   ].join("\n");
 }
+
+/** Un caracter greu de tastat, cu numele după care îl găsește completarea (`\nume`). */
+export interface SymbolSpec {
+  symbol: string;
+  words: readonly string[];
+  doc: string;
+}
+
+/**
+ * Operatorii și emoji-urile limbajului, după nume (în engleză și în română): în editor,
+ * `\approx` scrie `≈`, `\chat` scrie `💬`. Emoji-urile se scriu cu variation selector,
+ * cum le afișează editorul.
+ */
+export const SYMBOLS: readonly SymbolSpec[] = [
+  {
+    symbol: "≈",
+    words: ["approx", "aprox", "sens", "similar", "meaning"],
+    doc: "după sens: clasificatorul judecă cât de mult e textul despre descriere",
+  },
+  {
+    symbol: "~",
+    words: ["match", "regex", "potrivire", "tilda"],
+    doc: "se potrivește cu expresia regulată",
+  },
+  {
+    symbol: "➡️",
+    words: ["step", "pas", "arrow", "sageata", "run"],
+    doc: "un pas: rulează (sau cheamă @X)",
+  },
+  {
+    symbol: "📄",
+    words: ["paper", "foaie", "program", "habitat"],
+    doc: "o foaie: namespace, habitat sau program",
+  },
+  { symbol: "🧠", words: ["concept", "idee"], doc: "un concept" },
+  {
+    symbol: "👤",
+    words: ["agent", "actor", "rol", "template"],
+    doc: "un agent, un șablon sau un rol",
+  },
+  {
+    symbol: "📑",
+    words: ["fragment", "function", "functie"],
+    doc: "un fragment / o funcție",
+  },
+  {
+    symbol: "📥",
+    words: ["param", "parametru"],
+    doc: "un parametru al fragmentului",
+  },
+  {
+    symbol: "🧱",
+    words: ["struct", "tip", "structura"],
+    doc: "un tip de date",
+  },
+  { symbol: "🗂️", words: ["table", "tabel"], doc: "un tabel" },
+  { symbol: "🔹", words: ["row", "rand"], doc: "un rând de tabel" },
+  {
+    symbol: "🔑",
+    words: ["keys", "chei", "glosar"],
+    doc: "termenii de glosar",
+  },
+  {
+    symbol: "📝",
+    words: ["note", "nota", "text", "descriere"],
+    doc: "text / instrucțiuni",
+  },
+  { symbol: "📂", words: ["content", "continut", "exact"], doc: "text exact" },
+  {
+    symbol: "📌",
+    words: ["state", "set", "variabila", "stare"],
+    doc: "o variabilă",
+  },
+  {
+    symbol: "⚓️",
+    words: ["anchor", "ancora", "when", "if", "daca", "regula"],
+    doc: "o ancoră: regulă sau ramură",
+  },
+  { symbol: "🔀", words: ["select", "selectie", "switch"], doc: "o selecție" },
+  {
+    symbol: "🛰️",
+    words: ["channel", "canal", "listener"],
+    doc: "un canal de evenimente",
+  },
+  {
+    symbol: "📡",
+    words: ["signal", "semnal", "emit", "event", "eveniment"],
+    doc: "emite un eveniment",
+  },
+  {
+    symbol: "💬",
+    words: ["chat", "message", "mesaj", "spune", "say"],
+    doc: "un mesaj",
+  },
+  { symbol: "🧬", words: ["op", "operatie", "dna"], doc: "o operație" },
+  { symbol: "🔗", words: ["link", "legatura", "inherit"], doc: "o legătură" },
+  {
+    symbol: "🧩",
+    words: ["stance", "atitudine"],
+    doc: "fațetă: atitudine, trăsături",
+  },
+  {
+    symbol: "🎭",
+    words: ["tone", "ton", "intent", "intentie"],
+    doc: "fațetă: tonul unui mesaj",
+  },
+  { symbol: "☢️", words: ["critical", "critic"], doc: "fațetă: ce e critic" },
+  {
+    symbol: "⚖️",
+    words: ["policy", "politica", "principiu"],
+    doc: "fațetă: politică",
+  },
+  { symbol: "🔓", words: ["asset", "resursa"], doc: "fațetă: o resursă" },
+  {
+    symbol: "🩺",
+    words: ["status", "proprietati"],
+    doc: "fațetă: proprietăți, stare",
+  },
+  {
+    symbol: "🎵",
+    words: ["music", "muzica", "cantec"],
+    doc: "fațetă: un cântec",
+  },
+];

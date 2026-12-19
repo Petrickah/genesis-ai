@@ -11,6 +11,11 @@ Extensia VS Code pentru programele `.kn` ale GenesisAI (Krakoa Nexus DSL).
 - **Completare**: un cuvânt la început de rând (`write`, `spune`, `recall`, `select`, `struct`,
   ...) devine comanda cu emoji-ul ei; `@` propune id-urile reale din workspace; `@X::@`
   propune membrii lui X, la orice adâncime; în `( )`, atributele comenzii sau ale operației.
+- **Simboluri greu de tastat**: `\` urmat de nume, oriunde pe rând: `\approx` (sau `\aprox`,
+  `\sens`) → `≈`, `\step` / `\pas` → `➡️`, `\match` → `~`, `\chat` / `\spune` → `💬`,
+  `\op` → `🧬`, `\struct` → `🧱` și așa mai departe pentru toate emoji-urile limbajului.
+- **Iconițe după fel**: comandă, simbol, agent, concept, program, fragment, tabel, tip 🧱,
+  câmp, atribut, fațetă, rând, coloană, cheie de limbaj, parametru, câmp de eveniment.
 - **Hover** pe `@ID` (rezumatul de la `/explică`), pe un emoji sau pe o cheie;
   **Ctrl+click** duce la declarație; **Find All References**; **Outline** cu entitățile fișierului.
 

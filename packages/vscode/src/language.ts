@@ -13,6 +13,7 @@ import {
   OPS,
   opSpec,
   SNIPPETS,
+  SYMBOLS,
   type Command,
   type Node,
 } from "@genesis/kn-dsl";
@@ -278,9 +279,66 @@ function commandOf(
 
 // ── Completare ──────────────────────────────────────────────────────────
 
+/**
+ * Ce fel de lucru propune completarea (editorul îi pune o iconiță după asta): o comandă
+ * întreagă, un simbol, un id (după ce e: agent, concept, fragment, tabel, tip, program),
+ * un membru (câmp, atribut, fațetă, rând, coloană), o cheie, un parametru, o valoare.
+ */
+export type CompletionKind =
+  | "command"
+  | "symbol"
+  | "reserved"
+  | "agent"
+  | "concept"
+  | "paper"
+  | "fragment"
+  | "table"
+  | "struct"
+  | "entity"
+  | "field"
+  | "attr"
+  | "facet"
+  | "row"
+  | "column"
+  | "key"
+  | "param"
+  | "event"
+  | "op"
+  | "value";
+
+const MEMBER_KIND: Record<Member["kind"], CompletionKind> = {
+  attr: "attr",
+  field: "field",
+  child: "entity",
+  facet: "facet",
+  row: "row",
+  column: "column",
+  text: "field",
+};
+
+/** Tipul de completare al unei comenzi cu id, după emoji-ul ei. */
+function entityKind(cmd: Command): CompletionKind {
+  switch (cmd.emoji) {
+    case E.agent:
+      return "agent";
+    case E.concept:
+      return "concept";
+    case E.paper:
+      return "paper";
+    case E.fragment:
+      return "fragment";
+    case E.table:
+      return "table";
+    case STRUCT:
+      return "struct";
+    default:
+      return "entity";
+  }
+}
+
 export interface Completion {
   label: string;
-  kind: "snippet" | "id" | "member" | "attr" | "value" | "op" | "keyword";
+  kind: CompletionKind;
   /** Textul de pus (pentru `snippet`: în sintaxa de snippet a VS Code). */
   insert: string;
   /** Caracterul (pe rândul cursorului) de la care se înlocuiește. */
@@ -334,7 +392,7 @@ function idItems(ws: Workspace, from: number, structs = false): Completion[] {
     if (structs && e.cmd.emoji !== STRUCT) continue;
     items.push({
       label: e.id,
-      kind: "id",
+      kind: entityKind(e.cmd),
       insert: e.id,
       from,
       detail: `${displayEmoji(e.cmd.emoji)} ${titleOf(e.cmd)}`,
@@ -346,7 +404,7 @@ function idItems(ws: Workspace, from: number, structs = false): Completion[] {
     if (!ws.entities.has(a.key))
       items.push({
         label: a.key,
-        kind: "id",
+        kind: "agent",
         insert: a.key,
         from,
         detail: `👤 ${a.name}`,
@@ -354,7 +412,7 @@ function idItems(ws: Workspace, from: number, structs = false): Completion[] {
   for (const r of RESERVED)
     items.push({
       label: r,
-      kind: "keyword",
+      kind: "reserved",
       insert: r,
       from,
       detail: "simbol rezervat",
@@ -399,6 +457,23 @@ export function complete(
   const where = inStringOrComment(before);
   if (where.comment) return [];
 
+  // un simbol greu de tastat: \\approx → ≈, \\chat → 💬, \\step → ➡️
+  const symbol = /\\([\p{L}_]*)$/u.exec(before);
+  if (symbol && !where.string) {
+    const partial = symbol[1]!.toLowerCase();
+    const from = pos.character - symbol[0].length;
+    return SYMBOLS.filter(
+      (s) => !partial || s.words.some((w) => w.startsWith(partial)),
+    ).map((s) => ({
+      label: `\\${s.words.find((w) => w.startsWith(partial)) ?? s.words[0]!}`,
+      kind: "symbol",
+      insert: s.symbol,
+      from,
+      detail: s.symbol,
+      doc: s.doc,
+    }));
+  }
+
   // un lanț: @X::@Y::@parțial
   const chain = /@((?:[\p{L}\p{N}_-]+::@)+)([\p{L}\p{N}_-]*)$/u.exec(before);
   if (chain && !where.string) {
@@ -408,7 +483,7 @@ export function complete(
     if (head === "ARGS" && segments.length === 1)
       return argsAt(ws, file, pos.line).map((n) => ({
         label: n,
-        kind: "member",
+        kind: "param",
         insert: n,
         from,
         detail: "parametrul fragmentului",
@@ -416,7 +491,7 @@ export function complete(
     if (head === "EVENT" && segments.length === 1)
       return eventFields(ws).map((n) => ({
         label: n,
-        kind: "member",
+        kind: "event",
         insert: n,
         from,
         detail: "câmp al evenimentului",
@@ -425,7 +500,7 @@ export function complete(
     if (!cmd) return [];
     return membersOf(ws, cmd).map((m, i) => ({
       label: m.name,
-      kind: "member",
+      kind: MEMBER_KIND[m.kind],
       insert: m.name,
       from,
       detail: memberDetail(m),
@@ -490,7 +565,7 @@ export function complete(
           .filter((p) => !used.has(canonicalKey(p)))
           .map((p) => ({
             label: p,
-            kind: "attr",
+            kind: params.includes(p) ? "param" : "key",
             insert: `${p}: `,
             from,
             detail: params.includes(p) ? "parametru" : KEYS[p]?.doc,
@@ -502,7 +577,7 @@ export function complete(
         .filter((a) => !used.has(a.name))
         .map((a, i) => ({
           label: a.name,
-          kind: "attr",
+          kind: "key",
           insert: `${a.name}: `,
           from,
           detail: `${a.type}${a.required ? ", cerut" : ""}`,
@@ -522,7 +597,7 @@ export function complete(
       (s) => !partial || s.words.some((w) => w.startsWith(partial)),
     ).map((s) => ({
       label: s.words.find((w) => w.startsWith(partial)) ?? s.words[0]!,
-      kind: "snippet",
+      kind: "command",
       insert: s.body,
       from,
       detail: s.label,
