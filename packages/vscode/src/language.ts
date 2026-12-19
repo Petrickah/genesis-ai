@@ -1051,18 +1051,61 @@ export function references(
 }
 
 /** Simbolurile unui fișier (pentru Outline): comenzile cu id, în ordine. */
+/** O intrare din Outline: entitățile fișierului, cu cele din ele ca copii. */
+export interface SymbolNode {
+  name: string;
+  detail: string;
+  /** Rândul (de la 0) unde începe și unde se termină comanda. */
+  line: number;
+  endLine: number;
+  kind: string;
+  children: SymbolNode[];
+}
+
+/**
+ * Outline-ul unui fișier: entitățile cu id din el, în arbore (un concept în foaia lui,
+ * un tabel în conceptul lui). Cu textul fișierului, fiecare intrare se întinde până la
+ * acolada ei de final.
+ */
 export function symbols(
   ws: Workspace,
   file: string,
-): { name: string; detail: string; line: number; kind: string }[] {
-  return [...ws.entities.values()]
-    .filter((e) => e.file === file)
-    .map((e) => ({
-      name: titleOf(e.cmd),
-      detail: `@${e.id}`,
-      line: (e.cmd.span?.line ?? 1) - 1,
-      kind: ws.language.emojiSpec(e.cmd.emoji)?.name ?? "facet",
-    }));
+  text?: string,
+): SymbolNode[] {
+  const here = [...ws.entities.values()].filter((e) => e.file === file);
+  const nodes = new Map(
+    here.map((e) => {
+      const line = (e.cmd.span?.line ?? 1) - 1;
+      const end =
+        text && e.cmd.span?.end !== undefined
+          ? positionAt(text, e.cmd.span.end).line
+          : line;
+      return [
+        e,
+        {
+          name: titleOf(e.cmd),
+          detail: `@${e.id}`,
+          line,
+          endLine: Math.max(line, end),
+          kind: ws.language.emojiSpec(e.cmd.emoji)?.name ?? "facet",
+          children: [] as SymbolNode[],
+        },
+      ] as const;
+    }),
+  );
+  const roots: SymbolNode[] = [];
+  for (const [e, node] of nodes) {
+    // cel mai apropiat strămoș din același fișier; altfel, o rădăcină
+    let p = e.parent;
+    while (p && !nodes.has(p)) p = p.parent;
+    (p ? nodes.get(p)!.children : roots).push(node);
+  }
+  const sort = (list: SymbolNode[]) => {
+    list.sort((a, b) => a.line - b.line);
+    for (const n of list) sort(n.children);
+  };
+  sort(roots);
+  return roots;
 }
 
 // ── Funcții și noduri din cod: semnătura, definiția în .ts ─────────────

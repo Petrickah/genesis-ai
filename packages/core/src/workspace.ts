@@ -1314,15 +1314,62 @@ export class Workspace {
       ];
     }
     const tableId = isRef(each) ? each.ref.at(-1)! : "";
-    const table = this.defs.get(tableId);
-    if (table?.emoji !== E.table) {
-      this.report(`${where}: each: @${tableId} nu e un tabel 🗂️`);
+    const source = this.defs.get(tableId);
+    // each: @TABEL, sau each: @ENTITATE: toate tabelele din ea care au coloanele cerute
+    const tables =
+      source?.emoji === E.table
+        ? [source]
+        : source
+          ? this.tablesFor(source, def)
+          : [];
+    if (!tables.length) {
+      this.report(
+        source
+          ? `${where}: each: @${tableId} nu e un tabel 🗂️ și nu conține tabele cu coloanele lui @${id} (${this.requiredParams(def).join(", ") || "—"})`
+          : `${where}: each: @${tableId} nu e un tabel 🗂️`,
+      );
       return [];
     }
-    return this.rowsOf(table).flatMap((row) => {
-      const nodes = expand([...(row.cmd.attrs ?? []), ...args], false);
-      return isAgent(row.key) ? [asRole(row.key, nodes)] : nodes;
-    });
+    return tables.flatMap((table) =>
+      this.rowsOf(table).flatMap((row) => {
+        const nodes = expand([...(row.cmd.attrs ?? []), ...args], false);
+        return isAgent(row.key) ? [asRole(row.key, nodes)] : nodes;
+      }),
+    );
+  }
+
+  /** Parametrii `📥` ai unui fragment fără valoare implicită: un rând trebuie să-i dea. */
+  private requiredParams(def: Command): string[] {
+    return commandsOf(this.children(def))
+      .filter((c) => c.emoji === E.param && getAttr(c, "value") === undefined)
+      .map((c) => canonicalKey(attrText(c, "param") ?? ""))
+      .filter(Boolean);
+  }
+
+  /**
+   * Tabelele dintr-o entitate (la orice adâncime, cu fișierele importate) ale căror rânduri
+   * au toate coloanele cerute de fragment: `each: @PROTOCOALE` ia toate tacticile de acolo.
+   */
+  private tablesFor(source: Command, def: Command): Command[] {
+    const need = this.requiredParams(def);
+    const out: Command[] = [];
+    const visit = (cmd: Command) => {
+      for (const child of commandsOf(this.children(cmd))) {
+        if (child.step) continue;
+        if (child.emoji === E.table) {
+          const rows = this.rowsOf(child);
+          const fits = rows.every((r) => {
+            const cols = new Set(
+              (r.cmd.attrs ?? []).map((a) => canonicalKey(a.key)),
+            );
+            return need.every((n) => cols.has(n));
+          });
+          if (rows.length && fits) out.push(child);
+        } else visit(child);
+      }
+    };
+    visit(source);
+    return out;
   }
 
   /** Argumentele unui apel, după parametrii `📥` ai fragmentului (dacă îi declară). */

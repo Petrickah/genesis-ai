@@ -13,6 +13,7 @@ import {
   TextDocuments,
   TextDocumentSyncKind,
   type CodeAction,
+  type DocumentSymbol,
   type CompletionItem,
   type Diagnostic as LspDiagnostic,
 } from "vscode-languageserver/node";
@@ -35,6 +36,7 @@ import {
   type Diagnostic,
   type Location,
   type ReadText,
+  type SymbolNode,
 } from "./language.ts";
 
 const connection = createConnection(ProposedFeatures.all);
@@ -280,19 +282,28 @@ const SYMBOL: Record<string, SymbolKind> = {
 connection.onDocumentSymbol(async ({ textDocument }) => {
   const ws = await workspaceOf(textDocument.uri);
   if (!ws) return [];
-  return symbols(ws, pathOf(textDocument.uri)).map((s) => {
+  const text = documents.get(textDocument.uri)?.getText();
+  const rows = text?.split("\n") ?? [];
+  // arborele din language.ts, ca DocumentSymbol cu copii (Outline ierarhic)
+  const toLsp = (s: SymbolNode): DocumentSymbol => {
+    const start = { line: s.line, character: 0 };
     const range = {
-      start: { line: s.line, character: 0 },
-      end: { line: s.line, character: 0 },
+      start,
+      end: { line: s.endLine, character: rows[s.endLine]?.length ?? 0 },
     };
     return {
       name: s.name,
       detail: s.detail,
       kind: SYMBOL[s.kind] ?? SymbolKind.Property,
       range,
-      selectionRange: range,
+      selectionRange: {
+        start,
+        end: { line: s.line, character: rows[s.line]?.length ?? 0 },
+      },
+      children: s.children.map(toLsp),
     };
-  });
+  };
+  return symbols(ws, pathOf(textDocument.uri), text).map(toLsp);
 });
 
 // sugestiile cu reparație: aliasul românesc → numele limbajului; ce lipsește → adăugat

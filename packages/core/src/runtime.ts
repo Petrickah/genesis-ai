@@ -813,10 +813,15 @@ export class Runtime {
   private async call(node: Call, ctx: Ctx): Promise<Status> {
     // each: peste o listă din execuție (nu un tabel): o dată pe valoare, cu @ARGS::@ITEM
     const each = node.args?.find((a) => canonicalKey(a.key) === "each");
-    if (
-      each &&
-      !(isRef(each.value) && this.ws.isTable(each.value.ref.at(-1)!))
-    ) {
+    // each: @TABEL sau each: @ENTITATE (tabelele din ea) se desfac ca la încărcare
+    const tables =
+      each !== undefined &&
+      isRef(each.value) &&
+      (this.ws.isTable(each.value.ref.at(-1)!) ||
+        (each.value.ref.length === 1 &&
+          this.ws.entities.has(each.value.ref[0]!) &&
+          !this.ws.agents.has(each.value.ref[0]!)));
+    if (each && !tables) {
       const list = this.evaluate(each.value, ctx);
       const items = Array.isArray(list)
         ? list

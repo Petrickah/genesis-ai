@@ -723,6 +723,23 @@ apel la funcția din workspace (orice `📑` cu parametrii `semnal` și `replica
 n-o are încă, ciorna o aduce, cu sfatul s-o muți o singură dată într-un fișier comun.
 `/card merge` pune rândurile noi în tabelul existent al agentului, fără un al doilea apel.
 
+**Toate tacticile dintr-un loc, fără să le legi una câte una.** `each:` primește și o entitate
+(un `📄`, un `🧠`): atunci ia toate tabelele din ea, la orice adâncime și din fișierele importate,
+ale căror rânduri au coloanele cerute de fragment (parametrii `📥` fără `value:`). Celelalte
+tabele (o listă de invitați, de exemplu) sunt sărite. Un protocol nou înseamnă un tabel nou în
+foaia de protocoale, fără un rând nou la agent:
+
+```kn
+🔀(on: "INPUT") {
+    @GEN_FRG_TACTICA(each: @GEN_PAP_PROTOCOALE)   # toate tabelele semnal/replica de acolo
+    ⚓️ { 💬(to: @USER) }
+}
+```
+
+Pentru cunoștințe, nu pentru reacții, nici nu trebuie un tabel: un `🧬(op: "RECALL", query:
+@INPUT, from: @HABITAT)` aduce conceptele pe care mesajul le pomenește (după cheile `🔑`), iar cu
+`semantic: true`, pe cele despre care e mesajul, după sens.
+
 Un `🔀(on: "INPUT")` nu se pune într-un template moștenit dacă agentul are și el unul: un
 agent rulează toate arborii lui `INPUT`, cei proprii și cei moșteniți, deci ar răspunde de două ori.
 

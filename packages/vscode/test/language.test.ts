@@ -243,11 +243,14 @@ describe("editorul: limbajul KN-DSL", () => {
     const refs = references(ws, STORM, { line, character }, readFromDisk);
     assert.equal(refs.length, 2);
     assert.ok(refs.every((r) => r.file.startsWith(root)));
-    assert.ok(
-      symbols(ws, index).some(
-        (s) => s.name === "Poartă" && s.kind === "struct",
-      ),
-    );
+    // Outline ierarhic: tipul și conceptul stau în foaia Krakoa
+    const outline = symbols(ws, index, readFileSync(index, "utf8"));
+    assert.equal(outline.length, 1);
+    assert.equal(outline[0]!.name, "Krakoa");
+    const inside = outline[0]!.children;
+    assert.ok(inside.some((s) => s.name === "Poartă" && s.kind === "struct"));
+    assert.ok(inside.every((s) => s.line > outline[0]!.line));
+    assert.ok(outline[0]!.endLine >= Math.max(...inside.map((s) => s.endLine)));
     // un emoji și o cheie au și ele explicație
     assert.match(
       hover(
