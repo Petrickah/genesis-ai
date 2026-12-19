@@ -299,7 +299,7 @@ export class Workspace {
   /** Secțiunile luate din fiecare .md: intrarea legată de tot fișierul nu le mai repetă. */
   private readonly claimed = new Map<
     string,
-    { start: number; end: number }[]
+    { start: number; end: number; span?: Command["span"] }[]
   >();
   private readonly habitatRoots = new WeakSet<Command>();
   private readonly agentsByCmd = new WeakMap<Command, Agent>();
@@ -1233,7 +1233,15 @@ export class Workspace {
       return;
     }
     const claims = this.claimed.get(target) ?? [];
-    claims.push(section);
+    // un clon din `each:` sau dintr-o moștenire are aceeași comandă-sursă: nu se numără
+    const twice = claims.find((c) => c.start === section.start);
+    if (twice && twice.span !== cmd.span)
+      this.report(
+        `${where}: secțiunea «${section.title}» din ${this.rel(target)} e legată și la rândul ${twice.span?.line ?? "?"}: agentul ar primi același text de două ori`,
+        "warning",
+        { token: link },
+      );
+    claims.push({ ...section, span: cmd.span });
     this.claimed.set(target, claims);
     this.contents.set(cmd, {
       file: target,

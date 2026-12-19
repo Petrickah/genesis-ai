@@ -138,6 +138,22 @@ describe("secțiuni dintr-un .md", () => {
     );
   });
 
+  it("aceeași secțiune legată de două ori e un avertisment", async () => {
+    const ws = await loadWorkspace(
+      workspace({
+        "index.kn": `📄(paper: "A", id: @A, file: "a.md") {
+    🧠(concept: "B", id: @B, file: "#B")
+    🧠(concept: "C", id: @C, file: "#B — alt")
+}`,
+        "a.md": "# A\n\n## B — alt\n\ntext\n",
+      }),
+    );
+    assert.match(
+      ws.problems.join("\n"),
+      /secțiunea «B — alt» din a\.md e legată și la rândul 2/,
+    );
+  });
+
   it("RECALL după cheie aduce doar secțiunea", async () => {
     const ws = await loadWorkspace(
       workspace({
