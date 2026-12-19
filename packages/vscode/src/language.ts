@@ -2,6 +2,7 @@
 // definiție, referințe și simboluri. Totul vine din același workspace pe care îl
 // încarcă `genesis` (aceleași probleme, aceleași id-uri), iar vocabularul din registru.
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   attrsFor,
@@ -54,11 +55,16 @@ export const readFromDisk: ReadText = (file) => {
   }
 };
 
-/** Workspace-ul unui fișier: primul dosar cu index.kn, de la fișier în sus. */
-export function findRoot(file: string): string | undefined {
+/**
+ * Workspace-ul unui fișier: cel mai de sus dosar cu index.kn, de la fișier în sus (fără să
+ * treacă de dosarul home). Un habitat își are propriul index.kn, dar e o parte din
+ * workspace-ul mare: încărcat singur, n-ar vedea agenții și id-urile din restul lui.
+ */
+export function findRoot(file: string, home = homedir()): string | undefined {
+  let found: string | undefined;
   for (let dir = dirname(file); ; dir = dirname(dir)) {
-    if (isWorkspace(dir)) return dir;
-    if (dirname(dir) === dir) return undefined;
+    if (dir === home || dirname(dir) === dir) return found;
+    if (isWorkspace(dir)) found = dir;
   }
 }
 

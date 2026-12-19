@@ -82,6 +82,22 @@ describe("editorul: limbajul KN-DSL", () => {
     assert.equal(findRoot(storm), root);
   });
 
+  it("un habitat cu index.kn propriu ține tot de workspace-ul de deasupra", async () => {
+    const { root } = await setup();
+    const habitat = join(root, "habitats", "gala");
+    mkdirSync(habitat, { recursive: true });
+    writeFileSync(
+      join(habitat, "index.kn"),
+      `📄(paper: "Hellfire Gala", id: @KRK_GALA) {}\n`,
+    );
+    writeFileSync(
+      join(habitat, "invitati.kn"),
+      `🧠(concept: "Invitați", id: @KRK_INVITATI) {}\n`,
+    );
+    assert.equal(findRoot(join(habitat, "invitati.kn")), root);
+    assert.equal(findRoot(join(habitat, "invitati.kn"), root), habitat);
+  });
+
   it("diagnostice cu loc exact: legătura ruptă și aliasul, pe tokenul lor", async () => {
     const { ws, storm } = await setup();
     const d = diagnostics(ws, readFromDisk).filter((x) => x.file === storm);
