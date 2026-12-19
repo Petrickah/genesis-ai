@@ -793,10 +793,11 @@ valorile implicite, iar variabilele ei le suprascriu.
 }
 ```
 
-La încărcare (și în editor, și cu `genesis check`) apar ca avertismente: un câmp cerut care
-lipsește, un câmp care nu e în tip, o valoare de alt tip decât câmpul, un `type: @X` care nu e
-un `🧱` și un membru care nu există într-un tabel, un rând sau un obiect cu tip. Variabilele
-unei intrări fără tip pot apărea la rulare, deci acolo nu se verifică. `/explică @OBIECT` arată
+La încărcare (și în editor, și cu `genesis check`) apar ca erori, fiindcă nu se potrivesc cu
+schema: un câmp cerut care lipsește, un câmp care nu e în tip, o valoare de alt tip decât
+câmpul și un `type: @X` care nu e un `🧱`. Un membru care nu există într-un tabel, un rând sau
+un obiect cu tip e un avertisment (o cheie lipsă poate fi voită). Variabilele unei intrări fără
+tip pot apărea la rulare, deci acolo nu se verifică. `/explică @OBIECT` arată
 câmpurile și de unde vine fiecare.
 
 **Tipuri de variabile.** `📌(type: ...)` primește `text`, `number`, `bool`, `ref` sau `list`.
@@ -1341,7 +1342,7 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 
 | Comandă         | Ce afli                                                              |
 | --------------- | -------------------------------------------------------------------- |
-| `genesis check [cale]` | din terminal, fără consolă și fără LLM: erorile (sintaxă, legături rupte), avertismentele (atribut necunoscut sau lipsă) și, cu `--hints`, aliasurile românești ale cheilor; aceleași pe care le arată editorul |
+| `genesis check [cale]` | din terminal, fără consolă și fără LLM: erorile (sintaxă, legături rupte, tot ce nu se potrivește cu schema limbajului: atribut necunoscut sau lipsă, câmpuri 🧱), avertismentele (de ex. o cheie care nu e în tabel) și, cu `--hints`, aliasurile românești ale cheilor; aceleași pe care le arată editorul |
 | `/dry <mesaj>`  | ce ramură rulează și ce prompt primește fiecare agent, fără replici reale (doar trierea `≈` e reală) |
 | `/explică <nume>` | cum e alcătuit un agent, fără să ruleze: fișa cu sursa fiecărei declarații, pașii ➡️ ignorați la moștenire, ramurile fiecărei reguli, ce face `/run` |
 | `/programe` | tot ce rulează (are pași `➡️`) și de unde e chemat fiecare; `/explică` arată la fel „Folosit din” pentru un id |

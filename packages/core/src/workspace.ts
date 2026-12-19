@@ -318,7 +318,7 @@ export class Workspace {
     if (!FIELD_TYPES.includes(type as FieldType)) {
       this.report(
         `${at}: type: "${type}" nu e un tip de variabilă (${FIELD_TYPES.join(", ")})`,
-        "warning",
+        "error",
         { token: type },
       );
       return;
@@ -328,12 +328,12 @@ export class Workspace {
     if (actual && actual !== type && !(type === "text" && actual === "ref"))
       this.report(
         `${at}: «${attrText(cmd, "set")}» e de tipul ${type}, dar primește ${actual}`,
-        "warning",
+        "error",
       );
     if (type === "list" && value !== undefined)
       this.report(
         `${at}: o listă își ia valorile din date: 📌(set: "${attrText(cmd, "set")}", type: "list") [ ... ]`,
-        "warning",
+        "error",
       );
   }
 
@@ -393,7 +393,7 @@ export class Workspace {
         if (cmd.emoji !== E.link)
           this.report(
             `${where}: type: @${target.id} nu e un tip 🧱`,
-            "warning",
+            "error",
             { token: `@${target.id}` },
           );
         continue;
@@ -414,7 +414,7 @@ export class Workspace {
         if (!f) {
           this.report(
             `${at}: «${name}» nu e un câmp al lui ${struct} (câmpuri: ${[...fields.values()].map((x) => x.name).join(", ")})`,
-            "warning",
+            "error",
             { token: name },
           );
           continue;
@@ -431,7 +431,7 @@ export class Workspace {
         )
           this.report(
             `${at}: «${name}» e de tipul ${f.type} în ${struct}, dar primește ${actual}`,
-            "warning",
+            "error",
             { token: name },
           );
       }
@@ -439,7 +439,7 @@ export class Workspace {
         if (f.required && !given.has(f.name.toUpperCase()))
           this.report(
             `${where}: lipsește câmpul «${f.name}», cerut de ${struct}`,
-            "warning",
+            "error",
             { token: `@${target.id}` },
           );
     }
@@ -680,7 +680,7 @@ export class Workspace {
         if (closed && !names.has(k))
           this.report(
             `${rel}:${a.span?.line ?? node.span?.line ?? "?"}: ${spec.emoji} nu știe atributul «${a.key}» (știe: ${[...names].join(", ")})`,
-            "warning",
+            "error",
             { ...at(a.span), token: a.key },
           );
         else alias(a);
@@ -689,7 +689,7 @@ export class Workspace {
         if (getAttr(node, req.name) === undefined)
           this.report(
             `${rel}:${node.span?.line ?? "?"}: ${node.emoji} cere atributul «${req.name}»`,
-            "warning",
+            "error",
             { line: node.span?.line, col: node.span?.col, token: node.emoji },
           );
       if (node.emoji === E.state) this.lintField(node, rel);

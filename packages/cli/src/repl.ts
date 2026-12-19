@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import chalk from "chalk";
 import { commands, reportProblems } from "./commands.ts";
 import { renderMarkdown } from "./markdown.ts";
+import { SYMBOLS } from "@genesis/kn-dsl";
 import {
   createMatcher,
   DryRunProvider,
@@ -321,12 +322,42 @@ function prompt(session: Session): string {
   return `${chalk.green("genesis")}${chalk.dim(`[${where}]`)}${chalk.green("›")} `;
 }
 
-function completer(line: string): [string[], string] {
-  if (!line.startsWith("/")) return [[], line];
-  const hits = Object.keys(commands)
-    .map((c) => `/${c}`)
-    .filter((c) => c.startsWith(line));
-  return [hits, line];
+/**
+ * Tab în consolă: comenzile `/...`; `\\nume` → simbolul (`\\approx` → ≈, `\\chat` → 💬,
+ * ca în editor); `@parțial` → id-urile din workspace.
+ */
+export function completer(line: string, ws?: Workspace): [string[], string] {
+  if (line.startsWith("/") && !line.includes(" ")) {
+    const hits = Object.keys(commands)
+      .map((c) => `/${c}`)
+      .filter((c) => c.startsWith(line));
+    return [hits, line];
+  }
+  const symbol = /\\([\p{L}_]*)$/u.exec(line);
+  if (symbol) {
+    const partial = symbol[1]!.toLowerCase();
+    const found = SYMBOLS.filter((s) =>
+      s.words.some((w) => w.startsWith(partial)),
+    );
+    // unul singur: îl scrie; mai multe: le arată după nume, ca să alegi
+    if (found.length === 1) return [[found[0]!.symbol], symbol[0]];
+    return [
+      found.map(
+        (s) => `\\${s.words.find((w) => w.startsWith(partial))} ${s.symbol}`,
+      ),
+      symbol[0],
+    ];
+  }
+  const id = /@([\p{L}\p{N}_-]*)$/u.exec(line);
+  if (id && ws) {
+    const partial = id[1]!.toUpperCase();
+    const ids = [...new Set([...ws.entities.keys(), ...ws.agents.keys()])]
+      .filter((k) => k.toUpperCase().startsWith(partial))
+      .sort()
+      .map((k) => `@${k}`);
+    return [ids, id[0]];
+  }
+  return [[], line];
 }
 
 /** Bucla principală: comenzi `/...` sau text liber trimis agentului activ. */
@@ -346,7 +377,7 @@ export async function startRepl(session: Session): Promise<void> {
   const rl = createInterface({
     input: process.stdin,
     output: process.stdout,
-    completer,
+    completer: (line: string) => completer(line, session.ws),
     historySize: 200,
   });
   let closed = false;

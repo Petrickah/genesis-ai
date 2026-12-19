@@ -54,12 +54,12 @@ describe("problemele de la încărcare, cu loc", () => {
     assert.equal(broken?.token, "@NIMENI");
 
     const unknown = find(/nu știe atributul «culoare»/);
-    assert.equal(unknown?.severity, "warning");
+    assert.equal(unknown?.severity, "error");
     assert.equal(unknown?.line, 5);
     assert.ok(unknown?.col);
 
     const missing = find(/cere atributul «listener»/);
-    assert.equal(missing?.severity, "warning");
+    assert.equal(missing?.severity, "error");
     assert.equal(missing?.line, 9);
 
     const alias = find(/«condiție» e aliasul lui «condition»/);

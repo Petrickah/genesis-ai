@@ -301,6 +301,19 @@ describe("editorul: limbajul KN-DSL", () => {
     assert.equal(kinds('    🧬(op: "WRITE", ').in, "key");
   });
 
+  it('🔗(type: " → tipurile din limbaj și cele folosite deja în workspace', async () => {
+    const { ws, storm } = await setup();
+    const text = `${STORM}    🔗(type: "Aliat") [ @KRK_AST_CEREBRO ]\n`;
+    const ws2 = await loadWorkspace(ws.root, {
+      overlay: new Map([[storm, text]]),
+    });
+    const line = '    🔗(type: "Al';
+    const items = complete(ws2, ...args(at(text, line)), storm);
+    const aliat = items.find((i) => i.label === "Aliat");
+    assert.equal(aliat?.detail, "folosit de 1 ori");
+    assert.ok(items.some((i) => i.label === "Inheritance"));
+  });
+
   it("refAt: segmentul de sub cursor dintr-un lanț", () => {
     const r = refAt("x @A::@B::@C y", 8)!;
     assert.deepEqual(r.segments, ["A", "B"]);

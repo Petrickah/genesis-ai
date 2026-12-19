@@ -251,6 +251,29 @@ function argsAt(ws: Workspace, file: string, line: number): string[] {
     .concat("KEY");
 }
 
+/** Valorile-text ale unei chei pe un emoji, în tot workspace-ul, cu numărul lor. */
+function usedValues(
+  ws: Workspace,
+  emoji: string,
+  key: string,
+): Map<string, number> {
+  const out = new Map<string, number>();
+  const bare = emoji.replace(/\uFE0F/g, "");
+  const visit = (nodes: readonly Node[], seen: Set<Command>) => {
+    for (const cmd of commandsOf(nodes)) {
+      if (seen.has(cmd)) continue;
+      seen.add(cmd);
+      if (cmd.emoji === bare) {
+        const v = cmd.attrs?.find((a) => canonicalKey(a.key) === key)?.value;
+        if (typeof v === "string") out.set(v, (out.get(v) ?? 0) + 1);
+      }
+      visit(ws.children(cmd), seen);
+    }
+  };
+  visit(ws.body, new Set());
+  return out;
+}
+
 /** Comanda la care duce un lanț, ca să i se listeze membrii (fără rulare). */
 function commandOf(
   ws: Workspace,
@@ -535,13 +558,24 @@ export function complete(
       const spec = paren.emoji
         ? attrsFor(paren.emoji, op).find((a) => a.name === key)
         : undefined;
-      const values =
-        key === "type" && paren.emoji === E.state ? FIELD_TYPES : spec?.values;
-      return (values ?? []).map((v) => ({
+      // valorile deja folosite în workspace pentru aceeași cheie, pe același emoji
+      // (de ex. tipurile tale de 🔗: „Guvernează”, „Derivat din”), după cât de des apar
+      const used = paren.emoji ? usedValues(ws, paren.emoji, key) : new Map();
+      const values = [
+        ...new Set([
+          ...(key === "type" && paren.emoji === E.state
+            ? FIELD_TYPES
+            : (spec?.values ?? [])),
+          ...[...used.keys()].sort((a, b) => used.get(b)! - used.get(a)!),
+        ]),
+      ];
+      return values.map((v, i) => ({
         label: v,
         kind: "value",
         insert: v,
         from,
+        detail: used.has(v) ? `folosit de ${used.get(v)} ori` : "din limbaj",
+        sort: String(i).padStart(4, "0"),
       }));
     }
     // o cheie: ( sau , urmat de un cuvânt parțial
