@@ -149,7 +149,7 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 | 📡    | semnal      | `event`, `listener`, alte atribute     | emite un eveniment pe un canal; celelalte atribute se citesc cu `@EVENT::@CHEIE`  |
 | 💬    | mesaj       | `type`, `to`                           | agentul vorbește; cu `📂` spune textul exact, fără `📂` generează cu LLM          |
 | 🧬    | operație    | `op`, `target`, ...                    | „ADN-ul”: rulează o operație cu nume (vezi §7)                                    |
-| 🔗    | legătură    | `type`, date: referințe                | `type: "Inheritance"` moștenește un template; altfel, o relație                   |
+| 🔗    | legătură    | `type`, date: referințe                | `type: "Inheritance"` moștenește un model (orice entitate); altfel, o relație    |
 
 ### Fațetele: comenzi descriptive, deschise
 
@@ -189,7 +189,7 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | ----- | --------------- | ----------- |
 | `file` | `fisier` | conținutul vine dintr-un fișier .md, .kn sau un dosar |
 | `paper` | `foaie` | titlul unei foi 📄 |
-| `template` | `sablon` | un agent-șablon: se moștenește, nu rulează |
+| `template` | `sablon` | un model: se moștenește (🔗 Inheritance), nu rulează și nu apare în căutări |
 | `actor` | `rol` | rolul unui agent într-o scenă (@ID-ul agentului) |
 | `struct` | `structura` | numele unui tip de date 🧱 |
 | `facet` | `fateta` | o schemă 🧱 pentru o fațetă: numele ei (emoji: spune care) |
@@ -292,7 +292,8 @@ dosar, comenzile de acolo sunt importate în corpul ei (§6). Cu un `.ts`, doar 
    proprie de același fel (aceeași primă cheie, ca `🧩(stance:)`, sau aceeași variabilă `📌`) o
    înlocuiește pe cea moștenită. Legăturile `🔗` și regulile se adună. **Pașii `➡️` nu se
    moștenesc**: ei rulează doar la `/run`, pentru entitatea în care sunt scriși. Ce primește un
-   agent, de unde și ce s-a ignorat arată `/explică <nume>`.
+   agent, de unde și ce s-a ignorat arată `/explică <nume>`. Moștenirea merge pe orice entitate, cu
+   modele `template: true` (§5, „Moștenire: modele pentru orice entitate”).
 
 `/trace` din consolă arată exact acest drum: ce pas a rulat, ce ancoră s-a declanșat și de ce.
 
@@ -966,6 +967,40 @@ vorbește după ea o primește ca fapt, împreună cu schimbările de stare din 
 `➡️ @FRG(each: @SELF::@INAMICI)` cheamă fragmentul o dată pentru fiecare valoare din listă,
 cu valoarea în `@ARGS::@ITEM` (și în `@ARGS::@KEY`, ca la tabele). Când valoarea e un agent,
 fragmentul rulează cu vocea lui.
+
+#### Moștenire: modele pentru orice entitate
+
+`🔗(type: "Inheritance") [ @MODEL ]` merge pe orice entitate, nu doar pe agenți: un `🔓`, un
+`🧠`, un `📄`, un `🧱`. Entitatea primește declarațiile modelului (câmpurile `📌`, fațetele,
+copiii, tipul `type:`), iar ce scrie ea are prioritate. Un model are `template: true`: nu
+rulează, nu apare în căutări (glosar, `RECALL` după sens) și poate lăsa câmpuri cerute
+necompletate, pe care le dă cine îl moștenește.
+
+```kn
+🔓(asset: "Santinelă", id: @DR_T_SANTINELA, template: true, type: @DR_TYP_CREATURA) {
+    📌(set: "HP", value: 12)
+    🩺(type: "Scan", cooldown: 2)
+}
+🔓(asset: "Santinela Alfa", id: @DR_SANTINELA_1) {
+    🔗(type: "Inheritance") [ @DR_T_SANTINELA ]
+}
+🔓(asset: "Santinela Beta", id: @DR_SANTINELA_2) {
+    🔗(type: "Inheritance") [ @DR_T_SANTINELA ]
+    📌(set: "HP", value: 20)
+}
+```
+
+Fiecare santinelă își are starea ei: `@DR_SANTINELA_1::@HP` pornește de la 12, a doua de la
+20, iar un `📌` pe una nu o atinge pe cealaltă.
+
+- **Un `🧱` extinde un `🧱`.** Un tip primește câmpurile tipului de bază. O schemă de fațetă
+  primește parametrii `📥` ai altei scheme; un model de schemă (`🧱(facet: ..., template:
+  true)`) nu declară o fațetă, doar adună parametrii comuni.
+- **Ce înlocuiește ce.** O declarație proprie înlocuiește una moștenită cu aceeași variabilă
+  `📌`, același parametru `📥`, aceeași fațetă (după numele ei din schemă) sau, altfel,
+  același emoji cu aceeași primă cheie.
+- **De unde vine un membru.** `/explică` și editorul îl arată: „`::@HP = 12 ← din Santinelă`”.
+  După `Inheritance [ @`, editorul propune întâi modelele. Un cerc de moștenire e eroare.
 
 #### Cod din workspace: `file:` cu un `.ts`
 

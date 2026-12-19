@@ -12,6 +12,7 @@ import {
   type Expr,
   type Value,
 } from "@genesis/kn-dsl";
+import { lineageOf, sourcesOf } from "./inherit.ts";
 import type { Language } from "./language.ts";
 import { attrText, commandsOf, E, type Workspace } from "./workspace.ts";
 
@@ -43,6 +44,8 @@ export interface Member {
   required?: boolean;
   /** Pentru câmpuri: id-ul tipului `🧱` din care vine (lipsă = propriu). */
   from?: string;
+  /** Id-ul modelului din care e moștenit (`🔗(type: "Inheritance")`); lipsă = propriu. */
+  inherited?: string;
 }
 
 // (leneș: `E` vine din workspace.ts, care importă și el modulul acesta)
@@ -96,12 +99,15 @@ export function facetName(cmd: Command, lang?: Language): string | undefined {
   return name || undefined;
 }
 
-/** Tipul `🧱` al unei comenzi (`type: @TIP`), dacă are. */
+/** Tipul `🧱` al unei comenzi (`type: @TIP`), al ei sau al modelului din care moștenește. */
 export function structOf(ws: Workspace, cmd: Command): Command | undefined {
-  const type = getAttr(cmd, "type");
-  if (!isRef(type) || type.ref.length !== 1) return undefined;
-  const target = ws.entities.get(type.ref[0]!)?.cmd;
-  return target?.emoji === STRUCT ? target : undefined;
+  for (const source of sourcesOf(cmd, ws)) {
+    const type = getAttr(source, "type");
+    if (!isRef(type) || type.ref.length !== 1) continue;
+    const target = ws.entities.get(type.ref[0]!)?.cmd;
+    return target?.emoji === STRUCT ? target : undefined;
+  }
+  return undefined;
 }
 
 /** Un câmp, dintr-un `📌` declarat (nu un pas). */
@@ -122,24 +128,24 @@ function field(cmd: Command, from?: string): Member | undefined {
   };
 }
 
-/** Câmpurile unui tip `🧱`, în ordine. */
+/** Câmpurile unui tip `🧱`, în ordine (cu cele din tipurile pe care le extinde). */
 export function fieldsOf(ws: Workspace, struct: Command): Member[] {
   const id = getId(struct) ?? "";
-  return commandsOf(ws.children(struct))
-    .filter((c) => c.emoji === E.state && !c.step)
-    .map((c) => field(c, id))
+  return lineageOf(struct, ws)
+    .kept.filter((k) => k.cmd.emoji === E.state)
+    .map((k) => field(k.cmd, (k.from && getId(k.from)) ?? id))
     .filter((m): m is Member => !!m);
 }
 
-/** Variabilele `📌` declarate de o comandă (pentru un agent, și cele moștenite). */
+/** Variabilele `📌` declarate de o comandă, cu cele moștenite (`inherited`: din ce model). */
 function ownFields(ws: Workspace, cmd: Command): Member[] {
-  const agent = ws.agentOf(cmd);
-  const decls = agent
-    ? agent.declarations(ws)
-    : commandsOf(ws.children(cmd)).filter((c) => !c.step);
-  return decls
-    .filter((c) => c.emoji === E.state)
-    .map((c) => field(c))
+  return lineageOf(cmd, ws)
+    .kept.filter((k) => k.cmd.emoji === E.state)
+    .map((k) => {
+      const m = field(k.cmd);
+      const from = k.from && getId(k.from);
+      return m && from ? { ...m, inherited: from } : m;
+    })
     .filter((m): m is Member => !!m);
 }
 
@@ -185,12 +191,14 @@ export function membersOf(ws: Workspace, cmd: Command): Member[] {
       if (k === "id" || k === "file") continue;
       add({ name: a.key.toUpperCase(), kind: "attr", value: a.value });
     }
-    for (const child of commandsOf(ws.children(cmd))) {
+    for (const { cmd: child, from } of lineageOf(cmd, ws).kept) {
+      const inherited = (from && getId(from)) || undefined;
+      const extra = inherited ? { inherited } : {};
       const id = getId(child);
-      if (id) add({ name: id, kind: "child", cmd: child });
+      if (id) add({ name: id, kind: "child", cmd: child, ...extra });
       else {
         const name = facetName(child, ws.language);
-        if (name) add({ name, kind: "facet", cmd: child });
+        if (name) add({ name, kind: "facet", cmd: child, ...extra });
       }
     }
   }

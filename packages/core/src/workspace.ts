@@ -27,6 +27,7 @@ import {
   scanExports,
 } from "./code.ts";
 import { checkNotation } from "./dice.ts";
+import { declarationsOf, isTemplate, parentsOf, sourcesOf } from "./inherit.ts";
 import { fitsAttrType, Language, literalType } from "./language.ts";
 import {
   duplicateFacets,
@@ -305,6 +306,7 @@ export class Workspace {
       ws.body,
       (c) => ws.children(c),
       (c) => ws.code.get(c),
+      (c) => declarationsOf(c, ws),
     );
     for (const p of ws.language.problems)
       ws.report(`${ws.where(p.cmd)}: ${p.message}`, p.severity, {
@@ -327,14 +329,16 @@ export class Workspace {
     for (const entity of ws.habitatEntities)
       ws.habitats.set(entity.id, new Habitat(ws, entity));
     ws.glossary = new Glossary(
-      [...ws.entities.values()].map((e) => ({
-        id: e.id,
-        labels: [
-          titleOf(e.cmd),
-          ...keysOf(e.cmd),
-          ...(ws.agentOf(e.cmd)?.aliases ?? []),
-        ],
-      })),
+      [...ws.entities.values()]
+        .filter((e) => !isTemplate(e.cmd))
+        .map((e) => ({
+          id: e.id,
+          labels: [
+            titleOf(e.cmd),
+            ...keysOf(e.cmd),
+            ...(ws.agentOf(e.cmd)?.aliases ?? []),
+          ],
+        })),
     );
     return ws;
   }
@@ -415,15 +419,35 @@ export class Workspace {
     for (const entity of this.entities.values()) {
       const { cmd } = entity;
       const where = `${this.rel(entity.file)}:${cmd.span?.line ?? "?"}`;
+      // un cerc de moștenire: modelul ajunge să se moștenească pe sine
+      const reach = new Set<Command>();
+      const stack = parentsOf(cmd, this);
+      while (stack.length) {
+        const p = stack.pop()!;
+        if (reach.has(p)) continue;
+        reach.add(p);
+        stack.push(...parentsOf(p, this));
+      }
+      if (reach.has(cmd))
+        this.report(
+          `${where}: moștenirea face un cerc (@${entity.id} ajunge să se moștenească pe sine)`,
+          "error",
+          { token: `@${entity.id}` },
+        );
       for (const name of duplicateFacets(cmd, this.language))
         this.report(
           `${where}: două fațete se numesc «${name}»; @${entity.id}::@${name} o găsește doar pe prima (pune-le id:)`,
           "hint",
         );
-      const type = getAttr(cmd, "type");
+      const source = sourcesOf(cmd, this).find((c) => {
+        const t = getAttr(c, "type");
+        return isRef(t) && t.ref.length === 1;
+      });
+      const type = source && getAttr(source, "type");
       if (!isRef(type) || type.ref.length !== 1) continue;
       const target = this.entities.get(type.ref[0]!);
       if (!target) continue; // legătură ruptă: o raportează checkReferences
+      if (source !== cmd && target.cmd.emoji !== STRUCT) continue;
       if (target.cmd.emoji !== STRUCT) {
         if (cmd.emoji !== E.link)
           this.report(`${where}: type: @${target.id} nu e un tip 🧱`, "error", {
@@ -438,10 +462,14 @@ export class Workspace {
       const own = commandsOf(this.children(cmd)).filter(
         (c) => c.emoji === E.state && !c.step,
       );
-      const given = new Set<string>();
+      // câmpurile moștenite dintr-un model contează ca date
+      const given = new Set<string>(
+        declarationsOf(cmd, this)
+          .filter((c) => c.emoji === E.state)
+          .map((c) => (attrText(c, "set") ?? "").toUpperCase()),
+      );
       for (const c of own) {
         const name = attrText(c, "set") ?? "";
-        given.add(name.toUpperCase());
         const at = `${this.rel(this.fileOf(c))}:${c.span?.line ?? "?"}`;
         const f = fields.get(name.toUpperCase());
         if (!f) {
@@ -468,6 +496,8 @@ export class Workspace {
             { token: name },
           );
       }
+      // un model poate lăsa câmpuri cerute: le dă cine îl moștenește
+      if (isTemplate(cmd)) continue;
       for (const f of fields.values())
         if (f.required && !given.has(f.name.toUpperCase()))
           this.report(
@@ -1493,10 +1523,12 @@ export class Habitat {
       return false;
     });
     this.glossary = new Glossary(
-      this.entries.map((e) => ({
-        id: e.id,
-        labels: [titleOf(e.cmd), ...keysOf(e.cmd)],
-      })),
+      this.entries
+        .filter((e) => !isTemplate(e.cmd))
+        .map((e) => ({
+          id: e.id,
+          labels: [titleOf(e.cmd), ...keysOf(e.cmd)],
+        })),
     );
   }
 

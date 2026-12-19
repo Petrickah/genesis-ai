@@ -1,4 +1,12 @@
 export { Agent, isRule, lineageOf, type Lineage } from "./agent.ts";
+export {
+  declarationsOf,
+  heirsOf,
+  isInheritance,
+  isTemplate,
+  parentsOf,
+  sourcesOf,
+} from "./inherit.ts";
 export { explain, programs, uses, type Use } from "./explain.ts";
 export {
   duplicateFacets,

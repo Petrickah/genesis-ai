@@ -19,6 +19,7 @@ import {
   type Node,
 } from "@genesis/kn-dsl";
 import { Agent, isRule } from "./agent.ts";
+import { declarationsOf, isTemplate } from "./inherit.ts";
 import { carve } from "./carve.ts";
 import {
   Rng,
@@ -252,7 +253,8 @@ async function recallByMeaning(
     (e) =>
       e.id !== scope &&
       (e.cmd.emoji === E.concept || e.cmd.emoji === E.fragment) &&
-      !ws.agentOf(e.cmd),
+      !ws.agentOf(e.cmd) &&
+      !isTemplate(e.cmd),
   );
   if (!candidates.length) return "failure";
   const describe = (e: (typeof candidates)[number]) => {
@@ -477,9 +479,7 @@ export class Runtime {
       // un tip 🧱 nu are stare: câmpurile lui le primesc obiectele
       if (entity.cmd.emoji === STRUCT) continue;
       const agent = this.ws.agentOf(entity.cmd);
-      const decls = agent
-        ? agent.declarations(this.ws)
-        : commandsOf(this.ws.children(entity.cmd)).filter((c) => !c.step);
+      const decls = declarationsOf(entity.cmd, this.ws);
       const scoped = { ...ctx, self: agent ?? null, scope: entity.id };
       // întâi valorile implicite din tip, apoi câmpurile proprii le suprascriu
       const struct = structOf(this.ws, entity.cmd);
@@ -567,10 +567,12 @@ export class Runtime {
     const run = newRun(input, "RUN", scene, this.journal, this.chapter);
     run.scene = scene;
     const ctx: Ctx = { run, self: null, scope: null };
-    const status =
-      target instanceof Agent
-        ? await this.runAgent(target, ctx)
-        : await this.block(target.cmd, ctx);
+    let status: Status;
+    if (target instanceof Agent) status = await this.runAgent(target, ctx);
+    else if (isTemplate(target.cmd)) {
+      this.log(ctx, `${scene}: e un model (template), nu rulează`);
+      status = "success";
+    } else status = await this.block(target.cmd, ctx);
     return this.finish(status, run);
   }
 
@@ -833,6 +835,10 @@ export class Runtime {
     }
     const agent = this.ws.agentOf(entity.cmd);
     if (agent) return this.runAgent(agent, ctx);
+    if (isTemplate(entity.cmd)) {
+      this.log(ctx, `➡️ @${id}: e un model (template), nu rulează`);
+      return "success";
+    }
     // cu argumente: o copie a fragmentului, cu @ARGS::@NUME înlocuit
     let body = this.ws.children(entity.cmd);
     if (node.args) {

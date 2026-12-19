@@ -183,12 +183,20 @@ export class Language {
     roots: readonly Node[],
     children: (cmd: Command) => Node[],
     codeOf: (cmd: Command) => string | undefined = () => undefined,
+    /** Corpul unei scheme, cu ce moștenește din alte scheme (implicit: `children`). */
+    bodyOf: (cmd: Command) => Node[] = children,
   ): Language {
     const lang = new Language();
     lang.codeOf = codeOf;
     const walk = (nodes: readonly Node[]) => {
       for (const cmd of commandsOf(nodes)) {
-        if (cmd.emoji === STRUCT && !cmd.step) lang.add(cmd, children(cmd));
+        // un model (`template: true`) doar se moștenește: nu adaugă nimic la limbaj
+        if (
+          cmd.emoji === STRUCT &&
+          !cmd.step &&
+          getAttr(cmd, "template") !== true
+        )
+          lang.add(cmd, bodyOf(cmd));
         walk(children(cmd));
       }
     };

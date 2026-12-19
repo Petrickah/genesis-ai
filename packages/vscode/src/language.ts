@@ -20,6 +20,7 @@ import {
   FIELD_TYPES,
   isWorkspace,
   memberKey,
+  isTemplate,
   memberOf,
   membersOf,
   STRUCT,
@@ -478,17 +479,25 @@ function functionItems(ws: Workspace, from: number): Completion[] {
   });
 }
 
-function idItems(ws: Workspace, from: number, structs = false): Completion[] {
+function idItems(
+  ws: Workspace,
+  from: number,
+  structs = false,
+  models = false,
+): Completion[] {
   const items: Completion[] = [];
   for (const e of ws.entities.values()) {
     if (structs && e.cmd.emoji !== STRUCT) continue;
+    const model = isTemplate(e.cmd);
     items.push({
       label: e.id,
       kind: entityKind(e.cmd),
       insert: e.id,
       from,
-      detail: `${displayEmoji(e.cmd.emoji)} ${titleOf(e.cmd)}`,
+      detail: `${displayEmoji(e.cmd.emoji)} ${titleOf(e.cmd)}${model ? " (model)" : ""}`,
       doc: `${ws.rel(e.file)}:${e.cmd.span?.line ?? "?"}`,
+      // după `Inheritance [ @`, modelele întâi
+      ...(models && { sort: model ? "0" : "1" }),
     });
   }
   if (structs) return items;
@@ -530,7 +539,8 @@ function memberDetail(m: Member): string {
         ? " (cerut)"
         : ""
       : ` = ${Array.isArray(m.value) ? `[${m.value.length}]` : isRef(m.value) ? `@${m.value.ref.join("::@")}` : JSON.stringify(m.value)}`;
-  return `${kind}${type}${value}`;
+  const origin = m.inherited ? ` ← @${m.inherited}` : "";
+  return `${kind}${type}${value}${origin}`;
 }
 
 /**
@@ -626,7 +636,12 @@ export function complete(
   const id = /@([\p{L}\p{N}_-]*)$/u.exec(before);
   if (id && !where.string) {
     const from = pos.character - id[1]!.length;
-    return idItems(ws, from, /\btype\s*:\s*@[\p{L}\p{N}_-]*$/u.test(before));
+    return idItems(
+      ws,
+      from,
+      /\btype\s*:\s*@[\p{L}\p{N}_-]*$/u.test(before),
+      /Inheritance"\s*\)\s*\[[^\]]*@[\p{L}\p{N}_-]*$/u.test(before),
+    );
   }
 
   const paren = openParen(before);

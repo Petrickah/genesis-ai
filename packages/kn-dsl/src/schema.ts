@@ -79,7 +79,7 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
   agent: { aliases: [], doc: "numele agentului" },
   template: {
     aliases: ["sablon"],
-    doc: "un agent-șablon: se moștenește, nu rulează",
+    doc: "un model: se moștenește (🔗 Inheritance), nu rulează și nu apare în căutări",
   },
   actor: {
     aliases: ["rol"],
@@ -246,6 +246,9 @@ const a = (
 export const COMMON_ATTRS: readonly AttrSpec[] = [
   a("id", "ref"),
   a("file", "text"),
+  a("template", "bool", {
+    doc: "un model: se moștenește, nu rulează și nu apare în căutări",
+  }),
 ];
 
 /** Emoji-urile cunoscute: nucleul, apoi fațetele obișnuite. */

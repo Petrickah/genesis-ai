@@ -11,6 +11,7 @@ import {
   type Node,
 } from "@genesis/kn-dsl";
 import { isRule, lineageOf, type Agent } from "./agent.ts";
+import { heirsOf, isTemplate, sourcesOf } from "./inherit.ts";
 import { membersOf, STRUCT, structOf, type Member } from "./members.ts";
 import {
   attrText,
@@ -28,7 +29,8 @@ export function explain(ws: Workspace, query: string): string[] | undefined {
   const entity =
     ws.entities.get(query.replace(/^@/, "")) ?? ws.findEntity(query);
   if (!entity) return undefined;
-  if (entity.cmd.emoji === E.agent) return explainTemplate(ws, entity.cmd);
+  if (entity.cmd.emoji === E.agent || isTemplate(entity.cmd))
+    return explainTemplate(ws, entity.cmd);
   return explainEntity(ws, entity.cmd);
 }
 
@@ -91,20 +93,21 @@ function explainAgent(ws: Workspace, agent: Agent): string[] {
 }
 
 function explainTemplate(ws: Workspace, cmd: Command): string[] {
-  const lines = [header(ws, cmd), "E un template: nu rulează singur."];
-  const heirs = [...ws.agents.values()].filter((a) =>
-    a.sources(ws).slice(1).includes(cmd),
-  );
+  const lines = [
+    header(ws, cmd),
+    "E un model (template): nu rulează singur și nu apare în căutări.",
+  ];
+  const heirs = heirsOf(cmd, ws).map((c) => ws.agentOf(c)?.name ?? titleOf(c));
   lines.push(
     "",
     heirs.length
-      ? `Îl moștenesc: ${heirs.map((a) => a.name).join(", ")} (/explică <nume> arată ce primește fiecare)`
-      : "Nu-l moștenește niciun agent.",
+      ? `Îl moștenesc: ${heirs.join(", ")} (/explică <nume> arată ce primește fiecare)`
+      : "Nu-l moștenește nimeni.",
   );
   const lineage = lineageOf(cmd, ws);
   lines.push(
     "",
-    "Ce dă (un agent îl înlocuiește dacă scrie același fel de declarație):",
+    "Ce dă (cine îl moștenește îl înlocuiește dacă scrie același fel de declarație):",
   );
   for (const { cmd: c } of lineage.kept) lines.push(`  ${label(c)}`);
   const own = ws.children(cmd).filter((n) => n.kind === "call" || n.step);
@@ -148,12 +151,12 @@ function explainMembers(ws: Workspace, cmd: Command): string[] {
   ];
   for (const m of members) {
     const type = m.type ? ` (${m.type})` : "";
-    const origin =
+    const source = m.inherited ?? (cmd.emoji !== STRUCT ? m.from : undefined);
+    const kind =
       m.kind === "field"
-        ? m.from !== undefined && cmd.emoji !== STRUCT
-          ? `   ← din ${titleOf(ws.entities.get(m.from)?.cmd ?? cmd)}`
-          : ""
+        ? ""
         : `   (${{ attr: "atribut", child: "copil", facet: "fațetă", row: "rând", column: "coloană", field: "", text: "" }[m.kind]})`;
+    const origin = `${kind}${source !== undefined ? `   ← din ${titleOf(ws.entities.get(source)?.cmd ?? cmd)}` : ""}`;
     const value = m.cmd && m.kind !== "field" ? label(m.cmd) : memberValue(m);
     lines.push(`  ::@${m.name}${type} = ${value}${origin}`);
   }
@@ -161,7 +164,11 @@ function explainMembers(ws: Workspace, cmd: Command): string[] {
 }
 
 function explainEntity(ws: Workspace, cmd: Command): string[] {
-  const lines = [header(ws, cmd), ...explainMembers(ws, cmd)];
+  const lines = [header(ws, cmd)];
+  const models = sourcesOf(cmd, ws).slice(1);
+  if (models.length)
+    lines.push(`Moștenește din: ${models.map((c) => titleOf(c)).join(", ")}`);
+  lines.push(...explainMembers(ws, cmd));
   const body = ws.children(cmd);
   const decls = commandsOf(body).filter((c) => !c.step);
   if (decls.length) {

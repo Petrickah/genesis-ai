@@ -91,7 +91,7 @@ describe("moștenirea și /explică", () => {
     assert.match(paper, /➡️ 👤 agent: "Selene".*n-are pași ➡️: nu face nimic/);
 
     const template = explain(ws, "@KRK_TPL_GUEST")!.join("\n");
-    assert.match(template, /E un template: nu rulează singur\./);
+    assert.match(template, /E un model \(template\): nu rulează singur/);
     assert.match(template, /Îl moștenesc: Selene/);
   });
 

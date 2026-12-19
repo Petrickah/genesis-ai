@@ -424,6 +424,40 @@ describe("editorul: limbajul KN-DSL", () => {
     assert.ok(ids.some((i) => i.label === "TURN"));
   });
 
+  it("moștenire: modelele întâi după Inheritance [ @, membrii moșteniți cu sursa", async () => {
+    const { ws, storm } = await setup();
+    const extra = `🔓(asset: "Santinelă", id: @KRK_T_SANTINELA, template: true) {
+    📌(set: "HP", value: 12)
+}
+🔓(asset: "Santinela Alfa", id: @KRK_SANTINELA_1) {
+    🔗(type: "Inheritance") [ @KRK_T_SANTINELA ]
+}
+`;
+    const text = `${STORM}${extra}`;
+    const ws2 = await loadWorkspace(ws.root, {
+      overlay: new Map([[storm, text]]),
+    });
+    const ids = complete(
+      ws2,
+      ...args(at(text, '🔗(type: "Inheritance") [ @KRK')),
+      storm,
+    );
+    const first = [...ids].sort((a, b) =>
+      (a.sort ?? a.label).localeCompare(b.sort ?? b.label),
+    )[0];
+    assert.equal(first?.label, "KRK_T_SANTINELA");
+    assert.match(first?.detail ?? "", /\(model\)/);
+    const members = complete(
+      ws2,
+      ...args(at(text, "@KRK_SANTINELA_1::@")),
+      storm,
+    );
+    assert.match(
+      members.find((m) => m.label === "HP")?.detail ?? "",
+      /câmp = 12 ← @KRK_T_SANTINELA/,
+    );
+  });
+
   it("refAt: segmentul de sub cursor dintr-un lanț", () => {
     const r = refAt("x @A::@B::@C y", 8)!;
     assert.deepEqual(r.segments, ["A", "B"]);
