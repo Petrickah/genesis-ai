@@ -77,6 +77,8 @@ O referință `@X` care nu e un `id` declarat e un **simbol**, adică o valoare 
 | `has`                            | textul menționează o intrare, prin glosar; pentru un habitat sau un `📄`, oricare dintre intrările lui: `@INPUT has @HABITAT`. Un termen de cel puțin 5 litere acceptă o terminație scurtă: „evantai” găsește „evantaiele” |
 | `≈`                              | potrivire după sens, judecată de un LLM: `@INPUT ≈ "oboseală, nevoia de pauză"` sau `@INPUT ≈ @ID` (titlul, cheile și textul intrării). Pe Mac: Option+X |
 | `and` `or` `not`                 | combinații logice                                     |
+| `+` `-` `*` `/`                  | aritmetică: `@TURN + 3`, `@HP - roll("1d6")`; `+` cu un text lipește textele. Minusul cere spații: `@A-1` e un id |
+| `nume(...)`                      | o funcție: `roll("1d20+4")`, `max(@A, 3)`, `min`, `floor`, `count(listă)`, `random(listă)`, plus zarurile și funcțiile declarate în workspace |
 
 #### `~`, `has` și `≈`
 
@@ -199,6 +201,8 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | `doc` | `descriere` | ce înseamnă, într-un rând |
 | `required` | `obligatoriu` | 📥 într-o schemă: lipsa atributului e eroare |
 | `label` | `eticheta` | numele afișat |
+| `roll` | `arunca` | 🧱(dice:): notația zarurilor (1d20, 1d10, Nd6>=5) |
+| `then` | `atunci` | 🎯: ce se întâmplă (+1d10, -1d10, reroll, keep) |
 | `table` | `tabel` | titlul unui tabel 🗂️ |
 | `key` | `cheie` | cheia unui rând 🔹 |
 | `each` | `fiecare`, `foreach`, `for_each`, `pentru_fiecare` | cheamă fragmentul o dată pentru fiecare rând al tabelului |
@@ -882,6 +886,86 @@ fațetele folosite: ce sunt, ce înseamnă fiecare atribut și lista. `RECALL` p
 spune ce atribute primește `🧬(op: "SIGN_TREATY", ...)`: editorul le propune, iar unul
 necunoscut sau unul cerut care lipsește e eroare.
 
+**Stare pe fațete.** Un `📌` în schema unei fațete dă fiecărei fațete de felul acesta o
+variabilă, cu valoarea implicită. Se citește și se scrie prin lanț:
+
+```kn
+🧱(facet: "Abilitate", emoji: "🩺", name: "type") {
+    📥(param: "type", required: true)
+    📥(data: "text", label: "Instrucțiune")
+    📌(set: "READY_AT", value: 0)
+}
+🔓(asset: "Wade Gear", id: @KRK_AST_GEAR) {
+    🩺(type: "Utility") [ "Combaterea plictiselii prin glume bune." ]
+}
+👤(agent: "Wade", id: @KRK_AGT_WADE) {
+    🔀(on: "INPUT") {
+        ⚓️(condition: @INPUT ≈ "plictiseală" and @TURN >= @KRK_AST_GEAR::@UTILITY::@READY_AT) {
+            🧬(op: "RECALL", target: @KRK_AST_GEAR::@UTILITY)
+            📌(target: @KRK_AST_GEAR::@UTILITY, set: "READY_AT", value: @TURN + 3)
+            💬(to: @USER)
+        }
+    }
+}
+```
+
+Abilitatea se folosește, apoi intră în cooldown 3 ture: condiția compară singură tura cu
+`READY_AT`, deci nu trebuie resetată. `RECALL` pe fațetă aduce și starea ei. O sesiune
+salvată păstrează tura și starea fațetelor.
+
+#### Zarurile
+
+`roll("notație", "etichetă")` aruncă orice zaruri, în notația obișnuită a jocurilor:
+
+| Notație | Ce face |
+| ------- | ------- |
+| `1d20+4`, `2d6-1`, `1d6+1d4` | zaruri cu oricâte fețe, plus sau minus |
+| `2d20kh1`, `2d20kl1`, `4d6kh3` | păstrează cele mai mari (`kh`) sau mai mici (`kl`) N zaruri |
+| `1d10!` | explodează: o față maximă mai aruncă un zar |
+| `6d6>=5` | un pool: numără zarurile de cel puțin 5 |
+| `4dF` | zaruri Fate (-1, 0, +1) |
+
+Regulile unui joc (un critic, un eșec critic) se declară în workspace, ca zar cu nume. Zarul
+devine o funcție în expresii:
+
+```kn
+🧱(dice: "verificare", roll: "1d10") {
+    📝[ "Aruncarea de bază: 1d10 + atribut + abilitate." ]
+    🎯(on: 10, then: "+1d10", label: "critic")
+    🎯(on: 1, then: "-1d10", label: "eșec critic")
+}
+🧱(dice: "test", roll: "1d20")
+🧱(dice: "pool", roll: "Nd6>=5", param: "n")
+```
+
+- `🎯(on: 10 | ">=19" | "<=2", then: ..., label: ...)`: la fața aceea, `then: "+1d10"` mai
+  aruncă și adaugă, `"-1d10"` scade, `"reroll"` aruncă din nou zarul, `"keep"` doar
+  etichetează. Regulile se uită la primul grup de zaruri din notație.
+- `param: "n"`: notația primește un număr, `pool(5)` aruncă `5d6>=5` (`N` lipit de `d`, sau
+  `{n}` oriunde).
+- Ultimul argument, opțional, e eticheta: `verificare("atac")`.
+
+```kn
+⚓️(condition: @INPUT ≈ "atac, lovesc") {
+    📌(set: "ATAC", value: verificare("atac") + @SELF::@REF)
+    ⚓️(condition: @ROLL::@CRITIC) { 📌(target: @DR_SANTINELA, set: "HP", value: 0) }
+    💬(to: @USER)
+}
+```
+
+**Zarurile le aruncă harness-ul, nu LLM-ul.** Generatorul are un seed, salvat cu sesiunea:
+o sesiune reluată aruncă mai departe exact ce ar fi aruncat, iar `/dry` aruncă pe o copie,
+deci nu consumă zaruri. Fiecare aruncare apare în `/trace` și în jurnal, iar agentul care
+vorbește după ea o primește ca fapt, împreună cu schimbările de stare din tura asta
+(`Date.mechanics`: „🎲 atac: 1d10: 10, 7 (10 → critic, +7) = 17”, „Wade › ATAC: 21”). Promptul
+îi spune să le povestească, nu să le schimbe.
+
+#### `each:` peste o listă
+
+`➡️ @FRG(each: @SELF::@INAMICI)` cheamă fragmentul o dată pentru fiecare valoare din listă,
+cu valoarea în `@ARGS::@ITEM` (și în `@ARGS::@KEY`, ca la tabele). Când valoarea e un agent,
+fragmentul rulează cu vocea lui.
+
 ## 6. Workspace, habitate și fișiere markdown
 
 Un workspace e un dosar cu fișiere `.kn` și `.md`. Fișierele `.kn` sunt **harta**: cine există,
@@ -1271,6 +1355,8 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 | `@EVENT`   | evenimentul care a trezit regula; `@EVENT::@CHEIE` îi citește datele |
 | `@JOURNAL` | jurnalul sesiunii (pentru `RECALL`, `has`, `~`) |
 | `@ARGS`    | argumentele unui apel, într-un fragment: `@ARGS::@NUME` |
+| `@TURN`    | tura: crește la fiecare mesaj din consolă și la fiecare `/run`; se salvează cu sesiunea |
+| `@ROLL`    | ultima aruncare de zaruri: `@ROLL::@TOTAL`, `@ROLL::@FACES`, `@ROLL::@CRITIC` (o etichetă `🎯`) |
 
 ## 9. Diferențe față de fișierele vechi
 

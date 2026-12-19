@@ -122,6 +122,14 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
     doc: "📥 într-o schemă: lipsa atributului e eroare",
   },
   label: { aliases: ["eticheta"], doc: "numele afișat" },
+  roll: {
+    aliases: ["arunca"],
+    doc: "🧱(dice:): notația zarurilor (1d20, 1d10, Nd6>=5)",
+  },
+  then: {
+    aliases: ["atunci"],
+    doc: "🎯: ce se întâmplă (+1d10, -1d10, reroll, keep)",
+  },
   table: { aliases: ["tabel"], doc: "titlul unui tabel 🗂️" },
   key: { aliases: ["cheie"], doc: "cheia unui rând 🔹" },
   each: {
@@ -329,6 +337,20 @@ export const EMOJIS: readonly EmojiSpec[] = [
       a("op", "text"),
       a("function", "text"),
       a("dice", "text"),
+      a("roll", "text"),
+      a("param", "text"),
+    ],
+  },
+  {
+    emoji: "🎯",
+    name: "dice rule",
+    runnable: false,
+    open: false,
+    doc: "o regulă a zarurilor, într-un 🧱(dice:): la fața on:, then: (+1d10, -1d10, reroll, keep)",
+    attrs: [
+      a("on", "any", { required: true }),
+      a("then", "text", { values: ["+1d10", "-1d10", "reroll", "keep"] }),
+      a("label", "text"),
     ],
   },
   {
@@ -700,6 +722,12 @@ export const SNIPPETS: readonly Snippet[] = [
     doc: "o fațetă nouă (sau o fațetă existentă cu reguli): atributele, valorile și sensul ei",
   },
   {
+    words: ["dice", "zar", "zaruri"],
+    label: "🧱 zaruri",
+    body: '🧱(dice: "$1", roll: "${2:1d20}") {\n\t🎯(on: ${3:20}, then: "${4|keep,+1d10,-1d10,reroll|}", label: "$5")\n}',
+    doc: "zarurile jocului: notația și regulile pe fețe; devine funcția nume() în expresii",
+  },
+  {
     words: ["op_schema", "operatie_schema"],
     label: "🧱 schemă de operație",
     body: '🧱(op: "$1") {\n\t📥(param: "$2", type: "${3|text,number,bool,ref,any|}", doc: "$4")\n}',
@@ -847,6 +875,11 @@ export const SYMBOLS: readonly SymbolSpec[] = [
     doc: "o schemă: tip de date, fațetă, operație, funcție, zaruri",
   },
   { symbol: "🗂️", words: ["table", "tabel"], doc: "un tabel" },
+  {
+    symbol: "🎯",
+    words: ["rule", "regula", "target", "zar"],
+    doc: "o regulă a zarurilor (într-un 🧱 dice:)",
+  },
   { symbol: "🔹", words: ["row", "rand"], doc: "un rând de tabel" },
   {
     symbol: "🔑",

@@ -21,6 +21,15 @@ import {
 import { Agent, isRule } from "./agent.ts";
 import { carve } from "./carve.ts";
 import {
+  Rng,
+  roll,
+  type DiceResult,
+  type DiceRule,
+  type RngState,
+} from "./dice.ts";
+import { withParams } from "./language.ts";
+import {
+  facetName,
   memberKey,
   memberOf,
   STRUCT,
@@ -315,6 +324,8 @@ interface Run {
   lastEvent?: string;
   /** Biletele încă nelivrate: se scriu în paralel, destinatarul le așteaptă. */
   notes: PendingNote[];
+  /** Ce a decis harness-ul în rularea asta (zaruri, schimbări de stare): fapte pentru LLM. */
+  mechanics: string[];
 }
 
 /** Un `💬(type: "Note", to: @AGENT)`: textul vine mai târziu (LLM-ul încă scrie). */
@@ -353,6 +364,14 @@ export interface RuntimeOptions {
   matcher?: LlmProvider;
   /** Modelul pentru `≈` (implicit `defaultModel`). */
   matchModel?: string;
+  /** Seed-ul zarurilor (implicit, unul la întâmplare). */
+  seed?: number;
+}
+
+/** Ceasul sesiunii: tura și generatorul zarurilor (se salvează cu sesiunea). */
+export interface Clock {
+  turn: number;
+  rng: RngState;
 }
 
 export class Runtime {
@@ -381,9 +400,16 @@ export class Runtime {
   private readonly sceneRules: { rule: Command; scope: string }[];
   private checking = false;
   private readonly opCache = new Map<string, OpHandler | null>();
+  /** Generatorul zarurilor: același seed dă aceleași aruncări. */
+  readonly rng: Rng;
+  /** Tura: crește la fiecare mesaj din consolă și la fiecare `/run` (`@TURN`). */
+  turn = 0;
+  /** Ultima aruncare (`@ROLL::@TOTAL`, `@ROLL::@CRITIC`...). */
+  lastRoll: DiceResult | undefined;
 
   constructor(ws: Workspace, opts: RuntimeOptions) {
     this.ws = ws;
+    this.rng = new Rng(opts.seed);
     this.llm = opts.llm;
     this.defaultModel = opts.defaultModel;
     this.matcher = opts.matcher ?? opts.llm;
@@ -436,7 +462,27 @@ export class Runtime {
           if (f.cmd && f.value !== undefined) this.assign(f.cmd, scoped);
       for (const c of decls.filter((c) => c.emoji === E.state))
         this.assign(c, scoped);
+      // câmpurile de stare din schema fiecărei fațete (`📌` în 🧱 facet:): @X::@FAȚETA::@CÂMP
+      for (const c of decls) {
+        const schema = this.ws.language.facet(c.emoji);
+        const name = schema?.fields.length && facetName(c, this.ws.language);
+        if (!schema || !name) continue;
+        const owner = `${entity.id}::${name}`;
+        for (const f of schema.fields)
+          if (f.cmd && this.state.get(owner)?.get(f.name) === undefined)
+            this.assign(f.cmd, { ...ctx, self: agent ?? null, scope: owner });
+      }
     }
+  }
+
+  /** Tura și poziția zarurilor, ca să le reia o sesiune salvată sau o simulare. */
+  clock(): Clock {
+    return { turn: this.turn, rng: this.rng.snapshot() };
+  }
+
+  setClock(c: Clock): void {
+    this.turn = c.turn;
+    this.rng.restore(c.rng);
   }
 
   /** Pornire (§5.2): comenzile de top cu `➡️` din `index.kn`. */
@@ -452,6 +498,7 @@ export class Runtime {
 
   /** Un mesaj din consolă: evenimentul `INPUT`, trimis agentului activ. */
   async input(agent: Agent, text: string): Promise<RunResult> {
+    this.turn++;
     const run = newRun(text, "INPUT", "consolă", this.journal, this.chapter);
     run.addressee = agent;
     const ctx: Ctx = { run, self: agent, scope: agent.key };
@@ -486,6 +533,7 @@ export class Runtime {
   /** Rulează un agent (pașii lui) sau un 📄/📑 (pașii din corp). */
   /** `/run`: o scenă, un fragment sau un agent; `input` e `@INPUT` (implicit gol). */
   async run(target: Agent | Entity, input = ""): Promise<RunResult> {
+    this.turn++;
     const scene = target instanceof Agent ? target.name : titleOf(target.cmd);
     const run = newRun(input, "RUN", scene, this.journal, this.chapter);
     run.scene = scene;
@@ -698,6 +746,43 @@ export class Runtime {
 
   /** `➡️ @ID(arg: ...)`: rulează pașii unui fragment (sau ai unui agent). */
   private async call(node: Call, ctx: Ctx): Promise<Status> {
+    // each: peste o listă din execuție (nu un tabel): o dată pe valoare, cu @ARGS::@ITEM
+    const each = node.args?.find((a) => canonicalKey(a.key) === "each");
+    if (
+      each &&
+      !(isRef(each.value) && this.ws.isTable(each.value.ref.at(-1)!))
+    ) {
+      const list = this.evaluate(each.value, ctx);
+      const items = Array.isArray(list)
+        ? list
+        : list === undefined || list === ""
+          ? []
+          : [list];
+      const rest = (node.args ?? []).filter((a) => a !== each);
+      this.log(
+        ctx,
+        `➡️ @${node.target.ref.join("::@")} pe fiecare din ${items.length}`,
+      );
+      let status: Status = "success";
+      for (const item of items) {
+        const value: Expr =
+          typeof item === "string" &&
+          (this.ws.entities.has(item) || this.ws.agents.has(item))
+            ? { ref: [item] }
+            : Array.isArray(item)
+              ? item.join(", ")
+              : item;
+        const agent = isRef(value) && this.ws.agents.has(value.ref[0]!);
+        const args = [
+          ...rest,
+          { key: "item", value },
+          agent ? { key: "for", value } : { key: "key", value },
+        ];
+        if ((await this.call({ ...node, args }, ctx)) === "failure")
+          status = "failure";
+      }
+      return status;
+    }
     const id = node.target.ref.at(-1)!;
     const entity = this.ws.entities.get(id);
     if (!entity) {
@@ -739,8 +824,20 @@ export class Runtime {
     ctx: Ctx,
   ): { owner: string; key: string; value: StateValue } | null {
     const key = attrText(cmd, "set");
-    const owner = refId(getAttr(cmd, "target")) ?? ctx.scope;
-    if (!owner || !key) return null;
+    const target = getAttr(cmd, "target");
+    // o țintă în lanț (@X::@FAȚETA): starea fațetei, cu cheia X::FAȚETA
+    const owner =
+      target !== undefined && isRef(target) && target.ref.length > 1
+        ? this.ownerOf(target.ref, ctx)
+        : (refId(target) ?? ctx.scope);
+    if (!owner || !key) {
+      if (target !== undefined && isRef(target) && !owner)
+        this.log(
+          ctx,
+          `⚠ 📌 ${key}: @${target.ref.join("::@")} nu duce la o intrare sau o fațetă`,
+        );
+      return null;
+    }
     const value = this.newValue(cmd, owner, key, ctx);
     if (value === undefined) return null;
     const type = attrText(cmd, "type");
@@ -808,11 +905,19 @@ export class Runtime {
     indent = "",
   ): void {
     this.log(ctx, `${indent}📌 ${owner}::${key} = ${JSON.stringify(value)}`);
+    ctx.run.mechanics.push(
+      `${this.nameOf(owner)} › ${key}: ${Array.isArray(value) ? value.map((v) => (typeof v === "string" ? this.nameOf(v) : String(v))).join(", ") : typeof value === "string" ? this.nameOf(value) : String(value)}`,
+    );
     beat(ctx.run, { kind: "state", owner: this.nameOf(owner), key, value });
   }
 
   /** Numele unui agent sau titlul unei entități, după cheie. */
   private nameOf(key: string): string {
+    // starea unei fațete: X::UTILITY → „Wade Gear › UTILITY”
+    if (key.includes("::")) {
+      const [head = "", ...rest] = key.split("::");
+      return [this.nameOf(head), ...rest].join(" › ");
+    }
     const entity = this.ws.entities.get(key);
     return (
       this.ws.agents.get(key)?.name ?? (entity ? titleOf(entity.cmd) : key)
@@ -1224,6 +1329,9 @@ export class Runtime {
                 : v,
             ]),
           ),
+          ...(ctx.run.mechanics.length && {
+            mechanics: [...ctx.run.mechanics],
+          }),
           ...(ctx.run.sceneRecalled && { scene: this.sceneData(ctx.run) }),
           ...(ctx.event && { event: this.eventData(ctx.event) }),
           ...((lines) => lines.length && { journal: lines })(
@@ -1639,8 +1747,14 @@ export class Runtime {
       : this.member(owner, path, ctx);
     if (!found || found.value === undefined) return false;
     const title = [titleOf(base.cmd), ...path].join(" › ");
+    // starea unei fațete (câmpurile din schema ei), după descriere
+    const vars =
+      found.cmd && found.owner ? this.state.get(found.owner) : undefined;
+    const state = vars?.size
+      ? ` (${[...vars].map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`).join("; ")})`
+      : "";
     const body = found.cmd
-      ? facetText(found.cmd, this.ws) || String(found.value)
+      ? (facetText(found.cmd, this.ws) || String(found.value)) + state
       : Array.isArray(found.value)
         ? found.value.join(", ")
         : String(found.value);
@@ -1763,6 +1877,18 @@ export class Runtime {
         return e.args.some((a) => truthy(this.evaluate(a, ctx)));
       case "not":
         return !truthy(this.evaluate(e.arg, ctx));
+      case "call":
+        return this.callFunction(e.name, e.args, ctx);
+      case "+":
+      case "-":
+      case "*":
+      case "/":
+        return this.arith(
+          e.op,
+          this.evaluate(e.left, ctx),
+          this.evaluate(e.right, ctx),
+          ctx,
+        );
     }
     const left = this.side(e.left, ctx);
     if (e.op === "≈")
@@ -1807,6 +1933,156 @@ export class Runtime {
     }
   }
 
+  /** `+ - * /`: pe numere; `+` cu un text (sau o listă) lipește. */
+  private arith(
+    op: "+" | "-" | "*" | "/",
+    l: StateValue | undefined,
+    r: StateValue | undefined,
+    ctx: Ctx,
+  ): StateValue | undefined {
+    const num = (v: StateValue | undefined): number | undefined =>
+      v === undefined || v === ""
+        ? 0
+        : typeof v === "number"
+          ? v
+          : typeof v === "boolean"
+            ? Number(v)
+            : typeof v === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(v)
+              ? Number(v)
+              : undefined;
+    const a = num(l);
+    const b = num(r);
+    if (op === "+") {
+      if (Array.isArray(l) || Array.isArray(r))
+        return [
+          ...(Array.isArray(l) ? l : l === undefined ? [] : [l]),
+          ...(Array.isArray(r) ? r : r === undefined ? [] : [r]),
+        ];
+      if (a === undefined || b === undefined)
+        return `${l === undefined ? "" : typeof l === "string" && (this.ws.entities.has(l) || this.ws.agents.has(l)) ? this.nameOf(l) : String(l)}${r === undefined ? "" : typeof r === "string" && (this.ws.entities.has(r) || this.ws.agents.has(r)) ? this.nameOf(r) : String(r)}`;
+      return a + b;
+    }
+    if (a === undefined || b === undefined) {
+      this.log(
+        ctx,
+        `⚠ ${JSON.stringify(l)} ${op} ${JSON.stringify(r)}: nu sunt numere`,
+      );
+      return undefined;
+    }
+    if (op === "-") return a - b;
+    if (op === "*") return a * b;
+    if (b === 0) {
+      this.log(ctx, `⚠ împărțire la 0`);
+      return 0;
+    }
+    return a / b;
+  }
+
+  /** `nume(arg, ...)`: o funcție a limbajului, un zar sau o funcție din workspace. */
+  private callFunction(
+    name: string,
+    args: Expr[],
+    ctx: Ctx,
+  ): StateValue | undefined {
+    const spec = this.ws.language.func(name);
+    if (!spec) {
+      this.log(ctx, `⚠ ${name}(): nu e o funcție cunoscută`);
+      return undefined;
+    }
+    const values = args.map((a) => this.evaluate(a, ctx));
+    const nums = values
+      .flatMap((v) => (Array.isArray(v) ? v : [v]))
+      .map(Number)
+      .filter((n) => !Number.isNaN(n));
+    if (spec.kind === "dice" && spec.dice) {
+      const n = spec.params.length;
+      const notation = withParams(spec.dice.roll, spec.params, (_, i) =>
+        Number(values[i] ?? 0),
+      );
+      const label = values[n];
+      return this.throwDice(
+        notation,
+        spec.dice.rules,
+        label === undefined ? spec.name : String(label),
+        ctx,
+      );
+    }
+    switch (spec.name) {
+      case "roll": {
+        const label = values[1];
+        return this.throwDice(
+          String(values[0] ?? ""),
+          [],
+          label === undefined ? undefined : String(label),
+          ctx,
+        );
+      }
+      case "min":
+        return nums.length ? Math.min(...nums) : undefined;
+      case "max":
+        return nums.length ? Math.max(...nums) : undefined;
+      case "floor":
+        return Math.floor(Number(values[0] ?? 0));
+      case "count":
+        return Array.isArray(values[0])
+          ? values[0].length
+          : values[0] === undefined || values[0] === ""
+            ? 0
+            : 1;
+      case "random": {
+        const list = Array.isArray(values[0]) ? values[0] : [];
+        return list.length
+          ? list[Math.floor(this.rng.next() * list.length)]
+          : undefined;
+      }
+    }
+    this.log(ctx, `⚠ ${name}(): funcția nu are încă implementare`);
+    return undefined;
+  }
+
+  /** O aruncare: în trace, în jurnal și în faptele pentru LLM (`@ROLL` o ține minte). */
+  private throwDice(
+    notation: string,
+    rules: readonly DiceRule[],
+    label: string | undefined,
+    ctx: Ctx,
+  ): number | undefined {
+    let r: DiceResult;
+    try {
+      r = roll(this.rng, notation, rules, label);
+    } catch (err) {
+      this.log(ctx, `⚠ zaruri: ${(err as Error).message}`);
+      return undefined;
+    }
+    this.lastRoll = r;
+    this.log(
+      ctx,
+      `🎲 ${r.text}${r.tags.length ? ` [${r.tags.join(", ")}]` : ""}`,
+    );
+    ctx.run.mechanics.push(`🎲 ${r.text}`);
+    record(ctx.run, `🎲 ${r.text}`);
+    return r.total;
+  }
+
+  /** `@ROLL::@...`: ultima aruncare. */
+  private rollMember(name: string): StateValue | undefined {
+    const r = this.lastRoll;
+    if (!r) return undefined;
+    switch (memberKey(name)) {
+      case "TOTAL":
+        return r.total;
+      case "FACES":
+        return r.faces;
+      case "NOTATION":
+        return r.notation;
+      case "LABEL":
+        return r.label ?? "";
+      case "TEXT":
+        return r.text;
+    }
+    return r.tags.some((t) => memberKey(t) === memberKey(name));
+  }
+
   /**
    * `@INPUT` = mesajul curent; `@SELF` = agentul; `@ID` = id-ul (sau o variabilă
    * a entității curente); `@A::@X` = variabila X a lui A.
@@ -1818,10 +2094,13 @@ export class Runtime {
       if (head === "EVENT") return ctx.event?.NAME;
       if (head === "HABITAT") return this.habitat;
       if (head === "SELF") return ctx.self?.key ?? ctx.scope ?? undefined;
+      if (head === "TURN") return this.turn;
+      if (head === "ROLL") return this.lastRoll?.total;
       if (this.ws.entities.has(head) || this.ws.agents.has(head)) return head;
       return this.state.get(ctx.scope ?? "")?.get(head) ?? head;
     }
     if (head === "EVENT") return ctx.event?.[rest.join("::").toUpperCase()];
+    if (head === "ROLL") return this.rollMember(rest[0]!);
     if (this.ws.isTable(head)) return this.lookup(head, rest, ctx);
     const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
     const direct = this.state.get(owner)?.get(rest.join("::"));
@@ -1839,7 +2118,13 @@ export class Runtime {
     path: string[],
     ctx: Ctx,
   ):
-    | { value: StateValue | undefined; cmd?: Command; found?: Member }
+    | {
+        value: StateValue | undefined;
+        cmd?: Command;
+        found?: Member;
+        /** Cheia stării membrului găsit: id-ul intrării sau X::FAȚETA. */
+        owner?: string;
+      }
     | undefined {
     let id: string | null = owner;
     let cmd: Command | undefined =
@@ -1858,14 +2143,22 @@ export class Runtime {
         found = cmd && memberOf(this.ws, cmd, name);
         if (!found) return undefined;
         if (found.cmd && found.kind !== "field") {
-          // un copil, o fațetă sau un rând: lanțul continuă în ea
-          id = found.kind === "child" ? (getId(found.cmd) ?? null) : null;
+          // un copil, o fațetă sau un rând: lanțul continuă în ea. O fațetă își ține
+          // starea sub cheia X::FAȚETA (câmpurile din schema ei)
+          const facet = found.kind === "facet";
+          id =
+            found.kind === "child"
+              ? (getId(found.cmd) ?? null)
+              : facet && id
+                ? `${id}::${memberKey(found.name)}`
+                : null;
           cmd = found.cmd;
           if (last)
             return {
-              value: id ?? (textOf(found.cmd) || true),
+              value: (facet ? undefined : id) ?? (textOf(found.cmd) || true),
               cmd: found.cmd,
               found,
+              ...(id && { owner: id }),
             };
           continue;
         }
@@ -1885,6 +2178,14 @@ export class Runtime {
       cmd = next;
     }
     return { value };
+  }
+
+  /** Cheia stării de la capătul unui lanț: `@X::@UTILITY` → `X::UTILITY`. */
+  private ownerOf(ref: string[], ctx: Ctx): string | undefined {
+    const [head = "", ...rest] = ref;
+    const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
+    if (!rest.length) return owner || undefined;
+    return this.member(owner, rest, ctx)?.owner;
   }
 
   /**
@@ -2093,6 +2394,7 @@ function newRun(
     cast: new Set(),
     sceneRecalled: false,
     notes: [],
+    mechanics: [],
   };
 }
 

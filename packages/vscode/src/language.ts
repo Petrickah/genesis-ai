@@ -19,6 +19,7 @@ import {
   explain,
   FIELD_TYPES,
   isWorkspace,
+  memberKey,
   memberOf,
   membersOf,
   STRUCT,
@@ -158,6 +159,8 @@ const RESERVED = [
   "ARGS",
   "SCENE",
   "GLOBAL",
+  "TURN",
+  "ROLL",
 ];
 
 /** Referința `@A::@B` de sub cursor: segmentele până la cel atins inclusiv și locul lui. */
@@ -327,6 +330,7 @@ export type CompletionKind =
   | "param"
   | "event"
   | "op"
+  | "function"
   | "value";
 
 const MEMBER_KIND: Record<Member["kind"], CompletionKind> = {
@@ -370,6 +374,8 @@ export interface Completion {
   doc?: string;
   /** Ordinea (mai mic = mai sus). */
   sort?: string;
+  /** `insert` e un snippet (cu `$1`), nu text simplu. */
+  snippet?: boolean;
 }
 
 /** Cursorul e într-un șir sau într-un comentariu? (pe rândul curent) */
@@ -387,10 +393,21 @@ function inStringOrComment(before: string): {
 }
 
 /** Paranteza `(` încă deschisă pe rând și ce e înaintea ei: un emoji sau `@APEL`. */
-function openParen(
-  before: string,
-): { emoji?: string; call?: string; inside: string } | undefined {
+/**
+ * Paranteza comenzii în care e cursorul: a unui emoji (`🧬(`) sau a unui apel (`@FRG(`).
+ * Parantezele unei funcții (`max(`) sau ale unei expresii nu contează aici; cea mai
+ * dinăuntru funcție deschisă vine în `fn`, cu argumentul la care e cursorul.
+ */
+function openParen(before: string):
+  | {
+      emoji?: string;
+      call?: string;
+      inside: string;
+      fn?: { name: string; arg: number };
+    }
+  | undefined {
   const open: number[] = [];
+  const commas = new Map<number, number>();
   let string = false;
   for (let i = 0; i < before.length; i++) {
     const c = before[i];
@@ -398,15 +415,67 @@ function openParen(
     if (string) continue;
     if (c === "(") open.push(i);
     else if (c === ")") open.pop();
+    else if (c === "," && open.length)
+      commas.set(open.at(-1)!, (commas.get(open.at(-1)!) ?? 0) + 1);
   }
-  const at = open.at(-1);
-  if (at === undefined) return undefined;
-  const head = before.slice(0, at);
-  const inside = before.slice(at + 1);
-  const call = /@([\p{L}\p{N}_-]+)\s*$/u.exec(head)?.[1];
-  if (call) return { call, inside };
-  const emoji = /(\p{Extended_Pictographic})\uFE0F?\s*$/u.exec(head)?.[1];
-  return emoji ? { emoji, inside } : undefined;
+  let fn: { name: string; arg: number } | undefined;
+  for (let k = open.length - 1; k >= 0; k--) {
+    const at = open[k]!;
+    const head = before.slice(0, at);
+    const inside = before.slice(at + 1);
+    const call = /@([\p{L}\p{N}_-]+)\s*$/u.exec(head)?.[1];
+    if (call) return { call, inside, ...(fn && { fn }) };
+    const emoji = /(\p{Extended_Pictographic})\uFE0F?\s*$/u.exec(head)?.[1];
+    if (emoji) return { emoji, inside, ...(fn && { fn }) };
+    const name = /(?:^|[^@\p{L}\p{N}_:-])([\p{L}_][\p{L}\p{N}_]*)$/u.exec(
+      head,
+    )?.[1];
+    if (name && !fn) fn = { name, arg: commas.get(at) ?? 0 };
+  }
+  return undefined;
+}
+
+/**
+ * Cursorul e într-o valoare (după `cheie:`, nu după o virgulă care începe altă cheie)?
+ * Parantezele funcțiilor și ale expresiilor sunt sărite.
+ */
+function inValue(inside: string): boolean {
+  let depth = 0;
+  let string = false;
+  let value = false;
+  for (let i = 0; i < inside.length; i++) {
+    const c = inside[i];
+    if (c === '"' && inside[i - 1] !== "\\") string = !string;
+    if (string) continue;
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (depth === 0 && c === ",") value = false;
+    else if (
+      depth === 0 &&
+      c === ":" &&
+      inside[i + 1] !== ":" &&
+      inside[i - 1] !== ":"
+    )
+      value = true;
+  }
+  return value;
+}
+
+/** Funcțiile limbajului și ale workspace-ului, pentru completare. */
+function functionItems(ws: Workspace, from: number): Completion[] {
+  return ws.language.allFunctions().map((f) => {
+    let n = 0;
+    const args = f.params.map((p) => `\${${++n}:${p.name}}`).join(", ");
+    return {
+      label: f.name,
+      kind: "function" as const,
+      insert: `${f.name}(${args})`,
+      snippet: true,
+      from,
+      detail: `${f.name}(${f.params.map((p) => p.name).join(", ")}${f.variadic ? ", ..." : ""}${f.label ? ", etichetă?" : ""})${f.kind === "dice" ? ` 🎲 ${f.dice?.roll}` : ""}`,
+      doc: f.doc,
+    };
+  });
 }
 
 function idItems(ws: Workspace, from: number, structs = false): Completion[] {
@@ -511,6 +580,28 @@ export function complete(
         from,
         detail: "parametrul fragmentului",
       }));
+    if (head === "ROLL" && segments.length === 1)
+      return [
+        ["TOTAL", "totalul aruncării"],
+        ["FACES", "fețele zarurilor (listă)"],
+        ["NOTATION", "notația aruncată"],
+        ["LABEL", "eticheta aruncării"],
+        ["TEXT", "aruncarea, pe scurt"],
+        ...[...ws.language.functions.values()].flatMap((f) =>
+          (f.dice?.rules ?? [])
+            .filter((r) => r.label)
+            .map((r) => [
+              memberKey(r.label!),
+              `true dacă s-a aplicat „${r.label}” (${f.name})`,
+            ]),
+        ),
+      ].map(([n, d]) => ({
+        label: n!,
+        kind: "field" as const,
+        insert: n!,
+        from,
+        detail: d,
+      }));
     if (head === "EVENT" && segments.length === 1)
       return eventFields(ws).map((n) => ({
         label: n,
@@ -585,6 +676,14 @@ export function complete(
           used.has(v) && { doc: `folosit de ${used.get(v)} ori` }),
         sort: String(i).padStart(4, "0"),
       }));
+    }
+    // o funcție, într-o valoare: value: @TURN + ro → roll(...)
+    const fnWord = /(?:^|[^@\p{L}\p{N}_:"-])([\p{L}_][\p{L}\p{N}_]*)$/u.exec(
+      paren.inside,
+    );
+    if (!where.string && inValue(paren.inside)) {
+      if (!fnWord) return [];
+      return functionItems(ws, pos.character - fnWord[1]!.length);
     }
     // o cheie: ( sau , urmat de un cuvânt parțial
     const key = /(?:^|[(,])\s*([\p{L}_]*)$/u.exec(paren.inside);

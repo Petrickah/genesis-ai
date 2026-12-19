@@ -18,12 +18,16 @@ export type Value = string | number | boolean | Ref;
 export type CompareOp =
   "==" | "!=" | ">" | "<" | ">=" | "<=" | "~" | "≈" | "has";
 
+export type ArithOp = "+" | "-" | "*" | "/";
+
 /** O expresie, în `condition:` (sau în orice atribut). */
 export type Expr =
   | Value
-  | { op: CompareOp; left: Expr; right: Expr }
+  | { op: CompareOp | ArithOp; left: Expr; right: Expr }
   | { op: "and" | "or"; args: Expr[] }
-  | { op: "not"; arg: Expr };
+  | { op: "not"; arg: Expr }
+  /** `nume(arg, ...)`: o funcție a limbajului (`roll`, `max`...) sau din workspace. */
+  | { op: "call"; name: string; args: Expr[] };
 
 // ── Comenzi ───────────────────────────────────────────────────────────────
 

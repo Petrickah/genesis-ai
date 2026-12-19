@@ -16,6 +16,20 @@ export {
   type Member,
 } from "./members.ts";
 export {
+  BUILTIN_FUNCTIONS,
+  Language,
+  schemaKind,
+  type FacetSchema,
+  type FunctionSpec,
+} from "./language.ts";
+export {
+  checkNotation,
+  Rng,
+  roll,
+  type DiceResult,
+  type DiceRule,
+} from "./dice.ts";
+export {
   NOTE_FORMAT,
   noteRequest,
   write,
@@ -40,6 +54,7 @@ export {
   REPLY_EVENT,
   Runtime,
   type Chapter,
+  type Clock,
   type JournalEntry,
   type Message,
   type OpContext,

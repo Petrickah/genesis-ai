@@ -186,13 +186,32 @@ Not
   / Compare
 
 Compare
-  = left:Primary right:(_ @Operator _ @Primary)? {
+  = left:Sum right:(_ @Operator _ @Sum)? {
       return right ? { op: right[0], left, right: right[1] } : left;
+    }
+
+// Aritmetică: `@TURN + 3`, `@HP - roll("1d6")`, `@NIVEL * 2`. `+` cu un text lipește textele.
+// Minusul cere spații: `@A-1` e un id (cratima face parte din nume).
+Sum
+  = head:Product tail:(_ @("+" / "-") _ @Product)* {
+      return tail.reduce((left, [op, right]) => ({ op, left, right }), head);
+    }
+
+Product
+  = head:Primary tail:(_ @("*" / "/") _ @Primary)* {
+      return tail.reduce((left, [op, right]) => ({ op, left, right }), head);
     }
 
 Primary
   = "(" _ @Expr _ ")"
+  / FnCall
   / Value
+
+// Un apel de funcție: `roll("1d20+4")`, `max(@A, 3)`, o funcție sau un zar din workspace.
+FnCall "apel de funcție"
+  = name:Ident "(" _ args:(@Expr|.., _ "," _|) _ ","? _ ")" {
+      return { op: "call", name, args };
+    }
 
 Operator "operator (==, !=, >, <, >=, <=, ~, ≈, has)"
   = "==" / "!=" / ">=" / "<=" / ">" / "<" / "~" / "≈" / @"has" !IdentPart

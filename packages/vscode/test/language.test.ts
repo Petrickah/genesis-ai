@@ -382,6 +382,48 @@ describe("editorul: limbajul KN-DSL", () => {
     assert.match(onKey ?? "", /Dacă se poate folosi acum/);
   });
 
+  it("expresii: funcțiile și zarurile din workspace, @ROLL::@, @TURN", async () => {
+    const { ws, storm } = await setup();
+    const dice = `🧱(dice: "verificare", roll: "1d10") { 🎯(on: 10, then: "+1d10", label: "critic") }\n`;
+    const text = `${STORM}${dice}`;
+    const ws2 = await loadWorkspace(ws.root, {
+      overlay: new Map([[storm, text]]),
+    });
+    const fns = complete(
+      ws2,
+      ...args(at(text, '📌(set: "A", value: @TURN + ver')),
+      storm,
+    );
+    const v = fns.find((f) => f.label === "verificare");
+    assert.equal(v?.kind, "function");
+    assert.equal(v?.insert, "verificare()");
+    assert.match(v?.detail ?? "", /🎲 1d10/);
+    assert.ok(
+      fns.some((f) => f.label === "roll" && f.insert === "roll(${1:notation})"),
+    );
+    // în argumentele unei funcții tot valoare e
+    const inner = complete(
+      ws2,
+      ...args(at(text, '📌(set: "A", value: max(1, ro')),
+      storm,
+    );
+    assert.ok(inner.some((f) => f.label === "roll"));
+    // după o virgulă de nivelul comenzii: o cheie
+    const key = complete(ws2, ...args(at(text, '📌(set: "A", ')), storm);
+    assert.ok(key.some((k) => k.label === "value" && k.kind === "key"));
+    const roll = complete(
+      ws2,
+      ...args(at(text, "⚓️(condition: @ROLL::@")),
+      storm,
+    );
+    assert.deepEqual(
+      roll.map((r) => r.label),
+      ["TOTAL", "FACES", "NOTATION", "LABEL", "TEXT", "CRITIC"],
+    );
+    const ids = complete(ws2, ...args(at(text, "⚓️(condition: @TU")), storm);
+    assert.ok(ids.some((i) => i.label === "TURN"));
+  });
+
   it("refAt: segmentul de sub cursor dintr-un lanț", () => {
     const r = refAt("x @A::@B::@C y", 8)!;
     assert.deepEqual(r.segments, ["A", "B"]);

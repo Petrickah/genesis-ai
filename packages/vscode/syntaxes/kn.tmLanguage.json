@@ -3,19 +3,45 @@
   "name": "KN-DSL",
   "scopeName": "source.kn",
   "patterns": [
-    { "include": "#comment" },
-    { "include": "#string-triple" },
-    { "include": "#regex" },
-    { "include": "#string" },
-    { "include": "#step" },
-    { "include": "#command" },
-    { "include": "#structure" },
-    { "include": "#facet" },
-    { "include": "#key" },
-    { "include": "#ref" },
-    { "include": "#operator" },
-    { "include": "#constant" },
-    { "include": "#punctuation" }
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string-triple"
+    },
+    {
+      "include": "#regex"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#step"
+    },
+    {
+      "include": "#command"
+    },
+    {
+      "include": "#structure"
+    },
+    {
+      "include": "#facet"
+    },
+    {
+      "include": "#key"
+    },
+    {
+      "include": "#ref"
+    },
+    {
+      "include": "#operator"
+    },
+    {
+      "include": "#constant"
+    },
+    {
+      "include": "#punctuation"
+    }
   ],
   "repository": {
     "comment": {
@@ -31,22 +57,36 @@
       "name": "string.quoted.double.kn",
       "begin": "\"",
       "end": "\"",
-      "patterns": [{ "name": "constant.character.escape.kn", "match": "\\\\." }]
+      "patterns": [
+        {
+          "name": "constant.character.escape.kn",
+          "match": "\\\\."
+        }
+      ]
     },
     "regex": {
       "begin": "(~)\\s*(\")",
       "beginCaptures": {
-        "1": { "name": "keyword.operator.match.kn" },
+        "1": {
+          "name": "keyword.operator.match.kn"
+        },
         "2": {
           "name": "string.regexp.kn punctuation.definition.string.begin.kn"
         }
       },
       "end": "\"",
       "endCaptures": {
-        "0": { "name": "string.regexp.kn punctuation.definition.string.end.kn" }
+        "0": {
+          "name": "string.regexp.kn punctuation.definition.string.end.kn"
+        }
       },
       "contentName": "string.regexp.kn",
-      "patterns": [{ "name": "constant.character.escape.kn", "match": "\\\\." }]
+      "patterns": [
+        {
+          "name": "constant.character.escape.kn",
+          "match": "\\\\."
+        }
+      ]
     },
     "step": {
       "name": "keyword.control.step.kn",
@@ -70,8 +110,12 @@
     "key": {
       "match": "([\\p{L}_][\\p{L}\\p{N}_-]*)\\s*(:)(?!:)",
       "captures": {
-        "1": { "name": "variable.parameter.attribute.kn" },
-        "2": { "name": "punctuation.separator.key-value.kn" }
+        "1": {
+          "name": "variable.parameter.attribute.kn"
+        },
+        "2": {
+          "name": "punctuation.separator.key-value.kn"
+        }
       }
     },
     "ref": {
@@ -79,22 +123,37 @@
         {
           "match": "(@)(INPUT|SELF|USER|HABITAT|JOURNAL|EVENT|ARGS|SCENE|GLOBAL)(?![\\p{L}\\p{N}_-])",
           "captures": {
-            "1": { "name": "punctuation.definition.variable.kn" },
-            "2": { "name": "variable.language.kn" }
+            "1": {
+              "name": "punctuation.definition.variable.kn"
+            },
+            "2": {
+              "name": "variable.language.kn"
+            }
           }
         },
         {
           "match": "(@)([\\p{L}\\p{N}_-]+)",
           "captures": {
-            "1": { "name": "punctuation.definition.variable.kn" },
-            "2": { "name": "entity.name.type.ref.kn" }
+            "1": {
+              "name": "punctuation.definition.variable.kn"
+            },
+            "2": {
+              "name": "entity.name.type.ref.kn"
+            }
           }
         },
-        { "name": "punctuation.separator.member.kn", "match": "::" }
+        {
+          "name": "punctuation.separator.member.kn",
+          "match": "::"
+        }
       ]
     },
     "operator": {
       "patterns": [
+        {
+          "name": "entity.name.function.kn",
+          "match": "(?<![@\\w])[\\p{L}_][\\p{L}\\p{N}_]*(?=\\()"
+        },
         {
           "name": "keyword.operator.comparison.kn",
           "match": "==|!=|>=|<=|>|<|≈|~"
@@ -102,6 +161,10 @@
         {
           "name": "keyword.operator.word.kn",
           "match": "\\b(?:and|or|not|has)\\b"
+        },
+        {
+          "name": "keyword.operator.arithmetic.kn",
+          "match": "(?<=\\s)[-+*/](?=\\s)"
         }
       ]
     },
@@ -111,15 +174,30 @@
           "name": "constant.language.boolean.kn",
           "match": "\\b(?:true|false)\\b"
         },
-        { "name": "constant.numeric.kn", "match": "-?\\b\\d+(?:\\.\\d+)?\\b" }
+        {
+          "name": "constant.numeric.kn",
+          "match": "-?\\b\\d+(?:\\.\\d+)?\\b"
+        }
       ]
     },
     "punctuation": {
       "patterns": [
-        { "name": "punctuation.section.parens.kn", "match": "[()]" },
-        { "name": "punctuation.section.brackets.kn", "match": "[\\[\\]]" },
-        { "name": "punctuation.section.braces.kn", "match": "[{}]" },
-        { "name": "punctuation.separator.comma.kn", "match": "," }
+        {
+          "name": "punctuation.section.parens.kn",
+          "match": "[()]"
+        },
+        {
+          "name": "punctuation.section.brackets.kn",
+          "match": "[\\[\\]]"
+        },
+        {
+          "name": "punctuation.section.braces.kn",
+          "match": "[{}]"
+        },
+        {
+          "name": "punctuation.separator.comma.kn",
+          "match": ","
+        }
       ]
     }
   }

@@ -18,6 +18,7 @@ import {
 } from "@genesis/kn-dsl";
 import { Agent } from "./agent.ts";
 import { parseFrontmatter } from "./frontmatter.ts";
+import { checkNotation } from "./dice.ts";
 import { fitsAttrType, Language, literalType } from "./language.ts";
 import {
   duplicateFacets,
@@ -154,6 +155,8 @@ const RESERVED = new Set([
   "EVENT",
   "JOURNAL",
   "ARGS",
+  "TURN",
+  "ROLL",
 ]);
 
 export function attrText(cmd: Command, key: string): string | undefined {
@@ -686,6 +689,7 @@ export class Workspace {
       for (const a of node.attrs ?? []) {
         const k = canonicalKey(a.key);
         const line = a.span?.line ?? node.span?.line ?? "?";
+        this.lintCalls(a.value, `${rel}:${line}`, at(a.span));
         if (closed && !names.has(k)) {
           this.report(
             `${rel}:${line}: ${shown} nu știe atributul «${a.key}» (știe: ${[...names].join(", ")})`,
@@ -755,6 +759,47 @@ export class Workspace {
         );
       if (node.emoji === E.state) this.lintField(node, rel);
       if (node.body) this.lintFile(node.body, file);
+    }
+  }
+
+  /** Apelurile de funcții dintr-o expresie: funcția există, câte argumente, notația zarurilor. */
+  private lintCalls(e: Expr, where: string, pos: Partial<Problem>): void {
+    if (typeof e !== "object" || e === null || isRef(e)) return;
+    if ("arg" in e) return this.lintCalls(e.arg, where, pos);
+    if ("left" in e) {
+      this.lintCalls(e.left, where, pos);
+      return this.lintCalls(e.right, where, pos);
+    }
+    for (const a of e.args) this.lintCalls(a, where, pos);
+    if (e.op !== "call") return;
+    const spec = this.language.func(e.name);
+    if (!spec) {
+      const all = this.language.allFunctions().map((f) => f.name);
+      this.report(
+        `${where}: ${e.name}() nu e o funcție (sunt: ${all.join(", ")}; zarurile și funcțiile tale se declară cu 🧱)`,
+        "error",
+        { ...pos, token: e.name },
+      );
+      return;
+    }
+    const min = spec.params.filter((p) => p.required).length;
+    const max = spec.variadic
+      ? Infinity
+      : spec.params.length + (spec.label ? 1 : 0);
+    if (e.args.length < min || e.args.length > max)
+      this.report(
+        `${where}: ${spec.name}(${spec.params.map((p) => p.name).join(", ")}${spec.label ? ", etichetă?" : ""}) primește ${min === max ? min : max === Infinity ? `cel puțin ${min}` : `${min}–${max}`} argumente, nu ${e.args.length}`,
+        "error",
+        { ...pos, token: e.name },
+      );
+    const notation = e.args[0];
+    if (spec.name === "roll" && typeof notation === "string") {
+      const bad = checkNotation(notation);
+      if (bad)
+        this.report(`${where}: roll("${notation}"): ${bad}`, "error", {
+          ...pos,
+          token: notation,
+        });
     }
   }
 
@@ -1102,7 +1147,8 @@ export class Workspace {
     for (const a of attrs) {
       const k = canonicalKey(a.key);
       // key: cheia rândului (sau agentul din for:), mereu citibilă cu @ARGS::@KEY
-      const name = params.length && k !== "key" ? names.get(k) : k;
+      const name =
+        params.length && k !== "key" && k !== "item" ? names.get(k) : k;
       if (name !== undefined) values.set(name, a.value);
       else if (strict)
         this.report(`${where}: ${title} nu are parametrul «${a.key}»`);

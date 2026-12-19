@@ -64,6 +64,7 @@ const NOT_FACETS = () =>
     E.table,
     E.row,
     E.param,
+    "🎯",
     E.paper,
     E.concept,
     E.agent,
@@ -175,6 +176,8 @@ export function membersOf(ws: Workspace, cmd: Command): Member[] {
         add({ name: a.key, kind: "column", value: a.value });
   } else {
     for (const m of ownFields(ws, cmd)) add(m);
+    // o fațetă cu schemă: câmpurile ei de stare (📌 în 🧱 facet:)
+    for (const m of ws.language.facet(cmd.emoji)?.fields ?? []) add(m);
     const struct = structOf(ws, cmd);
     if (struct) for (const m of fieldsOf(ws, struct)) add(m);
     for (const a of cmd.attrs ?? []) {

@@ -117,7 +117,15 @@ function commandLines(
 // ── Valori și expresii ────────────────────────────────────────────────────
 
 /** Precedența operatorilor, ca parantezele să apară doar unde sunt necesare. */
-const PRECEDENCE = { or: 1, and: 2, not: 3, compare: 4, value: 5 };
+const PRECEDENCE = {
+  or: 1,
+  and: 2,
+  not: 3,
+  compare: 4,
+  sum: 5,
+  product: 6,
+  value: 7,
+};
 
 /** Scrie o expresie; `min` e precedența minimă cerută de părinte. */
 export function expr(e: Expr, indent = "", min = 0): string {
@@ -133,6 +141,18 @@ export function expr(e: Expr, indent = "", min = 0): string {
     case "not":
       prec = PRECEDENCE.not;
       text = `not ${expr(e.arg, indent, prec)}`;
+      break;
+    case "call":
+      prec = PRECEDENCE.value;
+      text = `${e.name}(${e.args.map((a) => expr(a, indent)).join(", ")})`;
+      break;
+    case "+":
+    case "-":
+    case "*":
+    case "/":
+      // la stânga merge și aceeași precedență (a - b - c), la dreapta nu (a - (b - c))
+      prec = e.op === "+" || e.op === "-" ? PRECEDENCE.sum : PRECEDENCE.product;
+      text = `${expr(e.left, indent, prec)} ${e.op} ${expr(e.right, indent, prec + 1)}`;
       break;
     default:
       prec = PRECEDENCE.compare;

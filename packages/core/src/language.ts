@@ -23,7 +23,8 @@ import {
   type SymbolSpec,
   type Value,
 } from "@genesis/kn-dsl";
-import { STRUCT, textOf } from "./members.ts";
+import { checkNotation, checkRule, type DiceRule } from "./dice.ts";
+import { STRUCT, textOf, type FieldType, type Member } from "./members.ts";
 import { attrText, commandsOf, E } from "./workspace.ts";
 
 /** Felurile unei scheme `🧱`, după prima ei cheie. */
@@ -64,12 +65,77 @@ export interface FacetSchema {
   doc: string;
   attrs: AttrSpec[];
   data?: DataSpec;
+  /** Câmpurile de stare ale fiecărei fațete de felul acesta (`📌` în schemă). */
+  fields: FacetField[];
   /** Atributul care dă numele fațetei pentru `::@` (`name: "type"`). */
   nameAttr?: string;
   symbol?: string;
   strict: boolean;
   cmd: Command;
 }
+
+/** Un câmp de stare al unei fațete: `📌(set: "READY_AT", value: 0)` în schemă. */
+export type FacetField = Member & { kind: "field" };
+
+/** O funcție din expresii: a limbajului (`roll`, `max`), un zar sau una din workspace. */
+export interface FunctionSpec {
+  name: string;
+  doc: string;
+  params: AttrSpec[];
+  /** Primește oricâte argumente (`max(a, b, c)`). */
+  variadic?: boolean;
+  /** Un argument în plus, opțional, la final: eticheta aruncării. */
+  label?: boolean;
+  kind: "builtin" | "dice" | "function";
+  /** Zarul: notația (cu `{n}` / `N` pentru parametri) și regulile `🎯`. */
+  dice?: { roll: string; rules: DiceRule[] };
+  cmd?: Command;
+}
+
+/** Funcțiile limbajului. */
+export const BUILTIN_FUNCTIONS: readonly FunctionSpec[] = [
+  {
+    name: "roll",
+    doc: "aruncă zarurile din notație: 1d20+4, 2d20kh1, 4d6kh3, 1d10!, 6d6>=5, 4dF",
+    params: [
+      { name: "notation", type: "text", required: true, doc: "notația" },
+    ],
+    label: true,
+    kind: "builtin",
+  },
+  {
+    name: "min",
+    doc: "cea mai mică valoare",
+    params: [{ name: "a", type: "number", required: true }],
+    variadic: true,
+    kind: "builtin",
+  },
+  {
+    name: "max",
+    doc: "cea mai mare valoare",
+    params: [{ name: "a", type: "number", required: true }],
+    variadic: true,
+    kind: "builtin",
+  },
+  {
+    name: "floor",
+    doc: "partea întreagă (în jos)",
+    params: [{ name: "x", type: "number", required: true }],
+    kind: "builtin",
+  },
+  {
+    name: "count",
+    doc: "câte valori are o listă",
+    params: [{ name: "list", type: "list", required: true }],
+    kind: "builtin",
+  },
+  {
+    name: "random",
+    doc: "o valoare la întâmplare dintr-o listă (cu generatorul zarurilor)",
+    params: [{ name: "list", type: "list", required: true }],
+    kind: "builtin",
+  },
+];
 
 /** O operație `🧬` proprie, cu schema ei. */
 export interface OpSchema extends OpSpec {
@@ -101,6 +167,8 @@ export function bareEmoji(emoji: string): string {
 export class Language {
   readonly facets = new Map<string, FacetSchema>();
   readonly ops = new Map<string, OpSchema>();
+  /** Funcțiile din workspace (zaruri, funcții), după nume fără majuscule. */
+  readonly functions = new Map<string, FunctionSpec>();
   readonly problems: SchemaProblem[] = [];
 
   /** Schemele din comenzile date (tot arborele: `children` dă corpul și importurile). */
@@ -145,6 +213,90 @@ export class Language {
     }
     if (kind === "facet") this.addFacet(cmd, body);
     else if (kind === "op") this.addOp(cmd, body);
+    else if (kind === "dice") this.addDice(cmd, body);
+  }
+
+  /** `🧱(dice: "verificare", roll: "1d10") { 🎯(on: 10, then: "+1d10", label: "critic") }` */
+  private addDice(cmd: Command, body: Node[]): void {
+    const name = attrText(cmd, "dice") ?? "";
+    if (!this.functionName(cmd, name, "dice")) return;
+    const notation = attrText(cmd, "roll");
+    if (notation === undefined) {
+      this.problem(
+        cmd,
+        `🧱(dice: "${name}") cere roll: (notația, ex. "1d20")`,
+        "dice",
+      );
+      return;
+    }
+    const params = this.params(cmd, body, false).attrs;
+    const short = attrText(cmd, "param");
+    if (short !== undefined && !params.some((p) => p.name === short))
+      params.push({
+        name: short,
+        type: "number",
+        required: true,
+        schema: true,
+      });
+    const bad = checkNotation(withParams(notation, params, () => 1));
+    if (bad) {
+      this.problem(cmd, `roll: "${notation}": ${bad}`, notation);
+      return;
+    }
+    const rules: DiceRule[] = [];
+    for (const r of commandsOf(body).filter(
+      (c) => c.emoji === TARGET && !c.step,
+    )) {
+      const on = getAttr(r, "on");
+      const then = attrText(r, "then") ?? "keep";
+      const label = attrText(r, "label");
+      if (typeof on !== "string" && typeof on !== "number") {
+        this.problem(r, `🎯 cere on: (o față: 10, ">=19")`, TARGET);
+        continue;
+      }
+      const rule: DiceRule = {
+        on,
+        then,
+        ...(label !== undefined && { label }),
+      };
+      const problem = checkRule(rule);
+      if (problem) this.problem(r, `🎯 ${problem}`, String(on));
+      else rules.push(rule);
+    }
+    this.functions.set(name.toLowerCase(), {
+      name,
+      doc: docOf(body) || `aruncă ${notation}`,
+      params,
+      label: true,
+      kind: "dice",
+      dice: { roll: notation, rules },
+      cmd,
+    });
+  }
+
+  /** Numele unei funcții noi: un identificator, nefolosit de limbaj sau de altă schemă. */
+  private functionName(cmd: Command, name: string, key: string): boolean {
+    if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name)) {
+      this.problem(
+        cmd,
+        `${key}: "${name}" trebuie să fie un nume de funcție (litere, cifre, _), ca să-l chemi: ${name || "nume"}()`,
+        name || key,
+      );
+      return false;
+    }
+    const low = name.toLowerCase();
+    if (
+      BUILTIN_FUNCTIONS.some((f) => f.name === low) ||
+      ["and", "or", "not", "has", "true", "false"].includes(low)
+    ) {
+      this.problem(cmd, `${name}() e o funcție a limbajului`, name);
+      return false;
+    }
+    if (this.functions.has(low)) {
+      this.problem(cmd, `${name}() are deja o schemă`, name);
+      return false;
+    }
+    return true;
   }
 
   /** Atributele declarate cu `📥(param:)` și lista `📥(data:)`. */
@@ -264,7 +416,26 @@ export class Language {
         nameAttr,
       );
     const symbol = attrText(cmd, "symbol");
+    const fields: FacetField[] = [];
+    for (const c of commandsOf(body).filter(
+      (c) => c.emoji === E.state && !c.step,
+    )) {
+      const set = attrText(c, "set");
+      if (!set) continue;
+      const type = attrText(c, "type") as FieldType | undefined;
+      const value =
+        getAttr(c, "value") ?? (type === "list" ? (c.data ?? []) : undefined);
+      fields.push({
+        name: set,
+        kind: "field",
+        cmd: c,
+        ...(value !== undefined && { value }),
+        ...(type && { type }),
+        from: name,
+      });
+    }
     this.facets.set(emoji, {
+      fields,
       emoji,
       display,
       name,
@@ -339,6 +510,19 @@ export class Language {
     ];
   }
 
+  /** O funcție după nume: a limbajului sau din workspace. */
+  func(name: string): FunctionSpec | undefined {
+    const low = name.toLowerCase();
+    return (
+      BUILTIN_FUNCTIONS.find((f) => f.name === low) ?? this.functions.get(low)
+    );
+  }
+
+  /** Toate funcțiile, pentru completare. */
+  allFunctions(): FunctionSpec[] {
+    return [...BUILTIN_FUNCTIONS, ...this.functions.values()];
+  }
+
   /** Toate operațiile cunoscute: ale limbajului și cele cu schemă. */
   allOps(): OpSpec[] {
     return [...OPS, ...this.ops.values()];
@@ -379,6 +563,31 @@ export class Language {
     });
     return [...own, ...SNIPPETS];
   }
+}
+
+/** Emoji-ul unei reguli de zar. */
+export const TARGET = "🎯";
+
+/**
+ * Notația unui zar cu parametri: `{n}` sau `N` lipit de `d` (`Nd6>=5`) devin valoarea
+ * parametrului `n`.
+ */
+export function withParams(
+  notation: string,
+  params: readonly AttrSpec[],
+  value: (name: string, i: number) => number,
+): string {
+  let out = notation;
+  params.forEach((p, i) => {
+    const v = String(value(p.name, i));
+    out = out
+      .replaceAll(`{${p.name}}`, v)
+      .replace(
+        new RegExp(`(?<![\\p{L}])${p.name.toUpperCase()}(?=d)`, "gu"),
+        v,
+      );
+  });
+  return out;
 }
 
 /** Titlul unei scheme, pentru mesaje. */

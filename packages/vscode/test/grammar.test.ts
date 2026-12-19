@@ -65,6 +65,18 @@ describe("gramatica TextMate (culorile)", () => {
     assert.equal(scope("# ramura"), "comment.line.number-sign.kn");
   });
 
+  it("funcțiile și aritmetica", async () => {
+    const tokens = await tokenizer();
+    const line = tokens(
+      '    📌(set: "ATAC", value: verificare("atac") + @SELF::@BONUS * 2)',
+    );
+    const scope = (text: string) => line.find(([t]) => t === text)?.[1];
+    assert.equal(scope("verificare"), "entity.name.function.kn");
+    assert.equal(scope("+"), "keyword.operator.arithmetic.kn");
+    assert.equal(scope("*"), "keyword.operator.arithmetic.kn");
+    assert.equal(scope("atac"), "string.quoted.double.kn");
+  });
+
   it("în: și structurile (🧱 🗂️ 🔹), fațetele și constantele", async () => {
     const tokens = await tokenizer();
     const write = tokens('🧬(op: "WRITE", în: @HABITAT, direct: true)');

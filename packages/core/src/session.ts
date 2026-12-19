@@ -14,6 +14,7 @@ import {
   type Program,
   type Value,
 } from "@genesis/kn-dsl";
+import { Rng } from "./dice.ts";
 import type { LlmProvider } from "./llm.ts";
 import type { StateValue } from "./prompt.ts";
 import { FIRST_CHAPTER, type JournalEntry, type Runtime } from "./runtime.ts";
@@ -59,8 +60,13 @@ export function sessionProgram(
   /** Rezumatul nou (de la summarizeSession); lipsă = cel cu care a fost reluată sesiunea. */
   summary = rt.summary,
 ): Program {
+  // starea unei fațete are cheia X::FAȚETA: se scrie ca lanț, @X::@FAȚETA
   const ref = (id: string): Value =>
-    ws.entities.has(id) || ws.agents.has(id) ? { ref: [id] } : id;
+    id.includes("::")
+      ? { ref: id.split("::") }
+      : ws.entities.has(id) || ws.agents.has(id)
+        ? { ref: [id] }
+        : id;
   const value = (v: Exclude<StateValue, StateValue[]>): Value =>
     typeof v === "string" && (ws.entities.has(v) || ws.agents.has(v))
       ? { ref: [v] }
@@ -166,6 +172,9 @@ export function sessionProgram(
     ["saved", now.toISOString()],
   ];
   if (place.habitat) attrs.push(["habitat", ref(place.habitat)]);
+  // tura și zarurile: o sesiune reluată aruncă mai departe exact ce ar fi aruncat
+  if (rt.turn) attrs.push(["turn", rt.turn]);
+  attrs.push(["seed", rt.rng.toString()]);
   if (place.agent) attrs.push(["agent", ref(place.agent)]);
 
   return {
@@ -305,12 +314,16 @@ export function restoreSession(
 
   for (const c of commandsOf(paper.body ?? [])) {
     if (c.emoji === E.state) {
-      const owner = refOf(getAttr(c, "target"));
+      const target = getAttr(c, "target");
+      const owner =
+        isRef(target) && target.ref.length > 1
+          ? target.ref.join("::")
+          : refOf(target);
       const key = attrText(c, "set");
       const list = attrText(c, "type") === "list";
       const v = list ? true : getAttr(c, "value");
       if (!owner || !key || v === undefined) continue;
-      if (!known(owner)) {
+      if (!known(owner.split("::")[0]!)) {
         problems.push(`@${owner} nu mai există: ${key} nu se reia`);
         continue;
       }
@@ -365,6 +378,10 @@ export function restoreSession(
     }
   }
   rt.settle();
+  const turn = getAttr(paper, "turn");
+  const seed = Rng.parse(attrText(paper, "seed") ?? "");
+  if (seed)
+    rt.setClock({ turn: typeof turn === "number" ? turn : 0, rng: seed });
 
   const habitat = refOf(getAttr(paper, "habitat"));
   const agent = refOf(getAttr(paper, "agent"));

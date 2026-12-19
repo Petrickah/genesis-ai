@@ -54,13 +54,9 @@ export const write: OpHandler = async (ctx, args) => {
   const fixed =
     args.group === undefined
       ? undefined
-      : groups.findIndex(
-          (g) => g.id === String(args.group).replace(/^@/, ""),
-        );
+      : groups.findIndex((g) => g.id === String(args.group).replace(/^@/, ""));
   if (fixed === -1) {
-    ctx.log(
-      `✍️ WRITE: grupul ${String(args.group)} nu e în memorie`,
-    );
+    ctx.log(`✍️ WRITE: grupul ${String(args.group)} nu e în memorie`);
     return "failure";
   }
   const what =

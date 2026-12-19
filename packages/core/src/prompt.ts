@@ -58,6 +58,8 @@ export interface PromptInput {
   summary?: string;
   /** Biletele primite de la alți agenți (`💬(type: "Note")`). */
   notes?: { from: string; text: string }[];
+  /** Ce a decis harness-ul acum: aruncări de zaruri, schimbări de stare. */
+  mechanics?: string[];
 }
 
 /** Cât text dintr-un .md intră în blocul de date. */
@@ -179,6 +181,12 @@ export function buildPrompt(p: PromptInput): string {
           "Pe scurt, ce s-a întâmplat înainte (Date.summary): ține cont de asta.",
         ]
       : []),
+    // zarurile și consecințele le decid regulile, nu modelul
+    ...(p.mechanics?.length
+      ? [
+          "Ce s-a decis acum după reguli (Date.mechanics: aruncări de zaruri, schimbări) e adevărat: povestește-l, nu-l schimba și nu arunca alte zaruri.",
+        ]
+      : []),
     // când răspunde utilizatorului, Date.memory e una dintre sursele din pastLine
     ...(p.memory?.length && p.to.kind !== "user"
       ? [
@@ -210,6 +218,7 @@ export function buildPrompt(p: PromptInput): string {
   if (p.summary) data.summary = p.summary;
   if (p.memory?.length) data.memory = p.memory;
   if (p.notes?.length) data.notes = p.notes;
+  if (p.mechanics?.length) data.mechanics = p.mechanics;
   if (Object.keys(p.state).length) data.state = p.state;
   if (p.event) data.event = p.event;
   if (p.scene) data.scene = p.scene;

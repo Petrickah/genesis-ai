@@ -177,6 +177,8 @@ export class Session {
       ...(this.matchModel && { matchModel: this.matchModel }),
     });
     rt.habitat = this.habitat?.id;
+    // aceeași tură și aceleași zaruri ca sesiunea: simularea le consumă pe o copie
+    rt.setClock(this.runtime.clock());
     const problems = [...ws.problems];
     if (this.runtime.journal.length) {
       const paper = sessionProgram(

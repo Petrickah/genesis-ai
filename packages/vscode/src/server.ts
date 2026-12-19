@@ -143,6 +143,7 @@ const KIND: Record<CompletionKind, CompletionItemKind> = {
   param: CompletionItemKind.TypeParameter,
   event: CompletionItemKind.Event,
   op: CompletionItemKind.Method,
+  function: CompletionItemKind.Function,
   value: CompletionItemKind.Value,
 };
 
@@ -159,7 +160,7 @@ connection.onCompletion(async ({ textDocument, position }) => {
       sortText: c.sort,
       filterText: c.label,
       insertTextFormat:
-        c.kind === "command"
+        c.kind === "command" || c.snippet
           ? InsertTextFormat.Snippet
           : InsertTextFormat.PlainText,
       textEdit: {
