@@ -1231,6 +1231,16 @@ atunci”, „Trigger”) și o propunere:
 
 Propunerea e o ghicire după tipare; mută rândurile dintr-un tabel în altul unde greșește.
 
+**Ce seamănă, de unit.** La final, inventarul are secțiunea „Seamănă”: perechile de notițe care
+spun același lucru, chiar cu nume diferite. *Text comun* măsoară frazele de cinci cuvinte
+comune (versiuni ale aceluiași document, copieri); *subiect* măsoară cuvintele rare comune
+(TF-IDF), deci prinde și ce e spus altfel. *Versiuni* (cam aceeași mărime) se unesc; *cuprins*
+(o fișă copiată întreagă într-un monolit) nu. Fiecare pereche are comanda de merge:
+`code --diff "stânga.md" "dreapta.md"`. VS Code le arată una lângă alta; în dreapta e notița
+pe care o păstrezi, iar săgeata din dreptul unui bloc îl aduce din stânga. Ce nu aduci nu
+intră, ca la git. Un text rescris complet, fără cuvinte rare comune, nu e prins: pentru el ar
+trebui un LLM.
+
 **Apoi scheletele.**
 
 Un vault vechi de `.md` nu se rescrie de mână. `genesis split <fișier.md | dosar>…` face, fără
@@ -1252,6 +1262,39 @@ Ce rămâne de făcut e partea de judecată: în fiecare `.kn`, un `📝` de un 
 conceptele care contează, ștergi `🧠`-urile de care nu ai nevoie (secțiunea lor rămâne atunci
 în textul `📄`-ului), apoi legi fișierul dintr-un habitat (`📄(paper: "…", file: "x.kn")` sau
 `/index add x.kn`) și rulezi `genesis check`.
+
+#### Din proză în KN
+
+O notiță veche e proză. Ca s-o transformi în comportament, citești fiecare frază și te întrebi
+ce fel de frază e. Cele mai multe intră într-unul din tiparele de mai jos; ce nu intră
+(istorie, motivări, „pentru că…”) rămâne text în `.md`, unde agentul îl găsește cu `RECALL`.
+
+| În text scrie…                                                | În KN                                                                 |
+| ------------------------------------------------------------- | --------------------------------------------------------------------- |
+| „Când utilizatorul X, fă Y” · „Dacă X, atunci Y”              | un rând de tabel: `🔹(key: @K, signal: "X", reply: "Y")`, chemat cu `@FRG(each: @TABEL)` |
+| „Întotdeauna…” · „Niciodată…” · „Nu…” (oricând, fără condiție) | `⚖️(intent: "Nume") [ "regula" ]` în agent: intră în prompt ca principiu |
+| „Ești / rolul tău / tonul / vocea”                            | `👤(agent:)` cu `📝[ "cine e" ]` și `🧩(stance: "atitudine") [ "trăsături" ]` |
+| „X înseamnă / este…” (o definiție, un fapt)                   | `🧠(concept: "X")` cu un `📝` de un rând; textul lung, în secțiunea din `.md` |
+| un număr, o dată, un prag („din 2017”, „16–24 ore”)           | `📌(set: "CÂMP", value: …)` în conceptul sau fișa la care ține        |
+| „Se activează când…” · „doar dacă…”                           | `⚓️(condition: @INPUT ≈ "…")` într-un `🔀(on: "INPUT")`, sau `condition:` pe câmpuri |
+| „Pașii: 1… 2… 3…” (o procedură)                               | `📑(fragment:)` cu pașii `➡️`, chemat cu `➡️ @FRG`                    |
+| „Pentru fiecare membru / rând…”                               | `@FRG(each: @TABEL)`                                                   |
+| „Formatul / șablonul unei fișe”                               | `🧱(struct: "…")` cu câmpurile `📌`, iar fișele îl au ca `type:`      |
+| „X derivă din / depinde de / e guvernat de Y”                 | `🔗(type: "Derivat din") [ @Y ]`                                       |
+| „Ține minte / notează…”                                       | `🧬(op: "WRITE", …)` (§7)                                              |
+
+Exemplu: din „Când utilizatorul spune că e obosit, odihna vine înaintea strategiei. Nu
+presupune că e gata doar pentru că a deschis sesiunea așa.” ies un rând de tabel (prima frază,
+are condiție) și un principiu (a doua, e valabilă mereu):
+
+```kn
+🗂️(table: "Odihnă", id: @GEN_TBL_ODIHNA) {
+    🔹(key: @OBOSEALA, signal: "spune că e obosit sau epuizat", reply: "Odihna înaintea strategiei.")
+}
+👤(agent: "Asistent", id: @GEN_AGT_ASISTENT) {
+    ⚖️(intent: "Odihnă") [ "Nu presupune că e gata de strategie doar pentru că a deschis sesiunea așa." ]
+}
+```
 
 Exemplu complet: [`docs/examples/`](examples/), cu [`index.kn`](examples/index.kn) ca punct de pornire.
 Scenele din [`scenes/`](examples/scenes/) sunt rescrise după fișierele din proiectul vechi și

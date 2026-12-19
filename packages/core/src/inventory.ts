@@ -25,6 +25,20 @@ export interface NoteInfo {
   persona: number;
   proposal: Proposal;
   why: string;
+  /** Textul de după frontmatter (pentru asemănări); lipsește la cele excluse. */
+  text?: string;
+}
+
+/** Două notițe care spun același lucru: candidate la merge. */
+export interface SimilarPair {
+  /** Cea care rămâne: prima în ordinea dosarelor (sursa principală). */
+  keep: NoteInfo;
+  /** Cea din care aduci ce lipsește. */
+  other: NoteInfo;
+  /** Cât din textul celei mai scurte apare și în cealaltă (fraze de 5 cuvinte). */
+  shared: number;
+  /** Cât de apropiate sunt după cuvinte (TF-IDF, cosinus): același subiect, altfel spus. */
+  topic: number;
 }
 
 /** Fișierul cu excluderi din rădăcina workspace-ului: un tipar pe rând, `#` = comentariu. */
@@ -181,7 +195,12 @@ export async function inventory(
       const hash = createHash("sha1")
         .update(parseFrontmatter(text).body.trim())
         .digest("hex");
-      const info = { file, bytes, ...describeNote(text, rel) };
+      const info = {
+        file,
+        bytes,
+        ...describeNote(text, rel),
+        text: parseFrontmatter(text).body,
+      };
       const twin = seen.get(hash);
       if (twin) {
         out.push({
@@ -203,6 +222,81 @@ export async function inventory(
   return out;
 }
 
+/** Cuvintele unui text, fără markdown, diacritice și cuvinte de legătură. */
+function wordsOf(text: string): string[] {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/\[\[([^\]|]*)(\|[^\]]*)?\]\]/g, "$1")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 3 && !STOP.has(w));
+}
+
+const STOP = new Set(
+  "the and for with that this are was not you your from have has but can will its into who which what when than then they them their also cum care din pentru este sunt sau mai fie fost lui iar dar cei cel cea ale unei unui prin dupa intre catre acest aceasta asta fara doar foarte tot toate".split(
+    " ",
+  ),
+);
+
+/**
+ * Perechile de notițe care spun același lucru, fără LLM: fraze comune (text copiat sau
+ * versiuni ale aceluiași document) sau aceleași cuvinte rare (același subiect, altfel
+ * spus). Notițele foarte scurte (sub 40 de cuvinte) nu intră: le-ar potrivi orice.
+ */
+export function similarPairs(
+  notes: readonly NoteInfo[],
+  min = { shared: 0.3, topic: 0.6 },
+): SimilarPair[] {
+  const docs = notes
+    .filter(
+      (n) =>
+        n.text &&
+        (n.proposal === "funcționalitate" || n.proposal === "conținut"),
+    )
+    .map((n) => ({ note: n, words: wordsOf(n.text!) }))
+    .filter((d) => d.words.length >= 40);
+  const shingles = docs.map((d) => {
+    const set = new Set<string>();
+    for (let i = 0; i + 5 <= d.words.length; i++)
+      set.add(d.words.slice(i, i + 5).join(" "));
+    return set;
+  });
+  // TF-IDF: un cuvânt din toate notițele nu spune nimic despre subiect
+  const df = new Map<string, number>();
+  for (const d of docs)
+    for (const w of new Set(d.words)) df.set(w, (df.get(w) ?? 0) + 1);
+  const vectors = docs.map((d) => {
+    const tf = new Map<string, number>();
+    for (const w of d.words) tf.set(w, (tf.get(w) ?? 0) + 1);
+    const v = new Map<string, number>();
+    let norm = 0;
+    for (const [w, c] of tf) {
+      const x = (1 + Math.log(c)) * Math.log(docs.length / df.get(w)!);
+      if (x <= 0) continue;
+      v.set(w, x);
+      norm += x * x;
+    }
+    return { v, norm: Math.sqrt(norm) || 1 };
+  });
+  const out: SimilarPair[] = [];
+  for (let i = 0; i < docs.length; i++)
+    for (let j = i + 1; j < docs.length; j++) {
+      const [a, b] = [shingles[i]!, shingles[j]!];
+      const [small, big] = a.size <= b.size ? [a, b] : [b, a];
+      let common = 0;
+      for (const s of small) if (big.has(s)) common++;
+      const shared = small.size ? common / small.size : 0;
+      const [va, vb] = [vectors[i]!, vectors[j]!];
+      let dot = 0;
+      for (const [w, x] of va.v) dot += x * (vb.v.get(w) ?? 0);
+      const topic = dot / (va.norm * vb.norm);
+      if (shared >= min.shared || topic >= min.topic)
+        out.push({ keep: docs[i]!.note, other: docs[j]!.note, shared, topic });
+    }
+  return out.sort((x, y) => y.shared + y.topic - (x.shared + x.topic));
+}
+
 const ORDER: Proposal[] = ["funcționalitate", "conținut", "dublură", "exclus"];
 
 const HELP: Record<Proposal, string> = {
@@ -215,7 +309,11 @@ const HELP: Record<Proposal, string> = {
 };
 
 /** Raportul, ca markdown: rezumat, apoi câte un tabel pe propunere, pe dosare. */
-export function inventoryReport(notes: NoteInfo[], title: string): string {
+export function inventoryReport(
+  notes: NoteInfo[],
+  title: string,
+  pairs: readonly SimilarPair[] = [],
+): string {
   const kb = (b: number) => Math.max(1, Math.round(b / 1024));
   const out = [
     `# Inventar: ${title}`,
@@ -238,6 +336,36 @@ export function inventoryReport(notes: NoteInfo[], title: string): string {
     for (const n of these)
       out.push(
         `| ${n.rel.replace(/\|/g, "\\|")} | ${kb(n.bytes)} | ${n.type ?? ""} | ${n.sections || ""} | ${n.rules || ""} | ${n.why.replace(/\|/g, "\\|")} |`,
+      );
+  }
+  if (pairs.length) {
+    const pct = (x: number) => `${Math.round(x * 100)}%`;
+    const kind = (p: SimilarPair) => {
+      const [a, b] = [p.keep.bytes, p.other.bytes].sort((x, y) => x - y);
+      return b! > a! * 2 && p.shared >= 0.6 ? "cuprins" : "versiuni";
+    };
+    const q = (p: string) => `"${p.replace(/"/g, '\\"')}"`;
+    out.push(
+      "",
+      `## Seamănă (${pairs.length} perechi)`,
+      "",
+      "Notițe care spun același lucru, chiar cu alt nume. **Text comun**: cât din cea mai scurtă",
+      "apare și în cealaltă (versiuni, copieri). **Subiect**: aceleași cuvinte rare, altfel spuse.",
+      "",
+      "Merge, ca la git: rulează comanda din rădăcina workspace-ului. VS Code le pune una lângă",
+      "alta: în dreapta e cea pe care o păstrezi; săgeata dintre ele aduce un bloc din stânga.",
+      "Ce nu aduci nu intră. Salvează, apoi șterge (sau mută în `archive/`) fișierul din stânga.",
+      "",
+      "**Fel**: *versiuni* = cam aceeași mărime, merge-ul are rost; *cuprins* = cea mică stă aproape",
+      "întreagă în cea mare (o fișă copiată într-un monolit): păstrezi fișa, iar din monolit nu",
+      "aduci nimic.",
+      "",
+      "| Fel | Păstrezi (dreapta) | Aduci din (stânga) | Text comun | Subiect | Comanda |",
+      "| --- | --- | --- | --: | --: | --- |",
+    );
+    for (const p of pairs)
+      out.push(
+        `| ${kind(p)} | ${p.keep.rel.replace(/\|/g, "\\|")} | ${p.other.rel.replace(/\|/g, "\\|")} | ${pct(p.shared)} | ${pct(p.topic)} | \`code --diff ${q(p.other.rel)} ${q(p.keep.rel)}\` |`,
       );
   }
   return `${out.join("\n")}\n`;

@@ -8,6 +8,7 @@ import {
   createProvider,
   inventory,
   inventoryReport,
+  similarPairs,
   isWorkspace,
   loadWorkspace,
   readIgnore,
@@ -154,6 +155,7 @@ async function main(argv: string[]): Promise<void> {
       base: root,
       ignore: readIgnore(root),
     });
+    const pairs = similarPairs(notes);
     const out = resolve(
       cwd,
       values.out ?? join(root, "drafts", "_inventar.md"),
@@ -164,11 +166,12 @@ async function main(argv: string[]): Promise<void> {
       inventoryReport(
         notes,
         dirs.map((d) => relative(root, d) || d).join(", "),
+        pairs,
       ),
     );
     const count = (p: string) => notes.filter((n) => n.proposal === p).length;
     console.log(
-      `${notes.length} notițe: ${count("funcționalitate")} funcționalitate, ${count("conținut")} conținut, ${count("dublură")} dubluri, ${count("exclus")} excluse.`,
+      `${notes.length} notițe: ${count("funcționalitate")} funcționalitate, ${count("conținut")} conținut, ${count("dublură")} dubluri, ${count("exclus")} excluse; ${pairs.length} perechi care seamănă.`,
     );
     console.log(chalk.green(`Inventarul: ${relative(cwd, out) || out}`));
     return;

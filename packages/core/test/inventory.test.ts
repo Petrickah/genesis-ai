@@ -3,7 +3,12 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
-import { ignored, inventory, inventoryReport } from "../src/index.ts";
+import {
+  ignored,
+  inventory,
+  inventoryReport,
+  similarPairs,
+} from "../src/index.ts";
 
 function tree(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "genesis-inventory-"));
@@ -28,6 +33,38 @@ describe("genesis inventory: ce e funcționalitate și ce e conținut, fără LL
     assert.ok(ignored("a/07_SECRET/x.md", ["07_SECRET"]));
     assert.ok(ignored("a/b/Factura_12.md", ["Factura_*.md"]));
     assert.ok(!ignored("a/b/Factura.md", ["Factura_*.md"]));
+  });
+
+  it("seamănă: versiuni cu alt nume, fișă cuprinsă într-un monolit", async () => {
+    const words = (seed: string, n: number) =>
+      Array.from({ length: n }, (_, i) => `${seed}${(i * 7919) % 997}`).join(
+        " ",
+      );
+    const porti = `# Porți\n\n${words("poarta", 120)}\n`;
+    const storm = `# Storm\n\n${words("furtuna", 60)}\n`;
+    const root = tree({
+      "a/porti.md": porti,
+      "b/gates-v2.md": `${porti}\n## Nou\n\nUn paragraf adăugat în versiunea doi.\n`,
+      "a/storm.md": storm,
+      "b/monolit.md": `# Monolit\n\n${storm}\n${words("arakko", 300)}\n`,
+      "a/altceva.md": `# Altceva\n\n${words("cerebro", 80)}\n`,
+    });
+    const notes = await inventory([join(root, "a"), join(root, "b")], {
+      base: root,
+    });
+    const pairs = similarPairs(notes);
+    const names = pairs.map((p) => `${p.keep.rel} ~ ${p.other.rel}`).sort();
+    assert.deepEqual(names, [
+      "a/porti.md ~ b/gates-v2.md",
+      "a/storm.md ~ b/monolit.md",
+    ]);
+    const report = inventoryReport(notes, "test", pairs);
+    assert.match(
+      report,
+      /\| versiuni \| a\/porti\.md \| b\/gates-v2\.md \| 100% \|/,
+    );
+    assert.match(report, /\| cuprins \| a\/storm\.md \| b\/monolit\.md \|/);
+    assert.match(report, /`code --diff "b\/gates-v2\.md" "a\/porti\.md"`/);
   });
 
   it("propune, găsește dublurile și respectă excluderile", async () => {
