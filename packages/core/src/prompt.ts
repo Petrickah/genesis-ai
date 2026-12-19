@@ -18,6 +18,7 @@ import {
   attrText,
   commandsOf,
   E,
+  facetView,
   humanize,
   isTemplateFragment,
   show,
@@ -295,7 +296,7 @@ const IDENTITY: Record<string, Template> = {
 function identityLine(cmd: Command, ws: Workspace): string | null {
   if (isRule(cmd)) return null;
   const schema = ws.language.facet(cmd.emoji);
-  if (schema) return schemaText(cmd, schema);
+  if (schema) return schemaText(cmd, schema, ws);
   const template = IDENTITY[cmd.emoji];
   return template ? template(cmd, ws) : generic(cmd);
 }
@@ -303,14 +304,24 @@ function identityLine(cmd: Command, ws: Workspace): string | null {
 /** O fațetă: cu sensul din schema ei, dacă are; altfel forma generică. */
 function facetLine(cmd: Command, ws?: Workspace): string {
   const schema = ws?.language.facet(cmd.emoji);
-  return schema ? schemaText(cmd, schema) : generic(cmd);
+  return schema ? schemaText(cmd, schema, ws) : generic(cmd);
 }
 
 /**
  * O fațetă cu schemă, cu sensul ei: „Abilitate „Utility” (folositoare în afara luptei;
  * status: READY — gata de folosit). Instrucțiune: Combaterea plictiselii.”
  */
-function schemaText(cmd: Command, f: FacetSchema): string {
+function schemaText(cmd: Command, f: FacetSchema, ws?: Workspace): string {
+  // codul fațetei poate spune singur cum apare (export { text })
+  const custom = f.file && ws?.modules.hooks(f.file, f.name)?.text;
+  if (custom) {
+    try {
+      const out = custom(facetView(cmd));
+      if (typeof out === "string" && out.trim()) return out.trim();
+    } catch {
+      // un text greșit nu oprește promptul: rămâne forma din schemă
+    }
+  }
   const meaning = (key: string, v: Value) =>
     f.attrs.find((x) => x.name === key)?.docs?.[plain(v)];
   const named = f.nameAttr ? getAttr(cmd, f.nameAttr) : undefined;

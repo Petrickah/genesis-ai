@@ -27,7 +27,7 @@ import {
   type DiceRule,
   type RngState,
 } from "./dice.ts";
-import { withParams } from "./language.ts";
+import { withParams, type FunctionSpec } from "./language.ts";
 import {
   facetName,
   memberKey,
@@ -162,6 +162,32 @@ export interface OpContext {
   llm: LlmProvider;
   model: string;
   log(text: string): void;
+  /** Tura (`@TURN`). */
+  turn: number;
+  /** Aruncă zaruri (notația generică), ca `roll()`: în trace, în jurnal și în fapte. */
+  roll(notation: string, label?: string): number | undefined;
+  /** O față a unui zar, din generatorul cu seed (fără să apară ca aruncare). */
+  die(sides: number): number;
+  /** O fațetă, după lanț (`@X::@UTILITY`): atributele, datele și starea ei. */
+  facet(ref: string): FacetHandle | undefined;
+  /** Un fapt pentru LLM, în `Date.mechanics` (ca o aruncare sau o schimbare). */
+  mechanic(text: string): void;
+}
+
+/** O fațetă, cum o primește codul ei (`run(ctx, facet)`). */
+export interface FacetHandle {
+  /** Numele, ca după `::@` (`UTILITY`). */
+  name: string;
+  emoji: string;
+  /** Atributele, evaluate (după numele canonic). */
+  args: Record<string, StateValue>;
+  /** Lista dintre `[ ]`. */
+  data: StateValue[];
+  /** Cheia stării ei (`X::UTILITY`), dacă e într-o intrare cu id. */
+  owner: string | undefined;
+  /** Un câmp de stare (din schema ei: `📌` în 🧱 facet:). */
+  get(key: string): StateValue | undefined;
+  set(key: string, value: StateValue): Promise<void>;
 }
 
 export type OpHandler = (
@@ -487,6 +513,7 @@ export class Runtime {
 
   /** Pornire (§5.2): comenzile de top cu `➡️` din `index.kn`. */
   async start(): Promise<RunResult> {
+    await this.ws.loadCode();
     const run = newRun("", "START", "pornire", this.journal, this.chapter);
     const status = await this.steps(this.ws.body, {
       run,
@@ -498,6 +525,7 @@ export class Runtime {
 
   /** Un mesaj din consolă: evenimentul `INPUT`, trimis agentului activ. */
   async input(agent: Agent, text: string): Promise<RunResult> {
+    await this.ws.loadCode();
     this.turn++;
     const run = newRun(text, "INPUT", "consolă", this.journal, this.chapter);
     run.addressee = agent;
@@ -533,6 +561,7 @@ export class Runtime {
   /** Rulează un agent (pașii lui) sau un 📄/📑 (pașii din corp). */
   /** `/run`: o scenă, un fragment sau un agent; `input` e `@INPUT` (implicit gol). */
   async run(target: Agent | Entity, input = ""): Promise<RunResult> {
+    await this.ws.loadCode();
     this.turn++;
     const scene = target instanceof Agent ? target.name : titleOf(target.cmd);
     const run = newRun(input, "RUN", scene, this.journal, this.chapter);
@@ -725,6 +754,9 @@ export class Runtime {
       case E.anchor:
         return this.react(cmd, ctx);
       default:
+        // o fațetă cu cod (🧱 facet:, file:): ➡️ 🩺(...) o rulează
+        if (this.ws.language.facet(cmd.emoji)?.file)
+          return this.runFacet(cmd, undefined, ctx);
         this.log(ctx, `${cmd.emoji} ${titleOf(cmd)} (fațetă: nimic de rulat)`);
         return "success";
     }
@@ -782,6 +814,16 @@ export class Runtime {
           status = "failure";
       }
       return status;
+    }
+    // ➡️ @X::@FAȚETA: o fațetă cu cod, din intrarea ei
+    if (node.target.ref.length > 1 && !node.args?.length) {
+      const [head = "", ...path] = node.target.ref;
+      const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
+      const found = this.ws.isTable(owner)
+        ? undefined
+        : this.member(owner, path, ctx);
+      if (found?.cmd && this.ws.language.facet(found.cmd.emoji)?.file)
+        return this.runFacet(found.cmd, found.owner, ctx);
     }
     const id = node.target.ref.at(-1)!;
     const entity = this.ws.entities.get(id);
@@ -1714,7 +1756,14 @@ export class Runtime {
       const v = this.evaluate(a.value, ctx);
       if (v !== undefined) args[k] = v;
     }
-    const handler = ops.get(name) ?? (await this.loadOp(name, ctx));
+    const own = this.ws.language.ops.get(name);
+    const handler =
+      ops.get(name) ??
+      (own?.file
+        ? (this.ws.modules.hooks(own.file, attrText(own.cmd, "op") ?? name)
+            ?.run as OpHandler | undefined)
+        : undefined) ??
+      (await this.loadOp(name, ctx));
     if (!handler) {
       this.log(ctx, `🧬 ${name} (fără handler: pas narativ)`);
       return "success";
@@ -1832,6 +1881,22 @@ export class Runtime {
       llm: this.llm,
       model: ctx.self?.model ?? this.defaultModel,
       log: (text) => this.log(ctx, `  ${text}`),
+      turn: this.turn,
+      roll: (notation, label) => this.throwDice(notation, [], label, ctx),
+      die: (sides) => this.rng.die(sides),
+      facet: (ref) => {
+        const [head = "", ...path] = ref.replace(/^@/, "").split(/::@?/);
+        const owner =
+          head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
+        const found = path.length ? this.member(owner, path, ctx) : undefined;
+        return found?.cmd && found.found?.kind === "facet"
+          ? this.facetHandle(found.cmd, found.owner, ctx)
+          : undefined;
+      },
+      mechanic: (text) => {
+        ctx.run.mechanics.push(text);
+        this.log(ctx, `  ${text}`);
+      },
     };
   }
 
@@ -1994,7 +2059,8 @@ export class Runtime {
       .flatMap((v) => (Array.isArray(v) ? v : [v]))
       .map(Number)
       .filter((n) => !Number.isNaN(n));
-    if (spec.kind === "dice" && spec.dice) {
+    if (spec.file) return this.callCode(spec, values, ctx);
+    if (spec.kind === "dice" && spec.dice?.roll) {
       const n = spec.params.length;
       const notation = withParams(spec.dice.roll, spec.params, (_, i) =>
         Number(values[i] ?? 0),
@@ -2040,7 +2106,76 @@ export class Runtime {
     return undefined;
   }
 
+  /**
+   * O funcție sau un zar din codul workspace-ului. În expresii, funcția e sincronă; un
+   * zar primește `ctx.die(fețe)` și întoarce un număr sau `{ total, faces, tags }`.
+   */
+  private callCode(
+    spec: FunctionSpec,
+    values: (StateValue | undefined)[],
+    ctx: Ctx,
+  ): StateValue | undefined {
+    const file = spec.file!;
+    const run = this.ws.modules.hooks(file, spec.name)?.run;
+    if (!run) {
+      const error = this.ws.modules.errors.get(file);
+      this.log(
+        ctx,
+        `⚠ ${spec.name}(): ${this.ws.rel(file)} nu are exportul (sau nu s-a încărcat${error ? `: ${error}` : ""})`,
+      );
+      return undefined;
+    }
+    const faces: number[] = [];
+    const api = {
+      ...this.opContext(ctx),
+      die: (sides: number) => {
+        const f = this.rng.die(sides);
+        faces.push(f);
+        return f;
+      },
+    };
+    let out: unknown;
+    try {
+      out = run(api, ...values);
+    } catch (err) {
+      this.log(ctx, `⚠ ${spec.name}(): ${(err as Error).message}`);
+      return undefined;
+    }
+    if (out instanceof Promise) {
+      this.log(
+        ctx,
+        `⚠ ${spec.name}() e async; într-o expresie, funcția trebuie să întoarcă direct valoarea`,
+      );
+      return undefined;
+    }
+    if (spec.kind !== "dice") return toState(out);
+    const r =
+      typeof out === "number"
+        ? { total: out }
+        : (out as { total?: number; faces?: number[]; tags?: string[] });
+    if (typeof r?.total !== "number") {
+      this.log(ctx, `⚠ ${spec.name}(): un zar întoarce un număr sau { total }`);
+      return undefined;
+    }
+    const label = values[spec.params.length];
+    const name = label === undefined ? spec.name : String(label);
+    const shown = r.faces ?? faces;
+    const tags = r.tags ?? [];
+    return this.recordRoll(
+      {
+        notation: spec.name,
+        total: r.total,
+        faces: shown,
+        tags,
+        label: name,
+        text: `${name}: ${shown.join(", ")}${tags.length ? ` (${tags.join(", ")})` : ""} = ${r.total}`,
+      },
+      ctx,
+    );
+  }
+
   /** O aruncare: în trace, în jurnal și în faptele pentru LLM (`@ROLL` o ține minte). */
+
   private throwDice(
     notation: string,
     rules: readonly DiceRule[],
@@ -2054,6 +2189,10 @@ export class Runtime {
       this.log(ctx, `⚠ zaruri: ${(err as Error).message}`);
       return undefined;
     }
+    return this.recordRoll(r, ctx);
+  }
+
+  private recordRoll(r: DiceResult, ctx: Ctx): number {
     this.lastRoll = r;
     this.log(
       ctx,
@@ -2062,6 +2201,72 @@ export class Runtime {
     ctx.run.mechanics.push(`🎲 ${r.text}`);
     record(ctx.run, `🎲 ${r.text}`);
     return r.total;
+  }
+
+  /** O fațetă, cum o primește codul ei: atributele, datele și starea ei. */
+  private facetHandle(
+    cmd: Command,
+    owner: string | undefined,
+    ctx: Ctx,
+  ): FacetHandle {
+    const schema = this.ws.language.facet(cmd.emoji);
+    const args: Record<string, StateValue> = {};
+    for (const a of cmd.attrs ?? []) {
+      const v = this.evaluate(a.value, ctx);
+      if (v !== undefined) args[canonicalKey(a.key)] = v;
+    }
+    const field = (key: string) =>
+      schema?.fields.find((f) => memberKey(f.name) === memberKey(key))?.name ??
+      key;
+    return {
+      name: facetName(cmd, this.ws.language) ?? "",
+      emoji: cmd.emoji,
+      args,
+      data: (cmd.data ?? []).map((v) => this.evaluate(v, ctx) ?? ""),
+      owner,
+      get: (key: string): StateValue | undefined =>
+        owner ? this.state.get(owner)?.get(field(key)) : undefined,
+      set: async (key: string, value: StateValue): Promise<void> => {
+        if (!owner) return;
+        this.setVar(owner, field(key), value);
+        this.changed(ctx, owner, field(key), value, "  ");
+        await this.checkConditions(ctx.run);
+      },
+    };
+  }
+
+  /** `➡️ @X::@FAȚETA` sau `➡️ 🩺(...)`: codul fațetei, cu fațeta și starea ei. */
+  private async runFacet(
+    cmd: Command,
+    owner: string | undefined,
+    ctx: Ctx,
+  ): Promise<Status> {
+    const schema = this.ws.language.facet(cmd.emoji)!;
+    const file = schema.file!;
+    const name = facetName(cmd, this.ws.language);
+    const where =
+      owner ?? (ctx.scope && name ? `${ctx.scope}::${name}` : undefined);
+    const label = `${schema.display} ${schema.name}${name ? ` „${name}”` : ""}`;
+    const run = this.ws.modules.hooks(file, schema.name)?.run;
+    if (!run) {
+      const error = this.ws.modules.errors.get(file);
+      this.log(
+        ctx,
+        `⚠ ${label}: ${this.ws.rel(file)} nu are exportul (sau nu s-a încărcat${error ? `: ${error}` : ""})`,
+      );
+      return "failure";
+    }
+    let out: unknown;
+    try {
+      out = await run(this.opContext(ctx), this.facetHandle(cmd, where, ctx));
+    } catch (err) {
+      this.log(ctx, `⚠ ${label}: ${(err as Error).message}`);
+      return "failure";
+    }
+    const status: Status =
+      out === false || out === "failure" ? "failure" : "success";
+    this.log(ctx, `${label} ${mark(status)}`);
+    return status;
   }
 
   /** `@ROLL::@...`: ultima aruncare. */
@@ -2469,6 +2674,16 @@ function eventOf(rule: Command): string | undefined {
 }
 
 /** `@ID` dintr-o expresie (ultimul segment al unei căi). */
+/** Ce întoarce codul din workspace, ca valoare a limbajului. */
+function toState(v: unknown): StateValue | undefined {
+  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean")
+    return v;
+  if (Array.isArray(v))
+    return v.map(toState).filter((x): x is StateValue => x !== undefined);
+  if (v === null || v === undefined) return undefined;
+  return JSON.stringify(v);
+}
+
 function refId(e: Expr | undefined): string | undefined {
   return e !== undefined && isRef(e) ? e.ref.at(-1) : undefined;
 }

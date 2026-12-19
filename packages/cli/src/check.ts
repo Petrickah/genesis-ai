@@ -41,7 +41,7 @@ export async function check(
   const isFile = statSync(path).isFile();
   const root = findUp(isFile ? dirname(path) : path);
   if (!root) return undefined;
-  const ws = await loadWorkspace(root);
+  const ws = await loadWorkspace(root, { code: true });
   const only = isFile ? relative(root, path) : undefined;
   const shown = ws.issues.filter(
     (p) =>

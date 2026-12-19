@@ -62,7 +62,11 @@ export class Session {
     llm: LlmProvider,
     defaultModel: string,
   ): Promise<Session> {
-    return new Session(await loadWorkspace(root), llm, defaultModel);
+    return new Session(
+      await loadWorkspace(root, { code: true }),
+      llm,
+      defaultModel,
+    );
   }
 
   /** Habitatul și agentul activ, pentru o sesiune salvată. */
@@ -169,7 +173,7 @@ export class Session {
   async simulate(
     act: (ws: Workspace, rt: Runtime) => Promise<RunResult>,
   ): Promise<{ result: RunResult; ws: Workspace; problems: string[] }> {
-    const ws = await loadWorkspace(this.ws.root);
+    const ws = await loadWorkspace(this.ws.root, { code: true });
     const rt = new Runtime(ws, {
       llm: new DryRunProvider(),
       defaultModel: this.defaultModel,
@@ -209,7 +213,7 @@ export class Session {
     const snapshot = old.rt.journal.length
       ? sessionProgram(old.ws, old.rt, this.place(), "reload", new Date())
       : undefined;
-    this.ws = await loadWorkspace(this.ws.root);
+    this.ws = await loadWorkspace(this.ws.root, { code: true });
     this.runtime = this.createRuntime();
     this.habitat = (habitat && this.ws.habitats.get(habitat)) || null;
     this.agent = (agent && this.ws.agents.get(agent)) || null;

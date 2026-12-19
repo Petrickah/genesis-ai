@@ -257,7 +257,8 @@ cunoscut de interpretor. Celelalte nume ale lor le declari tu, în fragment:
 
 Orice comandă poate primi `file: "cale"`, relativ la fișierul `.kn`. Cu un `.md`, conținutul
 comenzii stă în fișierul markdown, iar comanda rămâne intrarea lui de index. Cu un `.kn` sau un
-dosar, comenzile de acolo sunt importate în corpul ei (§6).
+dosar, comenzile de acolo sunt importate în corpul ei (§6). Cu un `.ts`, doar pe un `🧱`, schema
+își ia codul din fișier (§5, „Cod din workspace”).
 
 ## 5. Execuție
 
@@ -966,6 +967,83 @@ vorbește după ea o primește ca fapt, împreună cu schimbările de stare din 
 cu valoarea în `@ARGS::@ITEM` (și în `@ARGS::@KEY`, ca la tabele). Când valoarea e un agent,
 fragmentul rulează cu vocea lui.
 
+#### Cod din workspace: `file:` cu un `.ts`
+
+Ce nu se poate scrie declarativ se scrie în TypeScript, lângă `.kn`, fără să atingi
+nucleul. Un `🧱` de fel `facet`, `op`, `function` sau `dice` primește `file: "reguli.ts"`, iar
+schema își caută codul după numele ei: întâi exact, apoi în camelCase, apoi `default`.
+`🧱(op: "SIGN_TREATY")` caută `SIGN_TREATY`, apoi `signTreaty`; `🧱(facet: "Abilitate")`
+caută `Abilitate`, apoi `abilitate`.
+
+```kn
+🧱(function: "modificator", file: "reguli.ts") { 📥(param: "scor", type: "number") }
+🧱(dice: "zar", file: "reguli.ts")
+🧱(facet: "Abilitate", emoji: "🩺", name: "type", file: "reguli.ts") {
+    📥(param: "type", required: true)
+    📥(param: "cooldown", type: "number")
+    📌(set: "READY_AT", value: 0)
+}
+🧱(op: "SIGN_TREATY", file: "reguli.ts") { 📥(param: "with", type: "ref", required: true) }
+```
+
+```ts
+// reguli.ts
+export function modificator(ctx, scor) {
+  return Math.floor((scor - 10) / 2); // în expresii: modificator(@SELF::@FOR)
+}
+
+export function zar(ctx) {
+  const a = ctx.die(6); // o față, din generatorul cu seed
+  const b = ctx.die(6);
+  return { total: a + b, faces: [a, b], tags: a === b ? ["dublă"] : [] };
+}
+
+export const abilitate = {
+  async run(ctx, facet) {
+    if (ctx.turn < (facet.get("READY_AT") ?? 0)) return "failure";
+    await facet.set("READY_AT", ctx.turn + Number(facet.args.cooldown ?? 1));
+    ctx.mechanic(`${facet.name} folosită`);
+    return "success";
+  },
+  check(facet) {
+    if (Number(facet.args.cooldown) > 10) return "cooldown: cel mult 10";
+  },
+  text(facet) {
+    return `Abilitatea ${facet.args.type}, o dată la ${facet.args.cooldown} ture.`;
+  },
+};
+
+export async function signTreaty(ctx, args) {
+  await ctx.set("TREATY", args.with);
+  return "success";
+}
+```
+
+Exportul e o funcție sau un obiect `{ run, check, text }`:
+
+| Schema | `run` primește | Întoarce |
+| ------ | -------------- | -------- |
+| `function:` | `(ctx, ...argumente)` | o valoare (număr, text, listă); sincron |
+| `dice:` | `(ctx, ...argumente)`, cu `ctx.die(fețe)` | `{ total, faces, tags }` sau un număr |
+| `op:` | `(ctx, atribute)`, ca `ops/<nume>.ts` | `"success"` sau `"failure"` |
+| `facet:` | `(ctx, facet)`, la `➡️ @X::@UTILITY` | `"success"` sau `"failure"` |
+
+- **`➡️ @X::@UTILITY`** rulează nodul fațetei, ca pe un fragment. O excepție sau `"failure"`
+  face pasul să eșueze, cu motivul în `/trace`. `facet` are `name`, `emoji`, `args` (atributele
+  evaluate), `data` (lista), `owner` și `get`/`set` pentru starea ei.
+- **`check(facet)`** rulează la `genesis check` pe fiecare fațetă de felul ei. Un text (sau o
+  listă de texte) devine eroare la poziția fațetei.
+- **`text(facet)`** schimbă felul în care fațeta apare în prompt.
+- Pe lângă `ctx`-ul operațiilor (§7), codul mai primește `turn` (`@TURN`), `roll(notație,
+  etichetă)` (o aruncare care apare în trace și în fapte), `die(fețe)`, `facet("@X::@F")` și
+  `mechanic(text)` (un fapt pentru LLM, în `Date.mechanics`).
+
+Încărcarea verifică fără să ruleze: fișierul există, exportul cu numele așteptat există, iar
+un `.ts` stă doar pe un `🧱`. `genesis check` și consola încarcă și codul: o eroare de
+sintaxă apare ca `reguli.ts:1: nu se încarcă`. Un fișier schimbat se reîncarcă la `/reload`.
+**Codul rulează cu drepturile tale**, ca orice script. Editorul nu îl rulează, doar îi verifică
+exporturile, deci deschide în consolă doar workspace-uri în care ai încredere.
+
 ## 6. Workspace, habitate și fișiere markdown
 
 Un workspace e un dosar cu fișiere `.kn` și `.md`. Fișierele `.kn` sunt **harta**: cine există,
@@ -1534,6 +1612,9 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 - **O fațetă cu schemă scrisă ca înainte.** După ce scrii `🧱(facet: ..., emoji: "🩺")`, orice
   `🩺` din workspace trebuie să respecte schema: un atribut pe care nu l-ai declarat e eroare.
   Declară-l cu `📥(param: ...)` sau scoate-l.
+- **Un export cu alt nume.** `🧱(facet: "Abilitate", file: "reguli.ts")` caută `Abilitate`,
+  `abilitate` sau `default`. Un `export function ability` nu e găsit: `genesis check` spune ce
+  nume a căutat.
 - **Un `#` folosit ca etichetă.** `#` e doar comentariu; etichetele sunt `🔑[ ... ]`.
 - **Un `≈` prea larg sau prea îngust.** Prea larg prinde orice mesaj, prea îngust nu prinde
   nimic. Scrie 3–6 situații concrete, separate prin virgulă. `/dry` arată scorul și motivul;

@@ -72,6 +72,8 @@ export interface FacetSchema {
   symbol?: string;
   strict: boolean;
   cmd: Command;
+  /** Codul fațetei (`file: "reguli.ts"`): ce face când e chemată cu `➡️`. */
+  file?: string;
 }
 
 /** Un câmp de stare al unei fațete: `📌(set: "READY_AT", value: 0)` în schemă. */
@@ -88,8 +90,10 @@ export interface FunctionSpec {
   label?: boolean;
   kind: "builtin" | "dice" | "function";
   /** Zarul: notația (cu `{n}` / `N` pentru parametri) și regulile `🎯`. */
-  dice?: { roll: string; rules: DiceRule[] };
+  dice?: { roll?: string; rules: DiceRule[] };
   cmd?: Command;
+  /** Codul funcției sau al zarului (`file: "reguli.ts"`). */
+  file?: string;
 }
 
 /** Funcțiile limbajului. */
@@ -140,6 +144,8 @@ export const BUILTIN_FUNCTIONS: readonly FunctionSpec[] = [
 /** O operație `🧬` proprie, cu schema ei. */
 export interface OpSchema extends OpSpec {
   cmd: Command;
+  /** Codul operației (`file: "ops.ts"`); fără el, `ops/<nume>.ts`. */
+  file?: string;
 }
 
 /** O problemă găsită în schemele workspace-ului (o raportează Workspace). */
@@ -170,13 +176,16 @@ export class Language {
   /** Funcțiile din workspace (zaruri, funcții), după nume fără majuscule. */
   readonly functions = new Map<string, FunctionSpec>();
   readonly problems: SchemaProblem[] = [];
+  private codeOf: (cmd: Command) => string | undefined = () => undefined;
 
   /** Schemele din comenzile date (tot arborele: `children` dă corpul și importurile). */
   static build(
     roots: readonly Node[],
     children: (cmd: Command) => Node[],
+    codeOf: (cmd: Command) => string | undefined = () => undefined,
   ): Language {
     const lang = new Language();
+    lang.codeOf = codeOf;
     const walk = (nodes: readonly Node[]) => {
       for (const cmd of commandsOf(nodes)) {
         if (cmd.emoji === STRUCT && !cmd.step) lang.add(cmd, children(cmd));
@@ -214,6 +223,30 @@ export class Language {
     if (kind === "facet") this.addFacet(cmd, body);
     else if (kind === "op") this.addOp(cmd, body);
     else if (kind === "dice") this.addDice(cmd, body);
+    else if (kind === "function") this.addFunction(cmd, body);
+  }
+
+  /** `🧱(function: "modificator", file: "reguli.ts") { 📥(param: "scor", type: "number") }` */
+  private addFunction(cmd: Command, body: Node[]): void {
+    const name = attrText(cmd, "function") ?? "";
+    if (!this.functionName(cmd, name, "function")) return;
+    const file = this.codeOf(cmd);
+    if (!file) {
+      this.problem(
+        cmd,
+        `🧱(function: "${name}") cere file: un fișier .ts cu funcția ${name}`,
+        "function",
+      );
+      return;
+    }
+    this.functions.set(name.toLowerCase(), {
+      name,
+      doc: docOf(body) || `funcția ${name} (${file.split(/[\\/]/).at(-1)})`,
+      params: this.params(cmd, body, false).attrs,
+      kind: "function",
+      cmd,
+      file,
+    });
   }
 
   /** `🧱(dice: "verificare", roll: "1d10") { 🎯(on: 10, then: "+1d10", label: "critic") }` */
@@ -221,7 +254,8 @@ export class Language {
     const name = attrText(cmd, "dice") ?? "";
     if (!this.functionName(cmd, name, "dice")) return;
     const notation = attrText(cmd, "roll");
-    if (notation === undefined) {
+    const file = this.codeOf(cmd);
+    if (notation === undefined && !file) {
       this.problem(
         cmd,
         `🧱(dice: "${name}") cere roll: (notația, ex. "1d20")`,
@@ -238,7 +272,10 @@ export class Language {
         required: true,
         schema: true,
       });
-    const bad = checkNotation(withParams(notation, params, () => 1));
+    const bad =
+      notation === undefined
+        ? undefined
+        : checkNotation(withParams(notation, params, () => 1));
     if (bad) {
       this.problem(cmd, `roll: "${notation}": ${bad}`, notation);
       return;
@@ -265,12 +302,13 @@ export class Language {
     }
     this.functions.set(name.toLowerCase(), {
       name,
-      doc: docOf(body) || `aruncă ${notation}`,
+      doc: docOf(body) || (notation ? `aruncă ${notation}` : `zarul ${name}`),
       params,
       label: true,
       kind: "dice",
-      dice: { roll: notation, rules },
+      dice: { ...(notation !== undefined && { roll: notation }), rules },
       cmd,
+      ...(file && { file }),
     });
   }
 
@@ -446,6 +484,7 @@ export class Language {
       ...(symbol !== undefined && { symbol }),
       strict,
       cmd,
+      ...(this.codeOf(cmd) && { file: this.codeOf(cmd) }),
     });
   }
 
@@ -469,7 +508,14 @@ export class Language {
       return;
     }
     const { attrs } = this.params(cmd, body, getAttr(cmd, "strict") === true);
-    this.ops.set(name, { name, doc: docOf(body), attrs, cmd });
+    const file = this.codeOf(cmd);
+    this.ops.set(name, {
+      name,
+      doc: docOf(body),
+      attrs,
+      cmd,
+      ...(file && { file }),
+    });
   }
 
   // ── Ce văd ceilalți ───────────────────────────────────────────────────
@@ -486,7 +532,7 @@ export class Language {
     return {
       emoji: f.emoji,
       name: f.name,
-      runnable: false,
+      runnable: !!f.file,
       open: false,
       facet: true,
       doc: f.doc || `fațeta ${f.name} (schemă din workspace)`,

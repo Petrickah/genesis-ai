@@ -18,6 +18,14 @@ import {
 } from "@genesis/kn-dsl";
 import { Agent } from "./agent.ts";
 import { parseFrontmatter } from "./frontmatter.ts";
+import {
+  canRunTypeScript,
+  CodeCache,
+  exportNames as exportNameList,
+  pickExport,
+  readCode,
+  scanExports,
+} from "./code.ts";
 import { checkNotation } from "./dice.ts";
 import { fitsAttrType, Language, literalType } from "./language.ts";
 import {
@@ -213,6 +221,12 @@ export interface Problem {
 export interface LoadOptions {
   /** Conținutul unor fișiere, după calea absolută (editorul trimite ce n-a salvat). */
   overlay?: ReadonlyMap<string, string>;
+  /**
+   * Încarcă și codul `.ts` al schemelor și rulează verificările lui (`check`). Codul e al
+   * workspace-ului: îl rulează consola și `genesis check`, iar editorul doar într-un
+   * workspace de încredere.
+   */
+  code?: boolean;
 }
 
 /**
@@ -236,6 +250,10 @@ export class Workspace {
   language = new Language();
   /** Fișierele parsate, verificate după ce se cunosc schemele. */
   private readonly parsed: [Node[], string][] = [];
+  /** Codul `.ts` al schemelor (`🧱(..., file: "reguli.ts")`), după comandă. */
+  private readonly code = new WeakMap<Command, string>();
+  /** Modulele încărcate ale codului (vezi `loadCode`). */
+  readonly modules = new CodeCache();
   /** Problemele, ca text (fără sugestii): ce afișează consola. */
   get problems(): string[] {
     return this.issues.filter((i) => i.severity !== "hint").map((i) => i.text);
@@ -283,12 +301,18 @@ export class Workspace {
     ws.collect(ws.body);
     ws.body = ws.expandNodes(ws.body, index, []);
     ws.register(ws.body, null, null);
-    ws.language = Language.build(ws.body, (c) => ws.children(c));
+    ws.language = Language.build(
+      ws.body,
+      (c) => ws.children(c),
+      (c) => ws.code.get(c),
+    );
     for (const p of ws.language.problems)
       ws.report(`${ws.where(p.cmd)}: ${p.message}`, p.severity, {
         ...(p.token !== undefined && { token: p.token }),
       });
     for (const [body, file] of ws.parsed) ws.lintFile(body, file);
+    ws.checkExports();
+    if (options.code) await ws.runChecks();
     for (const [cmd, key] of ws.pendingActors) {
       if (!ws.agents.has(key))
         ws.report(
@@ -762,6 +786,98 @@ export class Workspace {
     }
   }
 
+  /** Fișierele `.ts` ale schemelor. */
+  codeFiles(): string[] {
+    const lang = this.language;
+    return [
+      ...new Set(
+        [
+          ...[...lang.facets.values()].map((f) => f.file),
+          ...[...lang.ops.values()].map((o) => o.file),
+          ...[...lang.functions.values()].map((f) => f.file),
+        ].filter((f): f is string => !!f),
+      ),
+    ];
+  }
+
+  /** Încarcă (sau reîncarcă, dacă s-au schimbat) modulele codului. */
+  async loadCode(): Promise<void> {
+    if (canRunTypeScript()) await this.modules.load(this.codeFiles());
+  }
+
+  /** Fiecare schemă cu cod are exportul ei în fișier (citit din text, fără să ruleze). */
+  private checkExports(): void {
+    const lang = this.language;
+    const schemas: [Command, string, string | undefined][] = [
+      ...[...lang.facets.values()].map(
+        (f) => [f.cmd, f.name, f.file] as [Command, string, string | undefined],
+      ),
+      ...[...lang.ops.values()].map(
+        (o) =>
+          [o.cmd, attrText(o.cmd, "op") ?? o.name, o.file] as [
+            Command,
+            string,
+            string | undefined,
+          ],
+      ),
+      ...[...lang.functions.values()].map(
+        (f) =>
+          [f.cmd!, f.name, f.file] as [Command, string, string | undefined],
+      ),
+    ];
+    for (const [cmd, name, file] of schemas) {
+      if (!file) continue;
+      const text = this.overlay.get(file) ?? readCode(file);
+      if (text === undefined) continue; // lipsa fișierului e raportată la file:
+      if (!pickExport(scanExports(text), name))
+        this.report(
+          `${this.where(cmd)}: ${this.rel(file)} nu exportă ${name} (caut: ${exportList(name)})`,
+          "error",
+          { token: name },
+        );
+    }
+  }
+
+  /**
+   * Rulează codul schemelor: întâi încărcarea (o eroare de sintaxă în .ts e o problemă a
+   * schemei), apoi `check(fațeta)` pe fiecare fațetă de felul ei.
+   */
+  private async runChecks(): Promise<void> {
+    if (!canRunTypeScript()) return;
+    await this.loadCode();
+    for (const [file, error] of this.modules.errors)
+      this.report(`${this.rel(file)}:1: nu se încarcă: ${error}`, "error");
+    const visit = (nodes: readonly Node[]) => {
+      for (const cmd of commandsOf(nodes)) {
+        const schema = this.language.facet(cmd.emoji);
+        const check =
+          schema?.file && this.modules.hooks(schema.file, schema.name)?.check;
+        if (check && !cmd.step) {
+          let found: unknown;
+          try {
+            found = check(facetView(cmd));
+          } catch (err) {
+            found = `check a eșuat: ${(err as Error).message}`;
+          }
+          const list = Array.isArray(found) ? found : [found];
+          for (const m of list)
+            if (typeof m === "string" && m)
+              this.report(
+                `${this.where(cmd)}: ${schema.display} ${m}`,
+                "error",
+                {
+                  line: cmd.span?.line,
+                  col: cmd.span?.col,
+                  token: cmd.emoji,
+                },
+              );
+        }
+        visit(this.children(cmd));
+      }
+    };
+    visit(this.body);
+  }
+
   /** Apelurile de funcții dintr-o expresie: funcția există, câte argumente, notația zarurilor. */
   private lintCalls(e: Expr, where: string, pos: Partial<Problem>): void {
     if (typeof e !== "object" || e === null || isRef(e)) return;
@@ -979,6 +1095,15 @@ export class Workspace {
       this.imports.set(cmd, nodes);
     } else if (target.endsWith(".kn")) {
       this.imports.set(cmd, await this.loadFile(target, stack, where));
+    } else if (target.endsWith(".ts")) {
+      // codul unei scheme: o fațetă, o operație, o funcție, un zar
+      if (cmd.emoji !== "🧱")
+        this.report(
+          `${where}: un .ts se leagă doar de o schemă 🧱 (facet:, op:, function:, dice:)`,
+          "error",
+          { token: link },
+        );
+      else this.code.set(cmd, target);
     } else if (target.endsWith(".md")) {
       this.linked.add(target);
       // terminațiile Windows (\r\n) nu au ce căuta în prompt
@@ -993,7 +1118,7 @@ export class Workspace {
         );
     } else {
       this.report(
-        `${where}: nu știu să leg «${link}» (doar .kn, .md sau un dosar)`,
+        `${where}: nu știu să leg «${link}» (doar .kn, .md, un dosar sau, la o schemă 🧱, un .ts)`,
       );
     }
   }
@@ -1279,6 +1404,38 @@ export class Workspace {
       this.register(this.children(cmd), scope, inside);
     }
   }
+}
+
+/** Numele de export încercate pentru o schemă, pentru mesaje. */
+function exportList(name: string): string {
+  return exportNameList(name).join(", ");
+}
+
+/**
+ * O fațetă, cum o vede codul ei: atributele (referințele ca `@ID`), datele și locul.
+ * La rulare, `run` primește în plus starea (vezi runtime.ts).
+ */
+export function facetView(cmd: Command): {
+  emoji: string;
+  args: Record<string, Value | undefined>;
+  data: Value[];
+  line: number | undefined;
+} {
+  const args: Record<string, Value | undefined> = {};
+  for (const a of cmd.attrs ?? []) {
+    const v = a.value;
+    args[canonicalKey(a.key)] = isRef(v)
+      ? `@${v.ref.join("::@")}`
+      : typeof v === "object"
+        ? undefined
+        : v;
+  }
+  return {
+    emoji: cmd.emoji,
+    args,
+    data: (cmd.data ?? []).map((v) => (isRef(v) ? `@${v.ref.join("::@")}` : v)),
+    line: cmd.span?.line,
+  };
 }
 
 /** Încarcă workspace-ul din dosarul `root` (care conține `index.kn`). */

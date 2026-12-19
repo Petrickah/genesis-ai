@@ -22,6 +22,7 @@ export {
   type FacetSchema,
   type FunctionSpec,
 } from "./language.ts";
+export { canRunTypeScript, exportNames, scanExports } from "./code.ts";
 export {
   checkNotation,
   Rng,
@@ -55,6 +56,7 @@ export {
   Runtime,
   type Chapter,
   type Clock,
+  type FacetHandle,
   type JournalEntry,
   type Message,
   type OpContext,
