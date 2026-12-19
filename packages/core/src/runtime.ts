@@ -209,6 +209,12 @@ export const ops = new Map<string, OpHandler>([
       // target: @X::@CÂMP → doar membrul acela
       const raw = ctx.expr("target");
       if (isRef(raw) && raw.ref.length > 1 && args.query === undefined) {
+        // un lanț care duce la o intrare (☢️(value: @X), un copil cu id): intrarea întreagă
+        const to = typeof args.target === "string" ? args.target : undefined;
+        if (to && ctx.workspace.entities.has(to) && ctx.recall(to)) {
+          ctx.log(`în context: @${to} (din @${raw.ref.join("::@")})`);
+          return "success";
+        }
         const ok = ctx.recallMember(raw.ref);
         if (ok) ctx.log(`în context: @${raw.ref.join("::@")}`);
         return ok ? "success" : "failure";

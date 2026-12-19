@@ -125,6 +125,34 @@ describe("jucători: 👤(player:) și @PLAYER", () => {
     assert.equal(again.stateOf("KRK_PLY_KURT").HP, 15);
   });
 
+  it("RECALL pe un lanț care duce la o intrare o aduce întreagă (☢️ value: @X)", async () => {
+    const { rt, llm, agent } = await setup(`📄(paper: "Krakoa", id: @KRK) {
+    🧠(concept: "Poarta din Sahara", id: @KRK_CON_POARTA) { 📝[ "Duce spre Arakko." ] }
+    👤(player: "Kurt", id: @KRK_PLY_KURT) {
+        ☢️(critical: "Drum", id: @KRK_DRUM, value: @KRK_CON_POARTA)
+    }
+    👤(agent: "Cerebro", id: @KRK_AGT_CEREBRO) {
+        🔀(on: "INPUT") {
+            ⚓️ {
+                🧬(op: "RECALL", target: @PLAYER::@KRK_DRUM::@VALUE)
+                💬(to: @PLAYER)
+            }
+        }
+    }
+}
+`);
+    const r = await rt.input(agent, "unde merg?");
+    assert.match(
+      r.trace.join("\n"),
+      /în context: @KRK_CON_POARTA \(din @PLAYER::@KRK_DRUM::@VALUE\)/,
+    );
+    const all = llm.requests
+      .at(-1)!
+      .messages.map((m) => m.content)
+      .join("\n");
+    assert.match(all, /Duce spre Arakko/);
+  });
+
   it("un jucător are nevoie de id și nu poate fi și agent", async () => {
     const { ws } = await setup(`📄(paper: "X", id: @X) {
     👤(player: "Fără id")

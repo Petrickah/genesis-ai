@@ -1027,7 +1027,9 @@ Un jucător e un om: scrie în consolă, nu are LLM, dar are o fișă ca orice e
   revine la utilizator fără fișă. Promptul consolei arată cine scrie (`genesis[…] Kurt›`), iar
   sesiunea salvată păstrează jucătorul.
 - Nu doar pentru jocuri: te poți declara jucător într-un workspace obișnuit, cu fișa ta, iar
-  agenții o consultă cu `RECALL @PLAYER`.
+  agenții o consultă cu `RECALL @PLAYER`. Un `RECALL` pe un lanț care duce la o intrare o aduce întreagă:
+  `RECALL @PLAYER::@TRAUMA::@VALUE`, cu `☢️(critical: "Trauma", id: @TRAUMA, value: @CONCEPT)` pe
+  fișă, aduce conceptul.
 
 #### Cod din workspace: `file:` cu un `.ts`
 
