@@ -1,10 +1,21 @@
 #!/usr/bin/env node
-import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import chalk from "chalk";
 import {
+  applyMoves,
+  GATHER_PLAN,
+  parsePlan,
+  planMoves,
+  proposePlan,
   createProvider,
   inventory,
   inventoryReport,
@@ -52,6 +63,9 @@ const USAGE = `Folosire:
   genesis inventory <dosar…>  tabelul notițelor .md, fără LLM: ce pare funcționalitate
                            (reguli, protocoale, personaje) și ce e conținut; dublurile și ce
                            exclude .genesisignore; scrie drafts/_inventar.md (--out alt fișier)
+  genesis gather [sursă…]  adună notițele în habitate după drafts/_mutare.txt: cu surse,
+                           propune planul; fără, arată ce s-ar muta; --go mută (nu scrie
+                           niciodată peste un fișier; dosarele rămase goale se șterg)
 
 Workspace-ul: -w <dosar>; altfel dosarul curent sau un părinte cu index.kn;
 altfel GENESIS_HOME; altfel „acasă” (${configFile()}).`;
@@ -69,6 +83,7 @@ async function main(argv: string[]): Promise<void> {
       strip: { type: "boolean" },
       prefix: { type: "string" },
       out: { type: "string" },
+      go: { type: "boolean" },
     },
   });
   const cwd = process.cwd();
@@ -174,6 +189,88 @@ async function main(argv: string[]): Promise<void> {
       `${notes.length} notițe: ${count("funcționalitate")} funcționalitate, ${count("conținut")} conținut, ${count("dublură")} dubluri, ${count("exclus")} excluse; ${pairs.length} perechi care seamănă.`,
     );
     console.log(chalk.green(`Inventarul: ${relative(cwd, out) || out}`));
+    return;
+  }
+
+  if (command === "gather") {
+    const root = locate(cwd, values.workspace)?.root ?? cwd;
+    const plan = join(root, "drafts", GATHER_PLAN);
+    const sources = positionals.slice(1).map((p) => resolve(cwd, p));
+    if (sources.length) {
+      const missing = sources.filter((s) => !existsSync(s));
+      if (missing.length) {
+        console.log(chalk.red(`Nu există: ${missing.join(", ")}`));
+        process.exitCode = 1;
+        return;
+      }
+      if (existsSync(plan) && !values.force) {
+        console.log(
+          chalk.yellow(
+            `${relative(cwd, plan)} există deja: îl păstrez (--force îl rescrie).`,
+          ),
+        );
+      } else {
+        mkdirSync(dirname(plan), { recursive: true });
+        writeFileSync(plan, await proposePlan(sources, root));
+        console.log(chalk.green(`Planul propus: ${relative(cwd, plan)}`));
+      }
+    }
+    if (!existsSync(plan)) {
+      console.log(
+        chalk.red(
+          `Nu am plan (${relative(cwd, plan)}). Începe cu: genesis gather <sursă…>`,
+        ),
+      );
+      process.exitCode = 1;
+      return;
+    }
+    const { moves, missing } = await planMoves(
+      parsePlan(readFileSync(plan, "utf8")),
+      root,
+      readIgnore(root),
+    );
+    for (const r of missing)
+      console.log(
+        chalk.yellow(`  rândul ${r.line}: ${r.from} nu există, îl sar`),
+      );
+    // pe reguli: câte fișiere, unde, câte conflicte
+    const byRule = new Map<number, typeof moves>();
+    for (const m of moves)
+      byRule.set(m.rule.line, [...(byRule.get(m.rule.line) ?? []), m]);
+    for (const list of byRule.values()) {
+      const r = list[0]!.rule;
+      const n = (s: string) => list.filter((m) => m.status === s).length;
+      const extra = [
+        n("identic") && `${n("identic")} identice`,
+        n("conflict") && chalk.red(`${n("conflict")} conflicte`),
+        n("exclus") && `${n("exclus")} excluse`,
+      ].filter(Boolean);
+      console.log(
+        `  ${r.from} → ${r.to}: ${n("mută")} fișiere${extra.length ? ` (${extra.join(", ")})` : ""}`,
+      );
+    }
+    const conflicts = moves.filter((m) => m.status === "conflict");
+    for (const m of conflicts.slice(0, 20))
+      console.log(
+        chalk.red(
+          `    conflict: ${relative(root, m.from)} → ${relative(root, m.to)} există, cu alt text`,
+        ),
+      );
+    if (conflicts.length > 20)
+      console.log(chalk.red(`    … și încă ${conflicts.length - 20}`));
+    const count = (s: string) => moves.filter((m) => m.status === s).length;
+    if (!values.go) {
+      console.log(
+        `\n${count("mută")} de mutat, ${count("identic")} identice (se șterg din sursă), ${conflicts.length} conflicte (rămân pe loc), ${count("exclus")} excluse. Nimic nu s-a mutat: rulează cu --go.`,
+      );
+      return;
+    }
+    const done = await applyMoves(moves, root);
+    console.log(
+      chalk.green(
+        `\n${done} fișiere mutate sau curățate. ${conflicts.length ? `${conflicts.length} conflicte au rămas în sursă: unește-le cu code --diff.` : ""}`,
+      ),
+    );
     return;
   }
 

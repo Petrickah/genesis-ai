@@ -1241,6 +1241,17 @@ pe care o păstrezi, iar săgeata din dreptul unui bloc îl aduce din stânga. C
 intră, ca la git. Un text rescris complet, fără cuvinte rare comune, nu e prins: pentru el ar
 trebui un LLM.
 
+**Adunarea în habitate.** După ce ai scos balastul, `genesis gather <sursă>…` propune un plan
+de mutare în `drafts/_mutare.txt`: fiecare dosar de sub o sursă merge în `habitats/<nume>`
+(„01_THE_CITADEL” → `habitats/citadel`, „02_Profiles” → `habitats/profiles`), iar dosare cu
+același nume din surse diferite ajung în același habitat. Planul e text, un rând
+`sursă -> destinație`; îl schimbi cum vrei, iar un rând mai specific pus înaintea unuia
+general câștigă. `genesis gather` (fără surse) arată ce s-ar muta, pe rânduri; `genesis gather
+--go` mută. Structura de sub sursă se păstrează (imaginile rămân lângă notițe), nimic nu se
+scrie peste un fișier existent (unul identic se șterge din sursă, unul diferit rămâne pe loc,
+ca *conflict*, de unit cu `code --diff`), ce exclude `.genesisignore` rămâne pe loc, iar
+dosarele ascunse (`.obsidian`, `.trash`) nu se ating. Dosarele golite se șterg.
+
 **Apoi scheletele.**
 
 Un vault vechi de `.md` nu se rescrie de mână. `genesis split <fișier.md | dosar>…` face, fără
