@@ -1,10 +1,17 @@
 #!/usr/bin/env node
-import { cpSync, existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import chalk from "chalk";
-import { createProvider, isWorkspace, loadWorkspace } from "@genesis/core";
+import {
+  createProvider,
+  inventory,
+  inventoryReport,
+  isWorkspace,
+  loadWorkspace,
+  readIgnore,
+} from "@genesis/core";
 import pkg from "../package.json" with { type: "json" };
 import { check } from "./check.ts";
 import { configFile, locate, readHome, writeHome } from "./home.ts";
@@ -41,6 +48,9 @@ const USAGE = `Folosire:
                            fără LLM: un 📄 legat de fișier, un 🧠 pe fiecare secțiune;
                            --dry doar arată, --strip scoate frontmatter-ul mutat în KN,
                            --force rescrie un .kn existent, --prefix GEN alege prefixul id-urilor
+  genesis inventory <dosar…>  tabelul notițelor .md, fără LLM: ce pare funcționalitate
+                           (reguli, protocoale, personaje) și ce e conținut; dublurile și ce
+                           exclude .genesisignore; scrie drafts/_inventar.md (--out alt fișier)
 
 Workspace-ul: -w <dosar>; altfel dosarul curent sau un părinte cu index.kn;
 altfel GENESIS_HOME; altfel „acasă” (${configFile()}).`;
@@ -57,6 +67,7 @@ async function main(argv: string[]): Promise<void> {
       force: { type: "boolean" },
       strip: { type: "boolean" },
       prefix: { type: "string" },
+      out: { type: "string" },
     },
   });
   const cwd = process.cwd();
@@ -125,6 +136,41 @@ async function main(argv: string[]): Promise<void> {
           : chalk.green(`✓ ${summary}`),
     );
     if (result.errors) process.exitCode = 1;
+    return;
+  }
+
+  if (command === "inventory") {
+    const dirs = positionals.slice(1).map((p) => resolve(cwd, p));
+    const missing = dirs.filter((d) => !existsSync(d));
+    if (!dirs.length || missing.length) {
+      if (missing.length)
+        console.log(chalk.red(`Nu există: ${missing.join(", ")}`));
+      else console.log(USAGE);
+      process.exitCode = 1;
+      return;
+    }
+    const root = locate(cwd, values.workspace)?.root ?? cwd;
+    const notes = await inventory(dirs, {
+      base: root,
+      ignore: readIgnore(root),
+    });
+    const out = resolve(
+      cwd,
+      values.out ?? join(root, "drafts", "_inventar.md"),
+    );
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(
+      out,
+      inventoryReport(
+        notes,
+        dirs.map((d) => relative(root, d) || d).join(", "),
+      ),
+    );
+    const count = (p: string) => notes.filter((n) => n.proposal === p).length;
+    console.log(
+      `${notes.length} notițe: ${count("funcționalitate")} funcționalitate, ${count("conținut")} conținut, ${count("dublură")} dubluri, ${count("exclus")} excluse.`,
+    );
+    console.log(chalk.green(`Inventarul: ${relative(cwd, out) || out}`));
     return;
   }
 

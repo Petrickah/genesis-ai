@@ -1212,7 +1212,26 @@ Reguli de încărcare:
   Dosarul `archive/` e sărit: acolo stau documentele păstrate doar ca referință.
   `/index add <fișier.md>` rulează hook-ul de mai jos și adaugă intrarea în habitatul activ.
 
-#### Din notițe vechi: `genesis split`
+#### Din notițe vechi: `genesis inventory` și `genesis split`
+
+**Întâi inventarul.** `genesis inventory <dosar>…` citește toate notițele `.md` (fără LLM) și
+scrie `drafts/_inventar.md` (`--out` alt fișier): un tabel cu fiecare notiță, mărimea, tipul
+din frontmatter, câte secțiuni are, câte rânduri sună a regulă („Nu…”, „Always…”, „Dacă…
+atunci”, „Trigger”) și o propunere:
+
+- **funcționalitate**: protocoale, personaje (`Subjects/`), șabloane, titluri ca „Protocol”,
+  „Consiliu”, „Moduri”, multe reguli; devin KN: agenți, protocoale cu tabele `signal`/`reply`;
+- **conținut**: restul, inclusiv exporturile de conversații (`type: import`); rămân `.md`,
+  trec prin `genesis split` și se leagă;
+- **dublură**: același text ca o notiță dinainte (dosarele se citesc în ordinea dată, deci
+  pune sursa principală prima); același nume cu alt text e doar notat;
+- **exclus**: ce potrivește `.genesisignore` din rădăcina workspace-ului (un tipar pe rând:
+  fără `*` se caută oriunde în cale, cu `*` e un glob). Așa ce e privat nu intră nici din
+  greșeală.
+
+Propunerea e o ghicire după tipare; mută rândurile dintr-un tabel în altul unde greșește.
+
+**Apoi scheletele.**
 
 Un vault vechi de `.md` nu se rescrie de mână. `genesis split <fișier.md | dosar>…` face, fără
 LLM, câte un schelet `.kn` lângă fiecare notiță (`notițe/x.md` → `notițe/x.kn`):

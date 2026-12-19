@@ -25,7 +25,9 @@ Apoi `genesis` merge din orice dosar; workspace-ul îl alege așa:
 
 `genesis init` face un workspace nou în dosarul curent, din exemple; `genesis --help` arată
 comenzile. `genesis check [fișier.kn | dosar]` verifică programele fără LLM (sintaxă, legături,
-atribute, parametri) și iese cu cod 1 dacă găsește erori; `--hints` arată și sugestiile. `genesis split <fișier.md | dosar>`
+atribute, parametri) și iese cu cod 1 dacă găsește erori; `--hints` arată și sugestiile. `genesis inventory <dosar>` face un tabel cu
+notițele dintr-un vault vechi (ce e funcționalitate, ce e conținut, dubluri, ce exclude
+`.genesisignore`), tot fără LLM. `genesis split <fișier.md | dosar>`
 face din notițe `.md` schelete `.kn` alături, fără LLM: un `📄` legat de fișier, frontmatter-ul mutat
 în KN și un `🧠` pe fiecare secțiune (`--dry` doar arată; vezi `docs/kn-dsl.md`, „Din notițe vechi”). Cheia din `.env` se citește din workspace, apoi din rădăcina repo-ului.
 
