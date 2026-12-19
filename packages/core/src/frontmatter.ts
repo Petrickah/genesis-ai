@@ -24,13 +24,25 @@ export interface Frontmatter {
 
 const FENCE = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 
-/** Un subset mic de YAML: `cheie: valoare` și `cheie: [a, b]`, câte unul pe rând. */
+/**
+ * Un subset mic de YAML: `cheie: valoare`, `cheie: [a, b]` și listele pe rânduri
+ * (`cheie:` urmat de `  - a`). Restul (obiecte imbricate) se ignoră.
+ */
 export function parseFrontmatter(md: string): Frontmatter {
   const m = FENCE.exec(md);
   if (!m) return { data: {}, body: md };
   const data: Record<string, FrontmatterValue> = {};
+  let last: string | undefined;
   for (const line of m[1]!.split(/\r?\n/)) {
+    const item = /^\s*-\s+(.*?)\s*$/.exec(line);
+    if (item && last !== undefined) {
+      const prev = data[last];
+      const list = Array.isArray(prev) ? prev : prev ? [prev] : [];
+      data[last] = [...list, unquote(item[1]!)].filter(Boolean);
+      continue;
+    }
     const kv = /^([\w-]+):\s*(.*?)\s*$/.exec(line);
+    last = kv?.[1]!.toLowerCase();
     if (!kv) continue;
     const raw = kv[2]!;
     const list = /^\[(.*)\]$/.exec(raw);

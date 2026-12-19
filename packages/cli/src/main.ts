@@ -4,11 +4,12 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import chalk from "chalk";
-import { createProvider, isWorkspace } from "@genesis/core";
+import { createProvider, isWorkspace, loadWorkspace } from "@genesis/core";
 import pkg from "../package.json" with { type: "json" };
 import { check } from "./check.ts";
 import { configFile, locate, readHome, writeHome } from "./home.ts";
 import { Session, startRepl } from "./repl.ts";
+import { runSplit } from "./split.ts";
 
 const EXAMPLE = fileURLToPath(
   new URL("../../../docs/examples", import.meta.url),
@@ -36,6 +37,10 @@ const USAGE = `Folosire:
   genesis home [dosar]     arată sau alege workspace-ul „acasă”
   genesis check [cale]     verifică programele, fără LLM (un fișier .kn sau un workspace);
                            --hints arată și sugestiile (aliasuri românești ale cheilor)
+  genesis split <cale…>    din notițe .md (fișiere sau dosare) face schelete .kn alături,
+                           fără LLM: un 📄 legat de fișier, un 🧠 pe fiecare secțiune;
+                           --dry doar arată, --strip scoate frontmatter-ul mutat în KN,
+                           --force rescrie un .kn existent, --prefix GEN alege prefixul id-urilor
 
 Workspace-ul: -w <dosar>; altfel dosarul curent sau un părinte cu index.kn;
 altfel GENESIS_HOME; altfel „acasă” (${configFile()}).`;
@@ -48,6 +53,10 @@ async function main(argv: string[]): Promise<void> {
       workspace: { type: "string", short: "w" },
       help: { type: "boolean", short: "h" },
       hints: { type: "boolean" },
+      dry: { type: "boolean" },
+      force: { type: "boolean" },
+      strip: { type: "boolean" },
+      prefix: { type: "string" },
     },
   });
   const cwd = process.cwd();
@@ -116,6 +125,31 @@ async function main(argv: string[]): Promise<void> {
           : chalk.green(`✓ ${summary}`),
     );
     if (result.errors) process.exitCode = 1;
+    return;
+  }
+
+  if (command === "split") {
+    const paths = positionals.slice(1);
+    if (!paths.length) {
+      console.log(USAGE);
+      process.exitCode = 1;
+      return;
+    }
+    // workspace-ul: id-uri ocupate, prefixul obișnuit, fișierele deja legate
+    const found = locate(cwd, values.workspace);
+    const ws = found ? await loadWorkspace(found.root) : undefined;
+    const { lines } = await runSplit(
+      paths,
+      cwd,
+      {
+        ...(values.prefix && { prefix: values.prefix }),
+        ...(values.dry && { dry: true }),
+        ...(values.force && { force: true }),
+        ...(values.strip && { strip: true }),
+      },
+      ws,
+    );
+    for (const line of lines) console.log(line);
     return;
   }
 

@@ -1212,6 +1212,28 @@ Reguli de încărcare:
   Dosarul `archive/` e sărit: acolo stau documentele păstrate doar ca referință.
   `/index add <fișier.md>` rulează hook-ul de mai jos și adaugă intrarea în habitatul activ.
 
+#### Din notițe vechi: `genesis split`
+
+Un vault vechi de `.md` nu se rescrie de mână. `genesis split <fișier.md | dosar>…` face, fără
+LLM, câte un schelet `.kn` lângă fiecare notiță (`notițe/x.md` → `notițe/x.kn`):
+
+- un `📄` cu titlul notiței (din `title:`, altfel din singurul `#`), legat de tot fișierul;
+- frontmatter-ul mutat în KN: `summary:`/`description:` → `📝`, `tags:`/`keys:`/`aliases:` →
+  `🔑`, restul câmpurilor → `📌(set: "CÂMP", value: …)`;
+- câte un `🧠(concept: "…", file: "#")` pentru fiecare secțiune de sub titlu (`##`, dacă notița
+  are un singur `#`), cu titlul scurt („Cognitive Model — how it works” → „Cognitive Model”).
+
+Id-urile au prefixul cel mai folosit în workspace (`--prefix GEN` îl alege) și nu se ciocnesc
+cu cele existente. Notițele deja legate și cele care au deja un `.kn` alături sunt sărite
+(`--force` rescrie). `--dry` doar arată ce ar scrie; `--strip` scoate frontmatter-ul din `.md`,
+după ce l-a mutat în KN. Dosarele `archive/`, `drafts/`, `sessions/` și cele ascunse sunt
+sărite, afară de cazul în care chiar le dai ca argument. În consolă: `/split`, cu aceleași opțiuni.
+
+Ce rămâne de făcut e partea de judecată: în fiecare `.kn`, un `📝` de un rând și `🔑` pe
+conceptele care contează, ștergi `🧠`-urile de care nu ai nevoie (secțiunea lor rămâne atunci
+în textul `📄`-ului), apoi legi fișierul dintr-un habitat (`📄(paper: "…", file: "x.kn")` sau
+`/index add x.kn`) și rulezi `genesis check`.
+
 Exemplu complet: [`docs/examples/`](examples/), cu [`index.kn`](examples/index.kn) ca punct de pornire.
 Scenele din [`scenes/`](examples/scenes/) sunt rescrise după fișierele din proiectul vechi și
 servesc și ca teste pentru runtime: fiecare folosește altă parte a limbajului.

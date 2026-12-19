@@ -41,6 +41,7 @@ import {
   type UsageMeter,
 } from "@genesis/core";
 import { showResult, type Session } from "./repl.ts";
+import { runSplit } from "./split.ts";
 
 export interface Command {
   usage: string;
@@ -698,6 +699,31 @@ export const commands: Record<string, Command> = {
             "  Un .md cu frontmatter (concept/fragment, id, keys, summary) se adaugă cu /index add <fișier.md>, în habitatul din dosarul lui (altfel în cel activ).",
         ),
       );
+    },
+  },
+
+  split: {
+    usage: "/split <cale…> [--dry] [--strip] [--force] [--prefix GEN]",
+    description:
+      "Schelete .kn din notițe .md, fără LLM: un 📄 legat de fișier, un 🧠 pe fiecare secțiune",
+    async run(session, args) {
+      const paths = args.filter((a) => !a.startsWith("--"));
+      if (!paths.length)
+        return out(chalk.red(`Folosire: ${commands.split!.usage}`));
+      const at = args.indexOf("--prefix");
+      const prefix = at >= 0 ? args[at + 1] : undefined;
+      const { lines } = await runSplit(
+        paths.filter((p) => p !== prefix),
+        session.ws.root,
+        {
+          ...(prefix && { prefix }),
+          ...(args.includes("--dry") && { dry: true }),
+          ...(args.includes("--force") && { force: true }),
+          ...(args.includes("--strip") && { strip: true }),
+        },
+        session.ws,
+      );
+      for (const line of lines) out(line);
     },
   },
 

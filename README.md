@@ -25,7 +25,9 @@ Apoi `genesis` merge din orice dosar; workspace-ul îl alege așa:
 
 `genesis init` face un workspace nou în dosarul curent, din exemple; `genesis --help` arată
 comenzile. `genesis check [fișier.kn | dosar]` verifică programele fără LLM (sintaxă, legături,
-atribute, parametri) și iese cu cod 1 dacă găsește erori; `--hints` arată și sugestiile. Cheia din `.env` se citește din workspace, apoi din rădăcina repo-ului.
+atribute, parametri) și iese cu cod 1 dacă găsește erori; `--hints` arată și sugestiile. `genesis split <fișier.md | dosar>`
+face din notițe `.md` schelete `.kn` alături, fără LLM: un `📄` legat de fișier, frontmatter-ul mutat
+în KN și un `🧠` pe fiecare secțiune (`--dry` doar arată; vezi `docs/kn-dsl.md`, „Din notițe vechi”). Cheia din `.env` se citește din workspace, apoi din rădăcina repo-ului.
 
 | Script             | Ce face                                    |
 | ------------------ | ------------------------------------------ |
@@ -52,6 +54,7 @@ docs/
 
 **Limbajul se extinde din workspace.** Un workspace își declară singur vocabularul, fără să
 atingi `packages/`:
+
 - fațete noi, cu atribute, valori permise și sens pentru agent (`🧱(facet:)`);
 - operații, funcții pentru expresii și sisteme de zaruri (`🧱(op:)`, `🧱(function:)`,
   `🧱(dice:)`);
@@ -137,7 +140,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | Comandă                                                             | Ce face                                                                                                                             |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `/agents`, `/agent <nume>`                                          | agenții; schimbă agentul activ                                                                                                      |
-| `/joc [nume \| -]`                                                   | cine scrie: un jucător (`👤(player:)`, fișa lui e `@PLAYER`); `Kurt: …` schimbă jucătorul pentru mesaj și după                     |
+| `/joc [nume \| -]`                                                  | cine scrie: un jucător (`👤(player:)`, fișa lui e `@PLAYER`); `Kurt: …` schimbă jucătorul pentru mesaj și după                      |
 | `/habitats`, `/habitat`                                             | habitatele; schimbă habitatul activ                                                                                                 |
 | `/entries`, `/glossary`                                             | intrările și glosarul habitatului activ                                                                                             |
 | `/run <@id> [text]`                                                 | rulează o scenă, un fragment sau un agent; textul de după e `@INPUT`                                                                |
@@ -156,6 +159,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `/card merge <ciornă\|dosar>`                                       | pune completările în fișele existente, marcate `+ /card`                                                                            |
 | `/amintiri [caută\|accept\|respinge\|redenumește\|șterge]`          | memoria pe termen lung: ciornele propuse la salvarea sesiunii, căutarea după sens, întreținerea amintirilor                         |
 | `/index [add <fișier.md\|.kn>…]`                                    | fișierele nelegate; leagă un .kn de index.kn sau indexează un .md                                                                   |
+| `/split <fișier.md\|dosar>… [--dry] [--strip]`                      | schelete .kn din notițe .md, fără LLM: un 📄 pe notiță, un 🧠 pe secțiune                                                           |
 | `/parse <fișier> [json]`                                            | arborele unui .kn sau forma lui JSON                                                                                                |
 | `/reload`, `/exit`                                                  | reîncarcă gramatica și workspace-ul; ieșire                                                                                         |
 

@@ -50,7 +50,7 @@ export function sectionsOf(md: string): Section[] {
 }
 
 /** Titlul fără subtitlu: „Cognitive Model — how it works” → „Cognitive Model”. */
-function headOf(title: string): string {
+export function headOf(title: string): string {
   return title.split(/\s+[—–-]\s+|:\s+/u)[0]!;
 }
 
