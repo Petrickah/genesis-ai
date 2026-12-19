@@ -2,8 +2,12 @@ import { existsSync, statSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import {
+  attrsFor,
   canonicalKey,
+  emojiSpec,
   getAttr,
+  KEYS,
+  opSpec,
   getId,
   isRef,
   KnSyntaxError,
@@ -170,6 +174,35 @@ export function keysOf(cmd: Command): string[] {
     .map((v) => (isRef(v) ? humanize(v.ref.at(-1)!) : String(v)));
 }
 
+/** Cât de gravă e o problemă: o eroare strică ceva, un avertisment probabil, o sugestie e de stil. */
+export type Severity = "error" | "warning" | "hint";
+
+/** O problemă la încărcare, cu locul ei (pentru editor și `genesis check`). */
+export interface Problem {
+  severity: Severity;
+  /** Mesajul, fără loc. */
+  message: string;
+  /** Mesajul cu locul în față, cum îl afișează consola: `fișier:linie: mesaj`. */
+  text: string;
+  /** Fișierul, relativ la workspace. */
+  file?: string;
+  line?: number;
+  col?: number;
+  /** Offset-urile UTF-16 în fișier, dacă se știu exact. */
+  start?: number;
+  end?: number;
+  /** Textul de subliniat pe linie (de ex. `@ID`), când nu se știe coloana. */
+  token?: string;
+  /** O reparație: înlocuiește `from` cu `to` (pe linie, la poziția problemei). */
+  fix?: { from: string; to: string };
+}
+
+/** Opțiuni de încărcare. */
+export interface LoadOptions {
+  /** Conținutul unor fișiere, după calea absolută (editorul trimite ce n-a salvat). */
+  overlay?: ReadonlyMap<string, string>;
+}
+
 /**
  * Workspace-ul: dosarul cu `index.kn`. Se încarcă pornind de la index și
  * urmând legăturile `file:` (docs/kn-dsl.md §6). Un fișier nelegat nu intră în joc.
@@ -185,8 +218,13 @@ export class Workspace {
   readonly linked = new Set<string>();
   /** Fiecare fișier .kn încărcat și locul `file:` care l-a importat. */
   private readonly importedFrom = new Map<string, string>();
-  /** Probleme la încărcare. Nu opresc încărcarea. */
-  readonly problems: string[] = [];
+  /** Problemele de la încărcare, cu loc. Nu opresc încărcarea. */
+  readonly issues: Problem[] = [];
+  /** Problemele, ca text (fără sugestii): ce afișează consola. */
+  get problems(): string[] {
+    return this.issues.filter((i) => i.severity !== "hint").map((i) => i.text);
+  }
+  private readonly overlay: ReadonlyMap<string, string>;
   /** Comenzile de top din `index.kn`. */
   body: Node[] = [];
   /** Glosarul întregului workspace (folosit de `has`). */
@@ -210,15 +248,19 @@ export class Workspace {
   /** Comenzile cu `id`, înainte de înregistrare: fragmentele și tabelele chemate la desfacere. */
   private readonly defs = new Map<string, Command>();
 
-  private constructor(root: string) {
+  private constructor(root: string, options: LoadOptions) {
     this.root = root;
+    this.overlay = options.overlay ?? new Map();
   }
 
-  static async load(root: string): Promise<Workspace> {
-    const ws = new Workspace(root);
+  static async load(
+    root: string,
+    options: LoadOptions = {},
+  ): Promise<Workspace> {
+    const ws = new Workspace(root, options);
     const index = join(root, INDEX_FILE);
     if (!existsSync(index)) {
-      ws.problems.push(`Lipsește ${INDEX_FILE} în ${root}`);
+      ws.report(`Lipsește ${INDEX_FILE} în ${root}`);
       return ws;
     }
     ws.body = await ws.loadFile(index, []);
@@ -227,8 +269,10 @@ export class Workspace {
     ws.register(ws.body, null, null);
     for (const [cmd, key] of ws.pendingActors) {
       if (!ws.agents.has(key))
-        ws.problems.push(
+        ws.report(
           `${ws.rel(ws.fileOf(cmd))}:${cmd.span?.line}: 👤(actor: @${key}) nu e un agent`,
+          "error",
+          { token: `@${key}` },
         );
     }
     ws.checkReferences(ws.body);
@@ -264,8 +308,10 @@ export class Workspace {
       const id = value.ref[0]!;
       if (RESERVED.has(id) || this.entities.has(id) || this.agents.has(id))
         return;
-      this.problems.push(
+      this.report(
         `${this.rel(this.fileOf(node as Command))}:${node.span?.line ?? "?"}: ${what} @${id} nu există (legătură ruptă)`,
+        "error",
+        { token: `@${id}` },
       );
     };
     for (const node of nodes) {
@@ -298,8 +344,9 @@ export class Workspace {
       if (!RUNNABLE.has(node.emoji)) {
         const inner = this.children(node).find((n) => n.step);
         if (inner)
-          this.problems.push(
+          this.report(
             `${this.rel(this.fileOf(node))}:${inner.span?.line ?? node.span?.line ?? "?"}: pașii ➡️ din ${node.emoji} nu rulează: runtime-ul intră doar în ${[...RUNNABLE].join(" ")}`,
+            "warning",
           );
       }
       this.checkReferences(this.children(node), seen);
@@ -324,8 +371,10 @@ export class Workspace {
               (n) => n.kind === "call" || n.step,
             );
         if (!steps.length)
-          this.problems.push(
+          this.report(
             `${file}:${node.span?.line ?? "?"}: ➡️ @${id} n-are pași, deci nu face nimic; pentru cunoștințe folosește 🧬(op: "RECALL", target: @${id}), apoi un 💬`,
+            "warning",
+            { token: `@${id}` },
           );
         continue;
       }
@@ -392,9 +441,9 @@ export class Workspace {
    * rulează ca rolul lui. `problems` primește ce nu s-a putut lega.
    */
   instantiate(call: Call, problems: string[]): Node[] {
-    const before = this.problems.length;
+    const before = this.issues.length;
     const nodes = this.include(call, this.root, [], true);
-    problems.push(...this.problems.splice(before));
+    problems.push(...this.issues.splice(before).map((i) => i.text));
     return nodes;
   }
 
@@ -406,6 +455,87 @@ export class Workspace {
 
   rel(path: string): string {
     return relative(this.root, path) || ".";
+  }
+
+  /**
+   * O problemă. `text` începe cu locul (`fișier:linie: ...`), ca până acum; din el se
+   * scot fișierul și linia, dacă nu vin în `extra`.
+   */
+  private report(
+    text: string,
+    severity: Severity = "error",
+    extra: Partial<Omit<Problem, "text" | "severity">> = {},
+  ): void {
+    const m = /^(.+?\.(?:kn|md)):(\d+)(?::\d+)?: ([\s\S]*)$/.exec(text);
+    this.issues.push({
+      severity,
+      text,
+      message: m?.[3] ?? text,
+      ...(m ? { file: m[1], line: Number(m[2]) } : {}),
+      ...extra,
+    });
+  }
+
+  /** Textul unui fișier: din editor (overlay), altfel de pe disc. */
+  private async read(file: string): Promise<string> {
+    return this.overlay.get(file) ?? (await readFile(file, "utf8"));
+  }
+
+  /**
+   * Verificările din registrul limbajului (`schema.ts`), pe un fișier abia parsat:
+   * atribute necunoscute pe comenzile închise, atribute obligatorii lipsă și aliasuri
+   * românești ale cheilor de limbaj (sugestie: numele englez).
+   */
+  private lintFile(nodes: readonly Node[], file: string): void {
+    const rel = this.rel(file);
+    const at = (
+      span:
+        { line: number; col: number; start?: number; end?: number } | undefined,
+    ) =>
+      span
+        ? { line: span.line, col: span.col, start: span.start, end: span.end }
+        : {};
+    const alias = (a: Attribute) => {
+      const k = canonicalKey(a.key);
+      if (!KEYS[k] || k === a.key) return;
+      this.report(
+        `${rel}:${a.span?.line ?? "?"}: «${a.key}» e aliasul lui «${k}»; numele limbajului e ${k}`,
+        "hint",
+        { ...at(a.span), token: a.key, fix: { from: a.key, to: k } },
+      );
+    };
+    for (const node of nodes) {
+      if (node.kind === "call") {
+        for (const a of node.args ?? []) {
+          const k = canonicalKey(a.key);
+          if (k === "each" || k === "for") alias(a);
+        }
+        continue;
+      }
+      const spec = emojiSpec(node.emoji);
+      const op = spec?.emoji === "🧬" ? attrText(node, "op") : undefined;
+      const known = attrsFor(node.emoji, op);
+      const names = new Set(known.map((a) => a.name));
+      const closed = spec && (!spec.open || (op && opSpec(op)));
+      for (const a of node.attrs ?? []) {
+        const k = canonicalKey(a.key);
+        if (closed && !names.has(k))
+          this.report(
+            `${rel}:${a.span?.line ?? node.span?.line ?? "?"}: ${spec.emoji} nu știe atributul «${a.key}» (știe: ${[...names].join(", ")})`,
+            "warning",
+            { ...at(a.span), token: a.key },
+          );
+        else alias(a);
+      }
+      for (const req of known.filter((a) => a.required))
+        if (getAttr(node, req.name) === undefined)
+          this.report(
+            `${rel}:${node.span?.line ?? "?"}: ${node.emoji} cere atributul «${req.name}»`,
+            "warning",
+            { line: node.span?.line, col: node.span?.col, token: node.emoji },
+          );
+      if (node.body) this.lintFile(node.body, file);
+    }
   }
 
   /** Caută un agent după id (`@X` sau `X`) ori după nume (fără majuscule, prefix). */
@@ -506,7 +636,7 @@ export class Workspace {
     from = "",
   ): Promise<Node[]> {
     if (stack.includes(file)) {
-      this.problems.push(
+      this.report(
         `Import circular: ${[...stack, file].map((f) => this.rel(f)).join(" → ")}`,
       );
       return [];
@@ -514,8 +644,9 @@ export class Workspace {
     // un fișier importat din două locuri s-ar declara de două ori: îl încarc o dată
     const first = this.importedFrom.get(file);
     if (first !== undefined) {
-      this.problems.push(
+      this.report(
         `${this.rel(file)} e importat de două ori: din ${first} și din ${from}; contează doar primul`,
+        "warning",
       );
       return [];
     }
@@ -523,14 +654,21 @@ export class Workspace {
     this.linked.add(file);
     let body: Node[];
     try {
-      body = parse(await readFile(file, "utf8"), this.rel(file)).body;
+      body = parse(await this.read(file), this.rel(file)).body;
     } catch (err) {
       if (err instanceof KnSyntaxError) {
-        this.problems.push(err.format());
+        this.report(err.format(), "error", {
+          file: this.rel(file),
+          line: err.span.line,
+          col: err.span.col,
+          start: err.span.start,
+          message: err.message,
+        });
         return [];
       }
       throw err;
     }
+    this.lintFile(body, file);
     // Un 📄 fără ➡️ la începutul unui fișier importat e indexul unui habitat.
     if (stack.length > 0) {
       for (const cmd of commandsOf(body)) {
@@ -564,7 +702,7 @@ export class Workspace {
     const target = resolve(dirname(file), link);
     const where = `${this.rel(file)}:${cmd.span?.line ?? "?"}`;
     if (!existsSync(target)) {
-      this.problems.push(`${where}: file: "${link}" nu există`);
+      this.report(`${where}: file: "${link}" nu există`);
       return;
     }
     if (statSync(target).isDirectory()) {
@@ -579,16 +717,17 @@ export class Workspace {
     } else if (target.endsWith(".md")) {
       this.linked.add(target);
       // terminațiile Windows (\r\n) nu au ce căuta în prompt
-      const md = (await readFile(target, "utf8")).replace(/\r\n?/g, "\n");
+      const md = (await this.read(target)).replace(/\r\n?/g, "\n");
       const { data, body } = parseFrontmatter(md);
       this.contents.set(cmd, { file: target, text: body.trim() });
       const id = getId(cmd);
       if (typeof data.id === "string" && id && data.id !== id)
-        this.problems.push(
+        this.report(
           `${where}: ${this.rel(target)} are id: ${data.id}, dar intrarea are @${id}`,
+          "warning",
         );
     } else {
-      this.problems.push(
+      this.report(
         `${where}: nu știu să leg «${link}» (doar .kn, .md sau un dosar)`,
       );
     }
@@ -605,8 +744,10 @@ export class Workspace {
       for (const a of cmd.attrs ?? []) {
         const k = canonicalKey(a.key);
         if (seen.has(k))
-          this.problems.push(
+          this.report(
             `${this.where(cmd)}: atributul «${a.key}» spune același lucru ca altul din aceeași comandă`,
+            "warning",
+            { token: a.key },
           );
         seen.add(k);
       }
@@ -649,11 +790,11 @@ export class Workspace {
     const where = `${this.rel(file)}:${call.span?.line ?? "?"}`;
     const def = this.defs.get(id);
     if (def?.emoji !== E.fragment) {
-      this.problems.push(`${where}: @${id} nu e un fragment 📑`);
+      this.report(`${where}: @${id} nu e un fragment 📑`);
       return [];
     }
     if (stack.includes(id) || stack.length >= MAX_EXPANSION) {
-      this.problems.push(
+      this.report(
         `${where}: @${id} se cheamă pe sine (${[...stack, id].map((s) => `@${s}`).join(" → ")})`,
       );
       return [];
@@ -696,8 +837,10 @@ export class Workspace {
       if (target === undefined) return expand(args, true);
       const key = isRef(target) ? target.ref.at(-1)! : "";
       if (!isAgent(key)) {
-        this.problems.push(
+        this.report(
           `${where}: for: ${show(target as Value)} nu e un agent`,
+          "error",
+          { token: `@${key}` },
         );
         return [];
       }
@@ -708,7 +851,7 @@ export class Workspace {
     const tableId = isRef(each) ? each.ref.at(-1)! : "";
     const table = this.defs.get(tableId);
     if (table?.emoji !== E.table) {
-      this.problems.push(`${where}: each: @${tableId} nu e un tabel 🗂️`);
+      this.report(`${where}: each: @${tableId} nu e un tabel 🗂️`);
       return [];
     }
     return this.rowsOf(table).flatMap((row) => {
@@ -742,7 +885,7 @@ export class Workspace {
       const name = params.length && k !== "key" ? names.get(k) : k;
       if (name !== undefined) values.set(name, a.value);
       else if (strict)
-        this.problems.push(`${where}: ${title} nu are parametrul «${a.key}»`);
+        this.report(`${where}: ${title} nu are parametrul «${a.key}»`);
     }
     for (const p of params) {
       const name = canonicalKey(attrText(p, "param") ?? "");
@@ -750,7 +893,7 @@ export class Workspace {
       const fallback = getAttr(p, "value");
       if (fallback !== undefined) values.set(name, fallback);
       else
-        this.problems.push(
+        this.report(
           `${where}: ${title} cere parametrul «${attrText(p, "param")}»`,
         );
     }
@@ -783,7 +926,7 @@ export class Workspace {
     const value = (v: Value): Value => {
       const e = expr(v);
       if (typeof e === "object" && e !== null && !isRef(e)) {
-        this.problems.push(
+        this.report(
           `${where}: o expresie nu poate sta într-o listă [ ]; dă-o ca text`,
         );
         return v;
@@ -815,9 +958,7 @@ export class Workspace {
     };
     const out = nodes.map(clone);
     for (const name of missing)
-      this.problems.push(
-        `${where}: lipsește argumentul «${name}» (@ARGS::@${name})`,
-      );
+      this.report(`${where}: lipsește argumentul «${name}» (@ARGS::@${name})`);
     return out;
   }
 
@@ -833,7 +974,7 @@ export class Workspace {
       if (id) {
         const existing = this.entities.get(id);
         if (existing) {
-          this.problems.push(
+          this.report(
             `@${id} e declarat de două ori: ${this.rel(existing.file)}:${existing.cmd.span?.line} și ${this.rel(this.fileOf(cmd))}:${cmd.span?.line}`,
           );
         } else {
@@ -875,8 +1016,11 @@ export class Workspace {
 }
 
 /** Încarcă workspace-ul din dosarul `root` (care conține `index.kn`). */
-export function loadWorkspace(root: string): Promise<Workspace> {
-  return Workspace.load(root);
+export function loadWorkspace(
+  root: string,
+  options: LoadOptions = {},
+): Promise<Workspace> {
+  return Workspace.load(root, options);
 }
 
 export function isWorkspace(dir: string): boolean {

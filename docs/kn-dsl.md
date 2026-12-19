@@ -1265,6 +1265,7 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 
 | Comandă         | Ce afli                                                              |
 | --------------- | -------------------------------------------------------------------- |
+| `genesis check [cale]` | din terminal, fără consolă și fără LLM: erorile (sintaxă, legături rupte), avertismentele (atribut necunoscut sau lipsă) și, cu `--hints`, aliasurile românești ale cheilor; aceleași pe care le arată editorul |
 | `/dry <mesaj>`  | ce ramură rulează și ce prompt primește fiecare agent, fără replici reale (doar trierea `≈` e reală) |
 | `/explică <nume>` | cum e alcătuit un agent, fără să ruleze: fișa cu sursa fiecărei declarații, pașii ➡️ ignorați la moștenire, ramurile fiecărei reguli, ce face `/run` |
 | `/programe` | tot ce rulează (are pași `➡️`) și de unde e chemat fiecare; `/explică` arată la fel „Folosit din” pentru un id |

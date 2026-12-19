@@ -51,6 +51,9 @@ export {
   Workspace,
   type Entity,
   type GlossaryEntry,
+  type LoadOptions,
+  type Problem,
+  type Severity,
 } from "./workspace.ts";
 export {
   listSessions,

@@ -90,6 +90,7 @@ function spanAt(source: string, offset: number): Span {
   return {
     line: before.split("\n").length,
     col: Array.from(source.slice(lineStart, offset)).length + 1,
+    start: offset,
   };
 }
 

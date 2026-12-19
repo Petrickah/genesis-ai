@@ -24,7 +24,8 @@ Apoi `genesis` merge din orice dosar; workspace-ul îl alege așa:
 4. workspace-ul „acasă”, ales cu `genesis home <dosar>` (în `~/.config/genesis/config.json`).
 
 `genesis init` face un workspace nou în dosarul curent, din exemple; `genesis --help` arată
-comenzile. Cheia din `.env` se citește din workspace, apoi din rădăcina repo-ului.
+comenzile. `genesis check [fișier.kn | dosar]` verifică programele fără LLM (sintaxă, legături,
+atribute, parametri) și iese cu cod 1 dacă găsește erori; `--hints` arată și sugestiile. Cheia din `.env` se citește din workspace, apoi din rădăcina repo-ului.
 
 | Script             | Ce face                                    |
 | ------------------ | ------------------------------------------ |

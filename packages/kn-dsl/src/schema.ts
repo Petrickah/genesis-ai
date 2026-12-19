@@ -246,7 +246,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
     emoji: "📑",
     name: "fragment",
     runnable: true,
-    open: false,
+    open: true,
     doc: "un bloc cu nume: date și/sau pași; cu parametri 📥, o funcție",
     attrs: [a("fragment", "text"), a("source", "text"), a("type", "ref")],
   },
@@ -375,6 +375,9 @@ export const EMOJIS: readonly EmojiSpec[] = [
     attrs: [
       a("type", "text", { values: ["Note"] }),
       a("to", "ref"),
+      a("from", "ref", {
+        doc: "cine vorbește, într-o scenă (@USER, un agent)",
+      }),
       a("format", "text", { values: ["verses"] }),
       a("journal", "bool"),
     ],

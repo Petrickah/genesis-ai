@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import chalk from "chalk";
 import { createProvider, isWorkspace } from "@genesis/core";
 import pkg from "../package.json" with { type: "json" };
+import { check } from "./check.ts";
 import { configFile, locate, readHome, writeHome } from "./home.ts";
 import { Session, startRepl } from "./repl.ts";
 
@@ -33,6 +34,8 @@ const USAGE = `Folosire:
   genesis [-w <dosar>]     consola, în workspace-ul găsit (vezi mai jos)
   genesis init             face un workspace în dosarul curent, din exemple
   genesis home [dosar]     arată sau alege workspace-ul „acasă”
+  genesis check [cale]     verifică programele, fără LLM (un fișier .kn sau un workspace);
+                           --hints arată și sugestiile (aliasuri românești ale cheilor)
 
 Workspace-ul: -w <dosar>; altfel dosarul curent sau un părinte cu index.kn;
 altfel GENESIS_HOME; altfel „acasă” (${configFile()}).`;
@@ -44,6 +47,7 @@ async function main(argv: string[]): Promise<void> {
     options: {
       workspace: { type: "string", short: "w" },
       help: { type: "boolean", short: "h" },
+      hints: { type: "boolean" },
     },
   });
   const cwd = process.cwd();
@@ -87,6 +91,31 @@ async function main(argv: string[]): Promise<void> {
     console.log(
       `Acasă: ${writeHome(root)} ${chalk.dim(`(în ${configFile()})`)}`,
     );
+    return;
+  }
+
+  if (command === "check") {
+    const target = arg ?? locate(cwd, values.workspace)?.root ?? cwd;
+    const result = await check(target, { hints: values.hints });
+    if (!result) {
+      console.log(
+        chalk.red(
+          `${resolve(cwd, target)}: nu găsesc un workspace (index.kn) aici sau mai sus.`,
+        ),
+      );
+      process.exitCode = 2;
+      return;
+    }
+    for (const line of result.lines) console.log(line);
+    const summary = `${result.errors} erori, ${result.warnings} avertismente, ${result.hints} sugestii`;
+    console.log(
+      result.errors
+        ? chalk.red(summary)
+        : result.warnings
+          ? chalk.yellow(summary)
+          : chalk.green(`✓ ${summary}`),
+    );
+    if (result.errors) process.exitCode = 1;
     return;
   }
 
