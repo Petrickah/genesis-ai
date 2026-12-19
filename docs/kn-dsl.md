@@ -261,6 +261,32 @@ comenzii stă în fișierul markdown, iar comanda rămâne intrarea lui de index
 dosar, comenzile de acolo sunt importate în corpul ei (§6). Cu un `.ts`, doar pe un `🧱`, schema
 își ia codul din fișier (§5, „Cod din workspace”).
 
+**O secțiune dintr-un `.md`.** `file: "x.md#Titlu"` leagă comanda doar de bucata de sub
+heading-ul „Titlu” (orice nivel, `#` … `######`; majusculele și spațiile nu contează), până la
+următorul heading de același nivel sau mai sus. Fără cale, `file: "#Titlu"` caută în fișierul
+celui mai apropiat bloc-părinte legat de un `.md`, iar `file: "#"` caută heading-ul cu titlul
+comenzii. Așa un fișier mare devine o colecție: fiecare concept cu secțiunea lui.
+
+```kn
+📄(paper: "About Me", id: @ME_PAP_ABOUT, file: "USER.md") {
+    📝[ "Cine sunt, pe scurt." ]
+    🧠(concept: "Cognitive Model", id: @ME_CON_COGNITIVE, file: "#") {
+        📝[ "Cum procesez informația." ]
+    }
+    🧠(concept: "Work Style", id: @ME_CON_WORK, file: "#Cum lucrez")
+}
+```
+
+- Blocul KN rămâne: descrierea `📝`, câmpurile, fațetele și legăturile intră în prompt ca
+  rezumat, iar textul din fișier vine după el.
+- O secțiune luată de o intrare nu se repetă: părintele legat de tot fișierul (`USER.md`)
+  primește doar ce rămâne (introducerea și secțiunile nelegate), iar o secțiune `##` nu mai
+  conține subsecțiunea `###` luată de alt concept.
+- `RECALL target: @ME_CON_COGNITIVE` și `RECALL query: @INPUT, from: @ME_PAP_ABOUT` aduc doar
+  secțiunea. Un heading care nu există e o eroare la încărcare.
+- În editor, hover pe `@ID` sau pe `file:` arată primele rânduri ale secțiunii și de unde vine
+  (`USER.md#Cognitive Model · rândul 12`); Ctrl+click pe `file:` duce la heading.
+
 ## 5. Execuție
 
 1. **Încărcare.** Se citesc toate fișierele `.kn`. Toate `id`-urile, stările inițiale `📌`, canalele `🛰️`
@@ -1151,6 +1177,7 @@ fișierul `.kn` în care apare.
 | Ținta                 | Ce înseamnă                                                                |
 | --------------------- | -------------------------------------------------------------------------- |
 | `file: "notes/x.md"`  | textul comenzii e în fișierul markdown; comanda e intrarea lui de index    |
+| `file: "x.md#Titlu"`  | doar secțiunea de sub heading-ul „Titlu” (vezi §4, „Atributul `file:`”)    |
 | `file: "agents/x.kn"` | **import**: comenzile din acel fișier intră în corpul comenzii             |
 | `file: "agents/"`     | import pentru toate fișierele `.kn` din dosar                              |
 
@@ -1681,6 +1708,8 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 
 ### Greșeli frecvente
 
+- **Un `.md` mare legat întreg.** Prompt-ul primește cel mult 4000 de caractere dintr-o intrare,
+  deci finalul unui fișier lung se pierde. Leagă conceptele de secțiuni: `file: "x.md#Titlu"`.
 - **Un pas fără `➡️` în afara unei ancore.** Direct în corpul unui `👤`, `📄` sau `📑`, un `💬`
   fără `➡️` e descriere: nu rulează. Într-o `⚓️` e pas și fără `➡️`.
 - **`➡️ @CONCEPT` pentru cunoștințe.** `➡️ @X` rulează pașii lui X; un concept fără pași nu face

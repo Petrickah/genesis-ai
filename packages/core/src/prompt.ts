@@ -531,9 +531,9 @@ export function tableText(cmd: Command, ws?: Workspace): string {
 
 /** Textul unei intrări, ca în `Date.context`. */
 export function entityText(e: Entity, ws?: Workspace): string {
-  const body =
-    e.content ??
-    (e.cmd.emoji === E.table ? tableText(e.cmd, ws) : describe(e.cmd));
+  // ce spune blocul KN (descrierea, legăturile, câmpurile) vine întâi, ca rezumat;
+  // textul din .md (tot fișierul sau secțiunea lui) vine după
+  const body = e.cmd.emoji === E.table ? tableText(e.cmd, ws) : describe(e.cmd);
   // legăturile (🔗) spun de ce ține intrarea: „Derivat din: …”, cu nume, nu cu id-uri
   const links = ws
     ? commandsOf(e.cmd.body ?? [])
@@ -541,7 +541,12 @@ export function entityText(e: Entity, ws?: Workspace): string {
         .map((c) => IDENTITY[E.link]!(c, ws))
         .filter((l): l is string => !!l)
     : [];
-  const text = [body, ...links, structure(e, ws)].filter(Boolean).join(" ");
+  const text = [
+    [body, ...links, structure(e, ws)].filter(Boolean).join(" "),
+    e.content,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   return text.length > MAX_CONTENT ? `${text.slice(0, MAX_CONTENT)}…` : text;
 }
 
@@ -550,7 +555,7 @@ export function entityText(e: Entity, ws?: Workspace): string {
  * (`🩺(type: "Utility", status: "READY")`), ca RECALL să aducă tot obiectul.
  */
 function structure(e: Entity, ws?: Workspace): string {
-  if (!ws || e.content !== undefined || e.cmd.emoji === E.table) return "";
+  if (!ws || e.cmd.emoji === E.table) return "";
   if (ws.agentOf(e.cmd)) return "";
   const parts = membersOf(ws, e.cmd).flatMap((m) => {
     if (m.kind === "field" && m.value !== undefined)

@@ -7,6 +7,8 @@ import { loadWorkspace } from "@genesis/core";
 import {
   codeDefinition,
   diagnostics,
+  hover,
+  linkDefinition,
   readFromDisk,
   semanticTokens,
   signatureHelp,
@@ -127,5 +129,63 @@ describe("editorul: codul din workspace", () => {
       /type: @DR_TYP_PJ\) \{\n {8}📌\(set: "HP", value: 0\)/,
     );
     void root;
+  });
+});
+
+describe("editorul: secțiuni din .md", () => {
+  const KN = `📄(paper: "Cerebro", id: @KRK_PAP_CEREBRO, file: "cerebro.md") {
+    🧠(concept: "Interfața", id: @KRK_CON_INTERFATA, file: "#")
+}
+🧠(concept: "Gala", id: @KRK_CON_GALA, file: "cerebro.md#Gala")
+`;
+  const MD =
+    "# Cerebro\n\nIntro.\n\n## Interfața\n\nCasca se pune pe cap.\n\n## Gala\n\nO dată pe an.\n";
+
+  async function md() {
+    const root = mkdtempSync(join(tmpdir(), "genesis-lsp-md-"));
+    writeFileSync(join(root, "index.kn"), KN);
+    writeFileSync(join(root, "cerebro.md"), MD);
+    return { root, ws: await loadWorkspace(root) };
+  }
+
+  it("hover pe @ID și pe file: arată bucata din fișier și de unde vine", async () => {
+    const { root, ws } = await md();
+    const file = join(root, "index.kn");
+    const line = lineOf(KN, "@KRK_CON_GALA");
+    const at = KN.split("\n")[line]!;
+    const onId = hover(
+      ws,
+      KN,
+      { line, character: at.indexOf("@KRK_CON_GALA") + 2 },
+      file,
+    )!;
+    assert.match(
+      onId,
+      /📄 \[cerebro\.md#Gala\]\(file:\/\/.*cerebro\.md#L9\) · rândul 9/,
+    );
+    assert.match(onId, /```markdown\n## Gala\n\nO dată pe an\.\n```/);
+    const l2 = lineOf(KN, 'file: "#"');
+    const onLink = hover(
+      ws,
+      KN,
+      { line: l2, character: KN.split("\n")[l2]!.indexOf('"#"') + 1 },
+      file,
+    )!;
+    assert.match(onLink, /cerebro\.md#Interfața.*rândul 5/);
+    assert.match(onLink, /Casca se pune pe cap/);
+    assert.doesNotMatch(onLink, /O dată pe an/);
+  });
+
+  it("Ctrl+click pe file: duce la heading-ul secțiunii", async () => {
+    const { root, ws } = await md();
+    const file = join(root, "index.kn");
+    const line = lineOf(KN, "cerebro.md#Gala");
+    const loc = linkDefinition(
+      ws,
+      KN,
+      { line, character: KN.split("\n")[line]!.indexOf("#Gala") },
+      file,
+    );
+    assert.deepEqual(loc, { file: join(root, "cerebro.md"), line: 9, col: 1 });
   });
 });

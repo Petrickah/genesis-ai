@@ -46,6 +46,7 @@ export {
   writeRequest,
 } from "./write.ts";
 export * from "./frontmatter.ts";
+export * from "./sections.ts";
 export * from "./llm.ts";
 export * from "./scene.ts";
 export {

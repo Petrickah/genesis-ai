@@ -23,6 +23,7 @@ import {
   codeDefinition,
   complete,
   definition,
+  linkDefinition,
   diagnostics,
   findRoot,
   hover,
@@ -225,6 +226,7 @@ connection.onDefinition(async ({ textDocument, position }) => {
   const ws = await workspaceOf(textDocument.uri);
   if (!doc || !ws) return null;
   const loc =
+    linkDefinition(ws, doc.getText(), position, pathOf(doc.uri)) ??
     codeDefinition(ws, doc.getText(), position, read) ??
     definition(ws, doc.getText(), position, pathOf(doc.uri));
   return loc ? lspLocation(loc) : null;

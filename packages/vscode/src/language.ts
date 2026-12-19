@@ -3,7 +3,8 @@
 // încarcă `genesis` (aceleași probleme, aceleași id-uri), iar vocabularul din registru.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   canonicalKey,
   displayEmoji,
@@ -868,6 +869,64 @@ export function complete(
 /** Câte rânduri din /explică arată hover-ul (doar o plasă pentru intrări uriașe). */
 const MAX_HOVER = 400;
 
+/** Câte rânduri din .md arată hover-ul. */
+const MAX_EXCERPT = 12;
+
+type LinkedContent = NonNullable<ReturnType<Workspace["contentOf"]>>;
+
+/** De unde vine conținutul unei intrări: link spre rând și primele rânduri din fișier. */
+function contentPreview(ws: Workspace, c: LinkedContent): string[] {
+  const where = `${ws.rel(c.file)}${c.section ? `#${c.section}` : ""}`;
+  const url = `${pathToFileURL(c.file).href}#L${c.line}`;
+  const rows = c.text.split("\n");
+  return [
+    "",
+    `📄 [${where}](${url}) · rândul ${c.line}`,
+    "",
+    "```markdown",
+    ...rows.slice(0, MAX_EXCERPT),
+    ...(rows.length > MAX_EXCERPT ? ["…"] : []),
+    "```",
+  ];
+}
+
+/** Valoarea `file: "…"` de sub cursor și conținutul .md la care a dus la încărcare. */
+function linkAt(
+  ws: Workspace,
+  lineText: string,
+  pos: Pos,
+  file: string,
+): { link: string; content?: LinkedContent } | undefined {
+  const m = /\bfile\s*:\s*"([^"]*)"/u.exec(lineText);
+  if (!m || pos.character < m.index || pos.character > m.index + m[0].length)
+    return undefined;
+  const cmd = enclosing(
+    ws,
+    file,
+    pos.line,
+    (c) => c.span?.line === pos.line + 1 && attrText(c, "file") === m[1],
+  );
+  const content = cmd && ws.contentOf(cmd);
+  return { link: m[1]!, ...(content && { content }) };
+}
+
+/** Ctrl+click pe `file: "…"`: heading-ul secțiunii, începutul .md-ului sau fișierul .kn/.ts. */
+export function linkDefinition(
+  ws: Workspace,
+  text: string,
+  pos: Pos,
+  file: string,
+): Location | undefined {
+  const link = linkAt(ws, lines(text)[pos.line] ?? "", pos, file);
+  if (!link) return undefined;
+  if (link.content)
+    return { file: link.content.file, line: link.content.line, col: 1 };
+  const target = resolve(dirname(file), link.link.split("#")[0]!);
+  return /\.(kn|md|ts)$/.test(target)
+    ? { file: target, line: 1, col: 1 }
+    : undefined;
+}
+
 /** Ce apare când ții mouse-ul pe un `@ID`, pe un membru, pe un emoji sau pe o cheie. */
 export function hover(
   ws: Workspace,
@@ -887,12 +946,14 @@ export function hover(
           ? `\`@${head}\`: simbol rezervat`
           : undefined;
       const summary = explain(ws, `@${head}`) ?? [];
+      const content = entity && ws.contentOf(entity.cmd);
       return [
         "```",
         // tot rezumatul: hover-ul are bară de derulare, iar „La /run” e la final
         ...summary.slice(0, MAX_HOVER),
         ...(summary.length > MAX_HOVER ? ["…"] : []),
         "```",
+        ...(content ? contentPreview(ws, content) : []),
       ].join("\n");
     }
     const parent = commandOf(ws, ref.segments.slice(0, -1), file, pos.line);
@@ -900,6 +961,9 @@ export function hover(
     if (!m) return undefined;
     return `**${m.name}** (${memberDetail(m)}) în ${titleOf(parent)}`;
   }
+  // `file: "x.md#Titlu"`: bucata din fișier la care duce
+  const link = linkAt(ws, lineText, pos, file);
+  if (link?.content) return contentPreview(ws, link.content).join("\n");
   // un emoji de comandă
   const emoji = [
     ...lineText.matchAll(/\p{Extended_Pictographic}\uFE0F?/gu),

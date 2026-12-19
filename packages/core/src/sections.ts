@@ -1,0 +1,70 @@
+// Secțiunile unui markdown (docs/kn-dsl.md §4, „Atributul file:”): `file: "x.md#Titlu"`
+// leagă o intrare de bucata de sub un heading, nu de tot fișierul.
+
+export interface Section {
+  title: string;
+  level: number;
+  /** Rândul heading-ului (de la 1), în textul primit. */
+  line: number;
+  /** Unde începe heading-ul și unde se termină secțiunea (indici în text). */
+  start: number;
+  end: number;
+}
+
+/** Cum se compară titlurile: fără spații în plus și fără majuscule. */
+export function sectionKey(title: string): string {
+  return title.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * Heading-urile `#`…`######` dintr-un markdown, cu întinderea lor: o secțiune ține
+ * până la următorul heading de același nivel sau mai sus. Blocurile de cod (```, ~~~)
+ * nu au heading-uri.
+ */
+export function sectionsOf(md: string): Section[] {
+  const heads: Omit<Section, "end">[] = [];
+  let fence: string | undefined;
+  let offset = 0;
+  md.split("\n").forEach((raw, i) => {
+    const line = raw.replace(/\r$/, "");
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      if (!fence) fence = f[1]![0]!;
+      else if (f[1]![0] === fence) fence = undefined;
+    } else if (!fence) {
+      const h = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+      if (h && h[2])
+        heads.push({
+          title: h[2],
+          level: h[1]!.length,
+          line: i + 1,
+          start: offset,
+        });
+    }
+    offset += raw.length + 1;
+  });
+  return heads.map((h, i) => {
+    const next = heads.slice(i + 1).find((o) => o.level <= h.level);
+    return { ...h, end: next?.start ?? md.length };
+  });
+}
+
+/** Secțiunea cu titlul dat (prima, dacă sunt mai multe). */
+export function findSection(md: string, title: string): Section | undefined {
+  const key = sectionKey(title);
+  return sectionsOf(md).find((s) => sectionKey(s.title) === key);
+}
+
+/** Textul fără bucățile date (secțiunile luate de alte intrări). */
+export function withoutRanges(
+  md: string,
+  ranges: readonly { start: number; end: number }[],
+): string {
+  let out = "";
+  let at = 0;
+  for (const r of [...ranges].sort((a, b) => a.start - b.start)) {
+    if (r.start > at) out += md.slice(at, r.start);
+    at = Math.max(at, r.end);
+  }
+  return (out + md.slice(at)).replace(/\n{3,}/g, "\n\n").trim();
+}

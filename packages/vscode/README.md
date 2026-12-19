@@ -16,8 +16,9 @@ Extensia VS Code pentru programele `.kn` ale GenesisAI (Krakoa Nexus DSL).
   `\op` → `🧬`, `\struct` → `🧱` și așa mai departe pentru toate emoji-urile limbajului.
 - **Iconițe după fel**: comandă, simbol, agent, concept, program, fragment, tabel, tip 🧱,
   câmp, atribut, fațetă, rând, coloană, cheie de limbaj, parametru, câmp de eveniment.
-- **Hover** pe `@ID` (rezumatul de la `/explică`), pe un emoji sau pe o cheie;
-  **Ctrl+click** duce la declarație; **Find All References**; **Outline** ierarhic: entitățile fișierului, fiecare în cea care o conține.
+- **Hover** pe `@ID` (rezumatul de la `/explică`, plus primele rânduri din `.md`-ul sau
+  secțiunea legată cu `file:`, cu link spre rând), pe `file: "…"`, pe un emoji sau pe o cheie;
+  **Ctrl+click** duce la declarație (pe `file:`, la fișier sau la heading-ul secțiunii); **Find All References**; **Outline** ierarhic: entitățile fișierului, fiecare în cea care o conține.
 
 - **Limbajul workspace-ului**: fațetele, operațiile, funcțiile și zarurile declarate cu `🧱`
   se completează și se verifică la fel ca cele de bază, iar hover-ul arată documentația din

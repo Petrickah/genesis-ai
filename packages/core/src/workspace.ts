@@ -18,6 +18,7 @@ import {
 } from "@genesis/kn-dsl";
 import { Agent } from "./agent.ts";
 import { parseFrontmatter } from "./frontmatter.ts";
+import { findSection, withoutRanges } from "./sections.ts";
 import {
   canRunTypeScript,
   CodeCache,
@@ -117,6 +118,21 @@ export interface Entity {
   content?: string;
   /** Calea fișierului .md legat. */
   contentFile?: string;
+  /** Rândul (de la 1) din fișierul .md unde începe conținutul: heading-ul secțiunii. */
+  contentLine?: number;
+  /** Titlul secțiunii, cu `file: "x.md#Titlu"`. */
+  contentSection?: string;
+}
+
+/** Conținutul unei comenzi legate de un .md: tot fișierul sau o secțiune. */
+interface Content {
+  file: string;
+  /** Textul de după frontmatter (tot fișierul, pentru `withoutRanges`). */
+  text: string;
+  line: number;
+  section?: string;
+  /** Întinderea secțiunii în `text`. */
+  range?: { start: number; end: number };
 }
 
 /** Comenzile dintr-o listă de noduri (fără apeluri `➡️ @ID`). */
@@ -279,9 +295,11 @@ export class Workspace {
 
   private readonly imports = new WeakMap<Command, Node[]>();
   private readonly files = new WeakMap<Command, string>();
-  private readonly contents = new WeakMap<
-    Command,
-    { file: string; text: string }
+  private readonly contents = new WeakMap<Command, Content>();
+  /** Secțiunile luate din fiecare .md: intrarea legată de tot fișierul nu le mai repetă. */
+  private readonly claimed = new Map<
+    string,
+    { start: number; end: number }[]
   >();
   private readonly habitatRoots = new WeakSet<Command>();
   private readonly agentsByCmd = new WeakMap<Command, Agent>();
@@ -1139,24 +1157,124 @@ export class Workspace {
     nodes: Node[],
     file: string,
     stack: string[],
+    /** Fișierul .md al celui mai apropiat bloc-părinte: `file: "#Titlu"` caută în el. */
+    md?: string,
   ): Promise<void> {
     for (const cmd of commandsOf(nodes)) {
       this.files.set(cmd, file);
       const link = attrText(cmd, "file");
-      if (link !== undefined) await this.follow(cmd, link, file, stack);
-      if (cmd.body) await this.resolveLinks(cmd.body, file, stack);
+      if (link !== undefined) await this.follow(cmd, link, file, stack, md);
+      if (cmd.body)
+        await this.resolveLinks(
+          cmd.body,
+          file,
+          stack,
+          this.contents.get(cmd)?.file ?? md,
+        );
     }
   }
 
-  /** `file:` → .md = conținut, .kn sau dosar = import. */
+  /** Textul legat: o secțiune întreagă; tot fișierul, fără secțiunile luate de alte intrări. */
+  private contentText(c: Content): string {
+    const claims = this.claimed.get(c.file) ?? [];
+    const r = c.range;
+    if (!r) return withoutRanges(c.text, claims);
+    // subsecțiunile luate de alte intrări rămân ale lor
+    const inner = claims
+      .filter((o) => o.start > r.start && o.end <= r.end)
+      .map((o) => ({ start: o.start - r.start, end: o.end - r.start }));
+    return withoutRanges(c.text.slice(r.start, r.end), inner);
+  }
+
+  /** Conținutul unei comenzi legate de un .md: fișierul, rândul (heading-ul secțiunii), textul. */
+  contentOf(
+    cmd: Command,
+  ):
+    { file: string; line: number; section?: string; text: string } | undefined {
+    const c = this.contents.get(cmd);
+    return (
+      c && {
+        file: c.file,
+        line: c.line,
+        ...(c.section && { section: c.section }),
+        text: this.contentText(c),
+      }
+    );
+  }
+
+  /** `file: "x.md#Titlu"` (sau `"#"`: titlul intrării): bucata de sub heading. */
+  private async linkSection(
+    cmd: Command,
+    target: string,
+    anchor: string,
+    where: string,
+    link: string,
+  ): Promise<void> {
+    if (!existsSync(target)) {
+      this.report(`${where}: file: "${link}" nu există`, "error", {
+        token: link,
+      });
+      return;
+    }
+    this.linked.add(target);
+    const md = (await this.read(target)).replace(/\r\n?/g, "\n");
+    const { body } = parseFrontmatter(md);
+    const offset = md.split("\n").length - body.split("\n").length;
+    const title = anchor.trim() || titleOf(cmd);
+    const section = findSection(body, title);
+    if (!section) {
+      this.report(
+        `${where}: ${this.rel(target)} nu are un heading «${title}»`,
+        "error",
+        { token: link },
+      );
+      return;
+    }
+    const claims = this.claimed.get(target) ?? [];
+    claims.push(section);
+    this.claimed.set(target, claims);
+    this.contents.set(cmd, {
+      file: target,
+      text: body,
+      line: offset + section.line,
+      section: section.title,
+      range: { start: section.start, end: section.end },
+    });
+  }
+
+  /** `file:` → .md = conținut (`#Titlu`: o secțiune), .kn sau dosar = import. */
   private async follow(
     cmd: Command,
     link: string,
     file: string,
     stack: string[],
+    md?: string,
   ): Promise<void> {
-    const target = resolve(dirname(file), link);
     const where = `${this.rel(file)}:${cmd.span?.line ?? "?"}`;
+    const hash = link.indexOf("#");
+    if (hash >= 0) {
+      const path = link.slice(0, hash);
+      const target = path ? resolve(dirname(file), path) : md;
+      if (!target) {
+        this.report(
+          `${where}: file: "${link}" fără fișier: un bloc-părinte legat de un .md lipsește`,
+          "error",
+          { token: link },
+        );
+        return;
+      }
+      if (!target.endsWith(".md")) {
+        this.report(
+          `${where}: o secțiune (#…) se ia doar dintr-un .md`,
+          "error",
+          { token: link },
+        );
+        return;
+      }
+      await this.linkSection(cmd, target, link.slice(hash + 1), where, link);
+      return;
+    }
+    const target = resolve(dirname(file), link);
     if (!existsSync(target)) {
       this.report(`${where}: file: "${link}" nu există`);
       return;
@@ -1184,7 +1302,11 @@ export class Workspace {
       // terminațiile Windows (\r\n) nu au ce căuta în prompt
       const md = (await this.read(target)).replace(/\r\n?/g, "\n");
       const { data, body } = parseFrontmatter(md);
-      this.contents.set(cmd, { file: target, text: body.trim() });
+      this.contents.set(cmd, {
+        file: target,
+        text: body,
+        line: md.split("\n").length - body.split("\n").length + 1,
+      });
       const id = getId(cmd);
       if (typeof data.id === "string" && id && data.id !== id)
         this.report(
@@ -1498,8 +1620,10 @@ export class Workspace {
             file: this.fileOf(cmd),
             parent,
             ...(content && {
-              content: content.text,
+              content: this.contentText(content),
               contentFile: content.file,
+              contentLine: content.line,
+              ...(content.section && { contentSection: content.section }),
             }),
           };
           this.entities.set(id, scope);

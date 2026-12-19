@@ -191,7 +191,9 @@ export const commands: Record<string, Command> = {
       for (const e of habitat.entries) {
         const keys = keysOf(e.cmd);
         const file = e.contentFile
-          ? chalk.dim(` → ${session.ws.rel(e.contentFile)}`)
+          ? chalk.dim(
+              ` → ${session.ws.rel(e.contentFile)}${e.contentSection ? `#${e.contentSection}` : ""}`,
+            )
           : "";
         out(
           `  ${e.cmd.emoji} ${chalk.bold(titleOf(e.cmd))} ${chalk.dim(`@${e.id}`)}${file}`,
