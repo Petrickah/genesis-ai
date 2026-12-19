@@ -12,6 +12,7 @@ import {
   type Expr,
   type Value,
 } from "@genesis/kn-dsl";
+import type { Language } from "./language.ts";
 import { attrText, commandsOf, E, type Workspace } from "./workspace.ts";
 
 /** Emoji-ul unui tip de date. */
@@ -80,10 +81,16 @@ export function memberKey(name: string): string {
     .replace(/^_|_$/g, "");
 }
 
-/** Numele unei fațete: valoarea primului ei atribut-text (`💉(ability: "X")` → `X`). */
-export function facetName(cmd: Command): string | undefined {
+/**
+ * Numele unei fațete: valoarea primului ei atribut-text (`💉(ability: "X")` → `X`), sau a
+ * atributului ales de schema ei (`🧱(facet:, name: "type")`).
+ */
+export function facetName(cmd: Command, lang?: Language): string | undefined {
   if (NOT_FACETS().has(cmd.emoji) || cmd.step || getId(cmd)) return undefined;
-  const first = cmd.attrs?.find((a) => typeof a.value === "string");
+  const key = lang?.facet(cmd.emoji)?.nameAttr;
+  const first = key
+    ? cmd.attrs?.find((a) => canonicalKey(a.key) === key)
+    : cmd.attrs?.find((a) => typeof a.value === "string");
   const name = first ? memberKey(String(first.value)) : "";
   return name || undefined;
 }
@@ -179,7 +186,7 @@ export function membersOf(ws: Workspace, cmd: Command): Member[] {
       const id = getId(child);
       if (id) add({ name: id, kind: "child", cmd: child });
       else {
-        const name = facetName(child);
+        const name = facetName(child, ws.language);
         if (name) add({ name, kind: "facet", cmd: child });
       }
     }
@@ -200,11 +207,11 @@ export function memberOf(
 }
 
 /** Fațetele cu același nume în aceeași comandă: ca să le deosebești, le trebuie `id:`. */
-export function duplicateFacets(cmd: Command): string[] {
+export function duplicateFacets(cmd: Command, lang?: Language): string[] {
   const seen = new Set<string>();
   const dup = new Set<string>();
   for (const child of commandsOf(cmd.body ?? [])) {
-    const name = facetName(child);
+    const name = facetName(child, lang);
     if (!name) continue;
     if (seen.has(name)) dup.add(name);
     seen.add(name);

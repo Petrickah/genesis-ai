@@ -2,12 +2,9 @@ import { existsSync, statSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import {
-  attrsFor,
   canonicalKey,
-  emojiSpec,
   getAttr,
   KEYS,
-  opSpec,
   getId,
   isRef,
   KnSyntaxError,
@@ -21,6 +18,7 @@ import {
 } from "@genesis/kn-dsl";
 import { Agent } from "./agent.ts";
 import { parseFrontmatter } from "./frontmatter.ts";
+import { fitsAttrType, Language, literalType } from "./language.ts";
 import {
   duplicateFacets,
   FIELD_TYPES,
@@ -231,6 +229,10 @@ export class Workspace {
   private readonly importedFrom = new Map<string, string>();
   /** Problemele de la încărcare, cu loc. Nu opresc încărcarea. */
   readonly issues: Problem[] = [];
+  /** Limbajul workspace-ului: registrul, plus schemele `🧱` scrise aici. */
+  language = new Language();
+  /** Fișierele parsate, verificate după ce se cunosc schemele. */
+  private readonly parsed: [Node[], string][] = [];
   /** Problemele, ca text (fără sugestii): ce afișează consola. */
   get problems(): string[] {
     return this.issues.filter((i) => i.severity !== "hint").map((i) => i.text);
@@ -278,6 +280,12 @@ export class Workspace {
     ws.collect(ws.body);
     ws.body = ws.expandNodes(ws.body, index, []);
     ws.register(ws.body, null, null);
+    ws.language = Language.build(ws.body, (c) => ws.children(c));
+    for (const p of ws.language.problems)
+      ws.report(`${ws.where(p.cmd)}: ${p.message}`, p.severity, {
+        ...(p.token !== undefined && { token: p.token }),
+      });
+    for (const [body, file] of ws.parsed) ws.lintFile(body, file);
     for (const [cmd, key] of ws.pendingActors) {
       if (!ws.agents.has(key))
         ws.report(
@@ -380,7 +388,7 @@ export class Workspace {
     for (const entity of this.entities.values()) {
       const { cmd } = entity;
       const where = `${this.rel(entity.file)}:${cmd.span?.line ?? "?"}`;
-      for (const name of duplicateFacets(cmd))
+      for (const name of duplicateFacets(cmd, this.language))
         this.report(
           `${where}: două fațete se numesc «${name}»; @${entity.id}::@${name} o găsește doar pe prima (pune-le id:)`,
           "hint",
@@ -391,11 +399,9 @@ export class Workspace {
       if (!target) continue; // legătură ruptă: o raportează checkReferences
       if (target.cmd.emoji !== STRUCT) {
         if (cmd.emoji !== E.link)
-          this.report(
-            `${where}: type: @${target.id} nu e un tip 🧱`,
-            "error",
-            { token: `@${target.id}` },
-          );
+          this.report(`${where}: type: @${target.id} nu e un tip 🧱`, "error", {
+            token: `@${target.id}`,
+          });
         continue;
       }
       const struct = titleOf(target.cmd);
@@ -670,20 +676,65 @@ export class Workspace {
         }
         continue;
       }
-      const spec = emojiSpec(node.emoji);
+      const lang = this.language;
+      const spec = lang.emojiSpec(node.emoji);
       const op = spec?.emoji === "🧬" ? attrText(node, "op") : undefined;
-      const known = attrsFor(node.emoji, op);
+      const known = lang.attrsFor(node.emoji, op);
       const names = new Set(known.map((a) => a.name));
-      const closed = spec && (!spec.open || (op && opSpec(op)));
+      const closed = spec && (!spec.open || (op && lang.opSpec(op)));
+      const shown = lang.facet(node.emoji)?.display ?? spec?.emoji;
       for (const a of node.attrs ?? []) {
         const k = canonicalKey(a.key);
-        if (closed && !names.has(k))
+        const line = a.span?.line ?? node.span?.line ?? "?";
+        if (closed && !names.has(k)) {
           this.report(
-            `${rel}:${a.span?.line ?? node.span?.line ?? "?"}: ${spec.emoji} nu știe atributul «${a.key}» (știe: ${[...names].join(", ")})`,
+            `${rel}:${line}: ${shown} nu știe atributul «${a.key}» (știe: ${[...names].join(", ")})`,
             "error",
             { ...at(a.span), token: a.key },
           );
-        else alias(a);
+          continue;
+        }
+        alias(a);
+        // un atribut dintr-o schemă a workspace-ului: tipul și valorile se verifică
+        const s = known.find((x) => x.name === k);
+        if (!s?.schema) continue;
+        const actual = literalType(a.value);
+        if (actual && !fitsAttrType(s.type, actual))
+          this.report(
+            `${rel}:${line}: «${a.key}» e ${s.type} în schema lui ${shown}, dar primește ${actual}`,
+            "error",
+            { ...at(a.span), token: a.key },
+          );
+        else if (
+          s.values?.length &&
+          typeof a.value === "string" &&
+          !s.values.includes(a.value)
+        )
+          this.report(
+            `${rel}:${line}: ${shown} ${a.key}: "${a.value}" nu e în schemă (${s.values.join(", ")})`,
+            s.strict ? "error" : "warning",
+            { ...at(a.span), token: a.value },
+          );
+      }
+      const facet = lang.facet(node.emoji);
+      if (facet && node.data?.length) {
+        const where = `${rel}:${node.span?.line ?? "?"}`;
+        if (!facet.data)
+          this.report(
+            `${where}: ${facet.display} nu primește date [ ] (schema nu are 📥(data: ...))`,
+            "error",
+            { line: node.span?.line, col: node.span?.col, token: node.emoji },
+          );
+        else
+          for (const v of node.data) {
+            const actual = literalType(v);
+            if (actual && !fitsAttrType(facet.data.type, actual))
+              this.report(
+                `${where}: ${facet.display} primește în [ ] ${facet.data.type}, nu ${actual}`,
+                "error",
+                { token: isRef(v) ? `@${v.ref.join("::@")}` : String(v) },
+              );
+          }
       }
       for (const req of known.filter((a) => a.required))
         if (getAttr(node, req.name) === undefined)
@@ -692,6 +743,16 @@ export class Workspace {
             "error",
             { line: node.span?.line, col: node.span?.col, token: node.emoji },
           );
+      if (
+        node.emoji === E.param &&
+        getAttr(node, "param") === undefined &&
+        getAttr(node, "data") === undefined
+      )
+        this.report(
+          `${rel}:${node.span?.line ?? "?"}: 📥 cere param: (un parametru sau un atribut din schemă) sau data: (lista dintre [ ], într-o schemă)`,
+          "error",
+          { line: node.span?.line, col: node.span?.col, token: node.emoji },
+        );
       if (node.emoji === E.state) this.lintField(node, rel);
       if (node.body) this.lintFile(node.body, file);
     }
@@ -827,7 +888,7 @@ export class Workspace {
       }
       throw err;
     }
-    this.lintFile(body, file);
+    this.parsed.push([body, file]);
     // Un 📄 fără ➡️ la începutul unui fișier importat e indexul unui habitat.
     if (stack.length > 0) {
       for (const cmd of commandsOf(body)) {

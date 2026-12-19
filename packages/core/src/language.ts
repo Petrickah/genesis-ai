@@ -1,0 +1,427 @@
+// Limbajul unui workspace: registrul încorporat (schema.ts) plus schemele `🧱` scrise în
+// workspace. O schemă `🧱(facet: "Abilitate", emoji: "🩺")` dă unei fațete atribute,
+// valori cu sens, o listă și un rost pentru agent; `🧱(op: "NUME")` descrie atributele unei
+// operații proprii. Verificarea, promptul, consola și editorul citesc toate de aici.
+import {
+  attrsFor as builtinAttrs,
+  canonicalKey,
+  COMMON_ATTRS,
+  emojiSpec as builtinEmoji,
+  getAttr,
+  isRef,
+  opSpec as builtinOp,
+  OPS,
+  SNIPPETS,
+  SYMBOLS,
+  type AttrSpec,
+  type AttrType,
+  type Command,
+  type EmojiSpec,
+  type Node,
+  type OpSpec,
+  type Snippet,
+  type SymbolSpec,
+  type Value,
+} from "@genesis/kn-dsl";
+import { STRUCT, textOf } from "./members.ts";
+import { attrText, commandsOf, E } from "./workspace.ts";
+
+/** Felurile unei scheme `🧱`, după prima ei cheie. */
+export const SCHEMA_KINDS = [
+  "struct",
+  "facet",
+  "op",
+  "function",
+  "dice",
+] as const;
+export type SchemaKind = (typeof SCHEMA_KINDS)[number];
+
+const ATTR_TYPES: readonly AttrType[] = [
+  "text",
+  "number",
+  "bool",
+  "ref",
+  "expr",
+  "list",
+  "any",
+];
+
+/** Lista dintre `[ ]` a unei fațete: `📥(data: "text", label: "Instrucțiune", doc: ...)`. */
+export interface DataSpec {
+  type: AttrType;
+  label?: string;
+  doc?: string;
+}
+
+/** O fațetă descrisă de o schemă din workspace. */
+export interface FacetSchema {
+  emoji: string;
+  /** Cum se scrie emoji-ul în schemă (cu variation selector, dacă are). */
+  display: string;
+  /** Numele fațetei (`facet: "Abilitate"`). */
+  name: string;
+  /** Sensul fațetei (`📝` din corpul schemei). */
+  doc: string;
+  attrs: AttrSpec[];
+  data?: DataSpec;
+  /** Atributul care dă numele fațetei pentru `::@` (`name: "type"`). */
+  nameAttr?: string;
+  symbol?: string;
+  strict: boolean;
+  cmd: Command;
+}
+
+/** O operație `🧬` proprie, cu schema ei. */
+export interface OpSchema extends OpSpec {
+  cmd: Command;
+}
+
+/** O problemă găsită în schemele workspace-ului (o raportează Workspace). */
+export interface SchemaProblem {
+  cmd: Command;
+  message: string;
+  severity: "error" | "warning";
+  token?: string;
+}
+
+/** Felul unei scheme `🧱`: prima cheie de fel dintre atributele ei. */
+export function schemaKind(cmd: Command): SchemaKind | undefined {
+  for (const a of cmd.attrs ?? []) {
+    const k = canonicalKey(a.key);
+    if ((SCHEMA_KINDS as readonly string[]).includes(k)) return k as SchemaKind;
+  }
+  return undefined;
+}
+
+/** Emoji-ul fără variation selector, cum apare în AST. */
+export function bareEmoji(emoji: string): string {
+  return emoji.replace(/\uFE0F/g, "");
+}
+
+export class Language {
+  readonly facets = new Map<string, FacetSchema>();
+  readonly ops = new Map<string, OpSchema>();
+  readonly problems: SchemaProblem[] = [];
+
+  /** Schemele din comenzile date (tot arborele: `children` dă corpul și importurile). */
+  static build(
+    roots: readonly Node[],
+    children: (cmd: Command) => Node[],
+  ): Language {
+    const lang = new Language();
+    const walk = (nodes: readonly Node[]) => {
+      for (const cmd of commandsOf(nodes)) {
+        if (cmd.emoji === STRUCT && !cmd.step) lang.add(cmd, children(cmd));
+        walk(children(cmd));
+      }
+    };
+    walk(roots);
+    return lang;
+  }
+
+  private problem(
+    cmd: Command,
+    message: string,
+    token?: string,
+    severity: "error" | "warning" = "error",
+  ): void {
+    this.problems.push({
+      cmd,
+      message,
+      severity,
+      ...(token !== undefined && { token }),
+    });
+  }
+
+  private add(cmd: Command, body: Node[]): void {
+    const kind = schemaKind(cmd);
+    if (!kind) {
+      this.problem(
+        cmd,
+        `🧱 cere felul schemei: struct:, facet:, op:, function: sau dice:`,
+        STRUCT,
+      );
+      return;
+    }
+    if (kind === "facet") this.addFacet(cmd, body);
+    else if (kind === "op") this.addOp(cmd, body);
+  }
+
+  /** Atributele declarate cu `📥(param:)` și lista `📥(data:)`. */
+  private params(
+    cmd: Command,
+    body: Node[],
+    strict: boolean,
+  ): { attrs: AttrSpec[]; data?: DataSpec } {
+    const attrs: AttrSpec[] = [];
+    let data: DataSpec | undefined;
+    for (const p of commandsOf(body).filter(
+      (c) => c.emoji === E.param && !c.step,
+    )) {
+      const param = attrText(p, "param");
+      const dataType = attrText(p, "data");
+      const doc = attrText(p, "doc");
+      if (dataType !== undefined) {
+        if (!(ATTR_TYPES as readonly string[]).includes(dataType)) {
+          this.problem(
+            p,
+            `data: "${dataType}" nu e un tip (${ATTR_TYPES.join(", ")})`,
+            dataType,
+          );
+          continue;
+        }
+        const label = attrText(p, "label");
+        data = {
+          type: dataType as AttrType,
+          ...(label !== undefined && { label }),
+          ...(doc !== undefined && { doc }),
+        };
+        continue;
+      }
+      if (!param) continue; // îl raportează verificarea fișierului
+      const type = attrText(p, "type") ?? "any";
+      if (!(ATTR_TYPES as readonly string[]).includes(type)) {
+        this.problem(
+          p,
+          `type: "${type}" nu e un tip de atribut (${ATTR_TYPES.join(", ")})`,
+          type,
+        );
+        continue;
+      }
+      const name = canonicalKey(param);
+      if (attrs.some((x) => x.name === name)) {
+        this.problem(
+          p,
+          `«${param}» e declarat de două ori în ${schemaTitle(cmd)}`,
+          param,
+        );
+        continue;
+      }
+      const values: string[] = [];
+      const docs: Record<string, string> = {};
+      for (const row of commandsOf(p.body ?? []).filter(
+        (c) => c.emoji === E.row,
+      )) {
+        const key = getAttr(row, "key");
+        if (key === undefined || isRef(key) || typeof key === "object")
+          continue;
+        values.push(String(key));
+        const d = attrText(row, "doc");
+        if (d !== undefined) docs[String(key)] = d;
+      }
+      attrs.push({
+        name,
+        type: type as AttrType,
+        schema: true,
+        strict,
+        ...(getAttr(p, "required") === true && { required: true }),
+        ...(doc !== undefined && { doc }),
+        ...(values.length && { values }),
+        ...(Object.keys(docs).length && { docs }),
+      });
+    }
+    return { attrs, ...(data && { data }) };
+  }
+
+  private addFacet(cmd: Command, body: Node[]): void {
+    const name = attrText(cmd, "facet") ?? "";
+    const display = attrText(cmd, "emoji");
+    if (!display) {
+      this.problem(
+        cmd,
+        `🧱(facet: "${name}") cere emoji: (al fațetei)`,
+        "facet",
+      );
+      return;
+    }
+    const emoji = bareEmoji(display);
+    const builtin = builtinEmoji(emoji);
+    if (builtin && !builtin.facet) {
+      this.problem(
+        cmd,
+        `${display} e o comandă a limbajului (${builtin.name}); o schemă poate descrie doar o fațetă`,
+        display,
+      );
+      return;
+    }
+    const other = this.facets.get(emoji);
+    if (other) {
+      this.problem(
+        cmd,
+        `${display} are deja o schemă: «${other.name}»`,
+        display,
+      );
+      return;
+    }
+    const strict = getAttr(cmd, "strict") === true;
+    const { attrs, data } = this.params(cmd, body, strict);
+    const nameAttr = attrText(cmd, "name");
+    const key = nameAttr === undefined ? undefined : canonicalKey(nameAttr);
+    if (key !== undefined && !attrs.some((x) => x.name === key))
+      this.problem(
+        cmd,
+        `name: "${nameAttr}" nu e un atribut declarat de schemă (are: ${attrs.map((x) => x.name).join(", ") || "niciunul"})`,
+        nameAttr,
+      );
+    const symbol = attrText(cmd, "symbol");
+    this.facets.set(emoji, {
+      emoji,
+      display,
+      name,
+      doc: docOf(body),
+      attrs,
+      ...(data && { data }),
+      ...(key !== undefined && { nameAttr: key }),
+      ...(symbol !== undefined && { symbol }),
+      strict,
+      cmd,
+    });
+  }
+
+  private addOp(cmd: Command, body: Node[]): void {
+    const name = (attrText(cmd, "op") ?? "").toUpperCase();
+    if (!name) return;
+    if (builtinOp(name)) {
+      this.problem(
+        cmd,
+        `${name} e o operație a limbajului; schema ei nu se poate schimba`,
+        attrText(cmd, "op"),
+      );
+      return;
+    }
+    if (this.ops.has(name)) {
+      this.problem(
+        cmd,
+        `operația ${name} are deja o schemă`,
+        attrText(cmd, "op"),
+      );
+      return;
+    }
+    const { attrs } = this.params(cmd, body, getAttr(cmd, "strict") === true);
+    this.ops.set(name, { name, doc: docOf(body), attrs, cmd });
+  }
+
+  // ── Ce văd ceilalți ───────────────────────────────────────────────────
+
+  /** Schema unei fațete (după emoji, cu sau fără variation selector). */
+  facet(emoji: string): FacetSchema | undefined {
+    return this.facets.get(bareEmoji(emoji));
+  }
+
+  /** Descrierea unui emoji: din schema workspace-ului, altfel din limbaj. */
+  emojiSpec(emoji: string): EmojiSpec | undefined {
+    const f = this.facet(emoji);
+    if (!f) return builtinEmoji(emoji);
+    return {
+      emoji: f.emoji,
+      name: f.name,
+      runnable: false,
+      open: false,
+      facet: true,
+      doc: f.doc || `fațeta ${f.name} (schemă din workspace)`,
+      attrs: f.attrs,
+    };
+  }
+
+  /** Descrierea unei operații: a limbajului sau una proprie, cu schemă. */
+  opSpec(name: string): OpSpec | undefined {
+    return builtinOp(name) ?? this.ops.get(name.toUpperCase());
+  }
+
+  /** Atributele valide ale unei comenzi (cu cele comune și ale operației). */
+  attrsFor(emoji: string, op?: string): AttrSpec[] {
+    if (!this.facet(emoji) && !(op && this.ops.has(op.toUpperCase())))
+      return builtinAttrs(emoji, op);
+    return [
+      ...(this.emojiSpec(emoji)?.attrs ?? []),
+      ...COMMON_ATTRS,
+      ...(op ? (this.opSpec(op)?.attrs ?? []) : []),
+    ];
+  }
+
+  /** Toate operațiile cunoscute: ale limbajului și cele cu schemă. */
+  allOps(): OpSpec[] {
+    return [...OPS, ...this.ops.values()];
+  }
+
+  /** `\cuvânt` → simbol: ale limbajului, plus fațetele cu `symbol:`. */
+  get symbols(): SymbolSpec[] {
+    const own = [...this.facets.values()]
+      .filter((f) => f.symbol)
+      .map((f) => ({
+        symbol: f.display,
+        words: [f.symbol!.toLowerCase()],
+        doc: `${f.name}${f.doc ? `: ${f.doc}` : ""}`,
+      }));
+    return [...own, ...SYMBOLS];
+  }
+
+  /** Șabloanele de completare: ale limbajului, plus câte unul pe fațetă. */
+  get snippets(): Snippet[] {
+    const own = [...this.facets.values()].map((f) => {
+      let n = 0;
+      const required = f.attrs.filter((x) => x.required);
+      const attrs = required
+        .map(
+          (x) =>
+            `${x.name}: ${x.type === "number" || x.type === "bool" ? `\${${++n}}` : x.values?.length ? `"\${${++n}|${x.values.map(escapeChoice).join(",")}|}"` : `"\${${++n}}"`}`,
+        )
+        .join(", ");
+      const data = f.data
+        ? ` [ ${f.data.type === "text" ? `"\${${++n}}"` : `\${${++n}}`} ]`
+        : "";
+      return {
+        words: [...(f.symbol ? [f.symbol.toLowerCase()] : []), wordOf(f.name)],
+        label: `${f.display} ${f.name}`,
+        body: `${f.display}${attrs || !f.data ? `(${attrs})` : ""}${data}`,
+        doc: f.doc || `fațeta ${f.name}`,
+      };
+    });
+    return [...own, ...SNIPPETS];
+  }
+}
+
+/** Titlul unei scheme, pentru mesaje. */
+function schemaTitle(cmd: Command): string {
+  const kind = schemaKind(cmd);
+  return kind ? `${kind} „${attrText(cmd, kind) ?? ""}”` : "schemă";
+}
+
+/** Sensul unei scheme: textul `📝` din corp. */
+function docOf(body: Node[]): string {
+  return commandsOf(body)
+    .filter((c) => c.emoji === E.note && !c.step)
+    .map((c) => textOf(c))
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Un cuvânt de completare din numele fațetei: „Abilitate de luptă” → abilitate_de_lupta. */
+function wordOf(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "_")
+    .replace(/^_|_$/g, "");
+}
+
+function escapeChoice(v: string): string {
+  return v.replace(/[,|$}\\]/g, "\\$&");
+}
+
+/** Tipul unei valori literale, ca să se compare cu tipul unui atribut din schemă. */
+export function literalType(v: unknown): AttrType | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (isRef(v as Value)) return "ref";
+  if (typeof v === "string") return "text";
+  if (typeof v === "number") return "number";
+  if (typeof v === "boolean") return "bool";
+  return "expr";
+}
+
+/** Valoarea se potrivește cu tipul declarat? (`any`/`expr` primesc orice.) */
+export function fitsAttrType(type: AttrType, actual: AttrType): boolean {
+  if (type === "any" || type === "expr" || actual === "expr") return true;
+  return type === actual;
+}

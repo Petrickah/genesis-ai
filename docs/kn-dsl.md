@@ -190,6 +190,15 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | `template` | `sablon` | un agent-șablon: se moștenește, nu rulează |
 | `actor` | `rol` | rolul unui agent într-o scenă (@ID-ul agentului) |
 | `struct` | `structura` | numele unui tip de date 🧱 |
+| `facet` | `fateta` | o schemă 🧱 pentru o fațetă: numele ei (emoji: spune care) |
+| `name` | `nume` | ce atribut dă numele fațetei, pentru @X::@NUME |
+| `symbol` | `simbol` | cuvântul pentru \cuvânt în editor și în consolă |
+| `function` | `functie` | o schemă 🧱 pentru o funcție din expresii |
+| `dice` | `zar`, `zaruri` | o schemă 🧱 pentru zarurile jocului |
+| `data` | `date` | 📥 într-o schemă: ce fel de valori are lista `[ ]` |
+| `doc` | `descriere` | ce înseamnă, într-un rând |
+| `required` | `obligatoriu` | 📥 într-o schemă: lipsa atributului e eroare |
+| `label` | `eticheta` | numele afișat |
 | `table` | `tabel` | titlul unui tabel 🗂️ |
 | `key` | `cheie` | cheia unui rând 🔹 |
 | `each` | `fiecare`, `foreach`, `for_each`, `pentru_fiecare` | cheamă fragmentul o dată pentru fiecare rând al tabelului |
@@ -230,7 +239,7 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | `journal` | `jurnal` | aduce jurnalul sesiunii în context (false = nu) |
 | `chapter` | `capitol` | capitolul unei sesiuni |
 
-Fără alias: `id`, `concept`, `agent`, `fragment`, `model`, `max`, `optional`, `prefix`, `format`, `in`, `direct`, `text`, `habitat`.
+Fără alias: `id`, `concept`, `agent`, `fragment`, `emoji`, `strict`, `model`, `max`, `optional`, `prefix`, `format`, `in`, `direct`, `text`, `habitat`.
 <!-- keys:end -->
 
 Două chei care spun același lucru în aceeași comandă (`event:` și `eveniment:`) apar ca problemă
@@ -816,6 +825,63 @@ Fără valoare, variabila pornește goală (`""`, `0`, `false`, lista goală).
 
 O sesiune salvată păstrează listele: `📌(target: @X, set: "VIZITATORI", type: "list") [ "Ororo" ]`.
 
+### Extinde limbajul din workspace: scheme `🧱`
+
+Un `🧱` nu descrie doar tipuri de date. Prima lui cheie spune ce descrie:
+
+| Schema | Ce descrie |
+| ------ | ---------- |
+| `🧱(struct: "Poartă", id: @T)` | un tip de date (mai sus) |
+| `🧱(facet: "Abilitate", emoji: "🩺")` | o fațetă: o comandă descriptivă nouă, sau una existentă (🩺 🔓 🧩 🎭 ☢️ ⚖️ 🎵) cu reguli |
+| `🧱(op: "SIGN_TREATY")` | atributele unei operații `🧬` proprii (`ops/sign_treaty.ts`) |
+
+Schemele stau oriunde în workspace (de exemplu, într-un `reguli.kn` legat din index) și se
+aplică peste tot. Ce declari se adaugă la limbaj: comenzile de nucleu (`💬`, `📌`, `🧬`...)
+nu se pot redefini.
+
+**Fațete.** Atributele se declară cu `📥(param: ...)`, iar lista dintre `[ ]` cu `📥(data: ...)`:
+
+```kn
+🧱(facet: "Abilitate", emoji: "🩺", name: "type", symbol: "vital") {
+    📝[ "O abilitate a unui personaj sau a unui echipament." ]
+    📥(param: "type", type: "text", required: true, doc: "Felul abilității.") {
+        🔹(key: "Utility", doc: "folositoare în afara luptei")
+        🔹(key: "Combat", doc: "de luptă")
+    }
+    📥(param: "status", doc: "Dacă se poate folosi acum.") {
+        🔹(key: "READY", doc: "gata de folosit")
+        🔹(key: "COOLDOWN", doc: "folosită recent")
+    }
+    📥(data: "text", label: "Instrucțiune", doc: "ce faci când o folosești")
+}
+
+🔓(asset: "Wade Gear", id: @KRK_AST_GEAR) {
+    🩺(type: "Utility", status: "READY") [ "Combaterea plictiselii prin glume bune." ]
+}
+```
+
+- `📥(param: "x", type:, required:, doc:)`: un atribut. Tipul e `text`, `number`, `bool`,
+  `ref` sau `any` (implicit). Valorile permise sunt rândurile `🔹`, fiecare cu sensul ei.
+- `📥(data: "text", label:, doc:)`: ce fel de valori are lista. Fără el, fațeta nu primește listă.
+- `name: "type"`: atributul care dă numele fațetei pentru `::@`, deci `@KRK_AST_GEAR::@UTILITY`.
+  Fără el, numele vine din primul atribut-text.
+- `symbol: "vital"`: `\vital` + Tab scrie `🩺`, în editor și în consolă.
+- `strict: true`: o valoare din afara listei e eroare. Altfel e avertisment.
+
+Cu schemă, fațeta e verificată ca o comandă a limbajului: un atribut necunoscut, unul cerut
+care lipsește, o valoare de alt tip sau o listă nepermisă sunt erori. Editorul completează
+atributele și valorile, iar hover-ul le arată sensul.
+
+**Agentul știe ce înseamnă.** În prompt, fațeta apare cu sensul din schemă, nu ca o înșiruire
+de chei: „Abilitate „Utility” (folositoare în afara luptei; status: READY — gata de folosit).
+Instrucțiune: Combaterea plictiselii prin glume bune.” Sub instrucțiuni intră o legendă cu
+fațetele folosite: ce sunt, ce înseamnă fiecare atribut și lista. `RECALL` pe
+`@KRK_AST_GEAR::@UTILITY` aduce doar abilitatea, cu același sens.
+
+**Operații.** `🧱(op: "SIGN_TREATY") { 📥(param: "with", type: "ref", required: true) }`
+spune ce atribute primește `🧬(op: "SIGN_TREATY", ...)`: editorul le propune, iar unul
+necunoscut sau unul cerut care lipsește e eroare.
+
 ## 6. Workspace, habitate și fișiere markdown
 
 Un workspace e un dosar cu fișiere `.kn` și `.md`. Fișierele `.kn` sunt **harta**: cine există,
@@ -1379,6 +1445,9 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 - **Un câmp citit dintr-o fațetă cu nume dublu.** Două `🩺(type: "Utility")` în aceeași
   intrare se numesc amândouă `UTILITY`: `@X::@UTILITY` o găsește doar pe prima. Pune-le `id:`.
 - **O listă cu `value:`.** Lista își ia valorile din date: `📌(set: "X", type: "list") [ "a" ]`.
+- **O fațetă cu schemă scrisă ca înainte.** După ce scrii `🧱(facet: ..., emoji: "🩺")`, orice
+  `🩺` din workspace trebuie să respecte schema: un atribut pe care nu l-ai declarat e eroare.
+  Declară-l cu `📥(param: ...)` sau scoate-l.
 - **Un `#` folosit ca etichetă.** `#` e doar comentariu; etichetele sunt `🔑[ ... ]`.
 - **Un `≈` prea larg sau prea îngust.** Prea larg prinde orice mesaj, prea îngust nu prinde
   nimic. Scrie 3–6 situații concrete, separate prin virgulă. `/dry` arată scorul și motivul;

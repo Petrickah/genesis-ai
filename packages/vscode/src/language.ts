@@ -5,16 +5,10 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  attrsFor,
   canonicalKey,
   displayEmoji,
-  emojiSpec,
   isRef,
   KEYS,
-  OPS,
-  opSpec,
-  SNIPPETS,
-  SYMBOLS,
   type Command,
   type Node,
 } from "@genesis/kn-dsl";
@@ -491,16 +485,16 @@ export function complete(
   if (symbol && !where.string) {
     const partial = symbol[1]!.toLowerCase();
     const from = pos.character - symbol[0].length;
-    return SYMBOLS.filter(
-      (s) => !partial || s.words.some((w) => w.startsWith(partial)),
-    ).map((s) => ({
-      label: `\\${s.words.find((w) => w.startsWith(partial)) ?? s.words[0]!}`,
-      kind: "symbol",
-      insert: s.symbol,
-      from,
-      detail: s.symbol,
-      doc: s.doc,
-    }));
+    return ws.language.symbols
+      .filter((s) => !partial || s.words.some((w) => w.startsWith(partial)))
+      .map((s) => ({
+        label: `\\${s.words.find((w) => w.startsWith(partial)) ?? s.words[0]!}`,
+        kind: "symbol",
+        insert: s.symbol,
+        from,
+        detail: s.symbol,
+        doc: s.doc,
+      }));
   }
 
   // un lanț: @X::@Y::@parțial
@@ -552,7 +546,7 @@ export function complete(
       const key = canonicalKey(value[1]!);
       const from = pos.character - value[2]!.length;
       if (key === "op")
-        return OPS.map((o) => ({
+        return ws.language.allOps().map((o) => ({
           label: o.name,
           kind: "op",
           insert: o.name,
@@ -562,7 +556,7 @@ export function complete(
         }));
       const op = /\bop\s*:\s*"([^"]+)"/u.exec(paren.inside)?.[1];
       const spec = paren.emoji
-        ? attrsFor(paren.emoji, op).find((a) => a.name === key)
+        ? ws.language.attrsFor(paren.emoji, op).find((a) => a.name === key)
         : undefined;
       // valorile deja folosite în workspace pentru aceeași cheie, pe același emoji
       // (de ex. tipurile tale de 🔗: „Guvernează”, „Derivat din”), după cât de des apar
@@ -580,7 +574,15 @@ export function complete(
         kind: "value",
         insert: v,
         from,
-        detail: used.has(v) ? `folosit de ${used.get(v)} ori` : "din limbaj",
+        detail:
+          spec?.docs?.[v] ??
+          (used.has(v)
+            ? `folosit de ${used.get(v)} ori`
+            : spec?.schema
+              ? "din schemă"
+              : "din limbaj"),
+        ...(spec?.docs?.[v] &&
+          used.has(v) && { doc: `folosit de ${used.get(v)} ori` }),
         sort: String(i).padStart(4, "0"),
       }));
     }
@@ -613,7 +615,8 @@ export function complete(
       }
       if (!paren.emoji) return [];
       const op = /\bop\s*:\s*"([^"]+)"/u.exec(paren.inside)?.[1];
-      return attrsFor(paren.emoji, op)
+      return ws.language
+        .attrsFor(paren.emoji, op)
         .filter((a) => !used.has(a.name))
         .map((a, i) => ({
           label: a.name,
@@ -633,16 +636,16 @@ export function complete(
   if (word && !where.string) {
     const partial = word[1]!.toLowerCase();
     const from = pos.character - word[1]!.length;
-    return SNIPPETS.filter(
-      (s) => !partial || s.words.some((w) => w.startsWith(partial)),
-    ).map((s) => ({
-      label: s.words.find((w) => w.startsWith(partial)) ?? s.words[0]!,
-      kind: "command",
-      insert: s.body,
-      from,
-      detail: s.label,
-      doc: s.doc,
-    }));
+    return ws.language.snippets
+      .filter((s) => !partial || s.words.some((w) => w.startsWith(partial)))
+      .map((s) => ({
+        label: s.words.find((w) => w.startsWith(partial)) ?? s.words[0]!,
+        kind: "command",
+        insert: s.body,
+        from,
+        detail: s.label,
+        doc: s.doc,
+      }));
   }
   return [];
 }
@@ -691,15 +694,51 @@ export function hover(
     (m) => pos.character >= m.index && pos.character <= m.index + m[0].length,
   );
   if (emoji) {
-    const spec = emojiSpec(emoji[0]);
+    const spec = ws.language.emojiSpec(emoji[0]);
+    const facet = ws.language.facet(emoji[0]);
     if (spec)
       return [
-        `${displayEmoji(spec.emoji)} **${spec.name}**${spec.runnable ? "" : " (fațetă)"}: ${spec.doc}`,
+        `${facet?.display ?? displayEmoji(spec.emoji)} **${spec.name}**${spec.runnable ? "" : " (fațetă)"}${facet ? " — schemă din workspace" : ""}: ${spec.doc}`,
         "",
-        spec.attrs
-          .map((a) => `\`${a.name}\`${a.required ? "*" : ""}`)
-          .join(", "),
+        ...(facet
+          ? [
+              ...spec.attrs.map(
+                (a) =>
+                  `- \`${a.name}\`${a.required ? "*" : ""} (${a.type})${a.doc ? `: ${a.doc}` : ""}${a.values?.length ? ` — ${a.values.join(", ")}` : ""}`,
+              ),
+              ...(facet.data
+                ? [
+                    `- \`[ ]\` ${facet.data.label ?? "date"} (${facet.data.type})${facet.data.doc ? `: ${facet.data.doc}` : ""}`,
+                  ]
+                : []),
+            ]
+          : [
+              spec.attrs
+                .map((a) => `\`${a.name}\`${a.required ? "*" : ""}`)
+                .join(", "),
+            ]),
       ].join("\n");
+  }
+  // o valoare dintr-o schemă: `status: "READY"` → ce înseamnă READY
+  const value = [
+    ...lineText.matchAll(/([\p{L}_][\p{L}\p{N}_-]*)\s*:\s*"([^"]*)"/gu),
+  ].find((m) => {
+    const start = m.index + m[0].length - m[2]!.length - 1;
+    return pos.character >= start && pos.character < m.index + m[0].length;
+  });
+  if (value) {
+    const owner = [
+      ...lineText
+        .slice(0, value.index)
+        .matchAll(/\p{Extended_Pictographic}\uFE0F?/gu),
+    ].at(-1)?.[0];
+    const spec = owner
+      ? ws.language
+          .attrsFor(owner, /\bop\s*:\s*"([^"]+)"/u.exec(lineText)?.[1])
+          .find((a) => a.name === canonicalKey(value[1]!))
+      : undefined;
+    const doc = spec?.docs?.[value[2]!];
+    if (doc) return `\`${value[2]}\`: ${doc}`;
   }
   // o cheie: cuvânt urmat de `:`
   const key = [
@@ -710,8 +749,19 @@ export function hover(
   if (key) {
     const k = canonicalKey(key[1]!);
     const op = /\bop\s*:\s*"([^"]+)"/u.exec(lineText)?.[1];
-    const spec = op ? opSpec(op)?.attrs.find((a) => a.name === k) : undefined;
-    const doc = spec?.doc ?? KEYS[k]?.doc;
+    // emoji-ul comenzii: ultimul dinaintea cheii, pe același rând
+    const owner = [
+      ...lineText
+        .slice(0, key.index)
+        .matchAll(/\p{Extended_Pictographic}\uFE0F?/gu),
+    ].at(-1)?.[0];
+    const spec = owner
+      ? ws.language.attrsFor(owner, op).find((a) => a.name === k)
+      : op
+        ? ws.language.opSpec(op)?.attrs.find((a) => a.name === k)
+        : undefined;
+    const doc =
+      (spec?.schema ? spec.doc : undefined) ?? spec?.doc ?? KEYS[k]?.doc;
     if (doc)
       return `\`${k}\`${k !== key[1] ? ` (scris ${key[1]})` : ""}: ${doc}`;
   }
@@ -798,6 +848,6 @@ export function symbols(
       name: titleOf(e.cmd),
       detail: `@${e.id}`,
       line: (e.cmd.span?.line ?? 1) - 1,
-      kind: emojiSpec(e.cmd.emoji)?.name ?? "facet",
+      kind: ws.language.emojiSpec(e.cmd.emoji)?.name ?? "facet",
     }));
 }

@@ -336,7 +336,7 @@ export function completer(line: string, ws?: Workspace): [string[], string] {
   const symbol = /\\([\p{L}_]*)$/u.exec(line);
   if (symbol) {
     const partial = symbol[1]!.toLowerCase();
-    const found = SYMBOLS.filter((s) =>
+    const found = (ws?.language.symbols ?? SYMBOLS).filter((s) =>
       s.words.some((w) => w.startsWith(partial)),
     );
     // unul singur: îl scrie; mai multe: le arată după nume, ca să alegi

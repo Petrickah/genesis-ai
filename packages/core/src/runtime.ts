@@ -1640,7 +1640,7 @@ export class Runtime {
     if (!found || found.value === undefined) return false;
     const title = [titleOf(base.cmd), ...path].join(" › ");
     const body = found.cmd
-      ? facetText(found.cmd) || String(found.value)
+      ? facetText(found.cmd, this.ws) || String(found.value)
       : Array.isArray(found.value)
         ? found.value.join(", ")
         : String(found.value);

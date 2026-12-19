@@ -23,6 +23,14 @@ export interface AttrSpec {
   required?: boolean;
   /** Valorile cunoscute (pentru completare). */
   values?: readonly string[];
+  /** Ce înseamnă fiecare valoare (dintr-o schemă: `🔹(key: "READY", doc: "...")`). */
+  docs?: Readonly<Record<string, string>>;
+  /**
+   * Atributul vine dintr-o schemă `🧱` a workspace-ului: tipul și valorile se verifică
+   * (o valoare din afara listei e avertisment; cu `strict`, eroare).
+   */
+  schema?: boolean;
+  strict?: boolean;
   /** Ce face, într-un rând (implicit, descrierea cheii din `KEYS`). */
   doc?: string;
 }
@@ -36,6 +44,8 @@ export interface EmojiSpec {
   runnable: boolean;
   /** Atributele în afara celor cunoscute sunt permise (fațete, date, payload). */
   open: boolean;
+  /** O fațetă obișnuită: o schemă `🧱(facet:)` din workspace o poate redefini. */
+  facet?: boolean;
   doc: string;
   attrs: readonly AttrSpec[];
 }
@@ -77,6 +87,41 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
   },
   fragment: { aliases: [], doc: "titlul unui fragment 📑" },
   struct: { aliases: ["structura"], doc: "numele unui tip de date 🧱" },
+  facet: {
+    aliases: ["fateta"],
+    doc: "o schemă 🧱 pentru o fațetă: numele ei (emoji: spune care)",
+  },
+  emoji: { aliases: [], doc: "emoji-ul fațetei descrise de schemă" },
+  name: {
+    aliases: ["nume"],
+    doc: "ce atribut dă numele fațetei, pentru @X::@NUME",
+  },
+  symbol: {
+    aliases: ["simbol"],
+    doc: "cuvântul pentru \\cuvânt în editor și în consolă",
+  },
+  strict: {
+    aliases: [],
+    doc: "o valoare din afara listei e eroare, nu avertisment",
+  },
+  function: {
+    aliases: ["functie"],
+    doc: "o schemă 🧱 pentru o funcție din expresii",
+  },
+  dice: {
+    aliases: ["zar", "zaruri"],
+    doc: "o schemă 🧱 pentru zarurile jocului",
+  },
+  data: {
+    aliases: ["date"],
+    doc: "📥 într-o schemă: ce fel de valori are lista `[ ]`",
+  },
+  doc: { aliases: ["descriere"], doc: "ce înseamnă, într-un rând" },
+  required: {
+    aliases: ["obligatoriu"],
+    doc: "📥 într-o schemă: lipsa atributului e eroare",
+  },
+  label: { aliases: ["eticheta"], doc: "numele afișat" },
   table: { aliases: ["tabel"], doc: "titlul unui tabel 🗂️" },
   key: { aliases: ["cheie"], doc: "cheia unui rând 🔹" },
   each: {
@@ -255,16 +300,36 @@ export const EMOJIS: readonly EmojiSpec[] = [
     name: "param",
     runnable: false,
     open: false,
-    doc: "un parametru al fragmentului (value: = valoarea implicită); datele = alte nume",
-    attrs: [a("param", "text", { required: true }), a("value", "any")],
+    doc: "un parametru al fragmentului (value: = valoarea implicită); datele = alte nume. Într-o schemă 🧱: un atribut (param:) sau lista (data:)",
+    attrs: [
+      a("param", "text"),
+      a("value", "any"),
+      a("data", "text", { values: ["text", "ref", "number", "bool", "any"] }),
+      a("type", "text", {
+        values: ["text", "number", "bool", "ref", "expr", "list", "any"],
+      }),
+      a("required", "bool"),
+      a("doc", "text"),
+      a("label", "text"),
+    ],
   },
   {
     emoji: "🧱",
     name: "struct",
     runnable: false,
     open: false,
-    doc: "un tip de date: câmpurile sunt 📌; o entitate cu type: @TIP le primește",
-    attrs: [a("struct", "text", { required: true })],
+    doc: "o schemă: un tip de date (struct:, câmpurile sunt 📌), o fațetă (facet:), o operație (op:), o funcție (function:) sau zaruri (dice:)",
+    attrs: [
+      a("struct", "text"),
+      a("facet", "text"),
+      a("emoji", "text"),
+      a("name", "text"),
+      a("symbol", "text"),
+      a("strict", "bool"),
+      a("op", "text"),
+      a("function", "text"),
+      a("dice", "text"),
+    ],
   },
   {
     emoji: "🗂",
@@ -401,6 +466,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
   // fațete: descriu, nu rulează; acceptă orice atribut
   {
     emoji: "🧩",
+    facet: true,
     name: "stance",
     runnable: false,
     open: true,
@@ -409,6 +475,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
   },
   {
     emoji: "🎭",
+    facet: true,
     name: "tone",
     runnable: false,
     open: true,
@@ -417,6 +484,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
   },
   {
     emoji: "☢",
+    facet: true,
     name: "critical",
     runnable: false,
     open: true,
@@ -425,6 +493,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
   },
   {
     emoji: "⚖",
+    facet: true,
     name: "policy",
     runnable: false,
     open: true,
@@ -433,6 +502,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
   },
   {
     emoji: "🔓",
+    facet: true,
     name: "asset",
     runnable: false,
     open: true,
@@ -441,6 +511,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
   },
   {
     emoji: "🩺",
+    facet: true,
     name: "status",
     runnable: false,
     open: true,
@@ -449,6 +520,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
   },
   {
     emoji: "🎵",
+    facet: true,
     name: "music",
     runnable: false,
     open: true,
@@ -622,6 +694,18 @@ export const SNIPPETS: readonly Snippet[] = [
     doc: "un tip de date",
   },
   {
+    words: ["facet", "fateta", "schema"],
+    label: "🧱 schemă de fațetă",
+    body: '🧱(facet: "$1", emoji: "$2") {\n\t📝[ "$3" ]\n\t📥(param: "$4", type: "${5|text,number,bool,ref|}", doc: "$6")\n}',
+    doc: "o fațetă nouă (sau o fațetă existentă cu reguli): atributele, valorile și sensul ei",
+  },
+  {
+    words: ["op_schema", "operatie_schema"],
+    label: "🧱 schemă de operație",
+    body: '🧱(op: "$1") {\n\t📥(param: "$2", type: "${3|text,number,bool,ref,any|}", doc: "$4")\n}',
+    doc: "atributele unei operații 🧬 proprii (ops/<nume>.ts)",
+  },
+  {
     words: ["table", "tabel"],
     label: "🗂️ tabel",
     body: '🗂️(table: "$1", id: @$2) {\n\t🔹(key: @$3)\n}',
@@ -759,8 +843,8 @@ export const SYMBOLS: readonly SymbolSpec[] = [
   },
   {
     symbol: "🧱",
-    words: ["struct", "tip", "structura"],
-    doc: "un tip de date",
+    words: ["struct", "tip", "structura", "schema", "facet", "fateta"],
+    doc: "o schemă: tip de date, fațetă, operație, funcție, zaruri",
   },
   { symbol: "🗂️", words: ["table", "tabel"], doc: "un tabel" },
   { symbol: "🔹", words: ["row", "rand"], doc: "un rând de tabel" },

@@ -330,6 +330,58 @@ describe("editorul: limbajul KN-DSL", () => {
     assert.ok(items.some((i) => i.label === "Inheritance"));
   });
 
+  it("schemele din workspace: \\simbol, valori cu sens, hover, șablon", async () => {
+    const { ws, storm } = await setup();
+    const schema = `🧱(facet: "Abilitate", emoji: "🩺", symbol: "vital") {
+    📝[ "O abilitate." ]
+    📥(param: "status", doc: "Dacă se poate folosi acum.") {
+        🔹(key: "READY", doc: "gata de folosit")
+    }
+    📥(param: "type")
+    📥(data: "text", label: "Instrucțiune")
+}
+`;
+    const text = `${STORM}${schema}🩺(status: "READY") [ "Glume." ]\n`;
+    const ws2 = await loadWorkspace(ws.root, {
+      overlay: new Map([[storm, text]]),
+    });
+    assert.deepEqual(
+      ws2.issues.filter(
+        (p) => p.severity === "error" && !p.message.includes("NIMENI"),
+      ),
+      [],
+    );
+    const sym = complete(ws2, ...args(at(text, "\\vit")), storm);
+    assert.equal(sym[0]?.insert, "🩺");
+    const values = complete(ws2, ...args(at(text, '🩺(status: "')), storm);
+    assert.equal(
+      values.find((v) => v.label === "READY")?.detail,
+      "gata de folosit",
+    );
+    const keys = complete(ws2, ...args(at(text, "🩺(")), storm);
+    assert.deepEqual(
+      keys.map((k) => k.label).filter((k) => k === "status"),
+      ["status"],
+    );
+    const word = complete(ws2, ...args(at(text, "abili")), storm);
+    assert.equal(word[0]?.insert, '🩺 [ "${1}" ]');
+    const lines = text.split("\n");
+    const last = lines.length - 2;
+    const onEmoji = hover(ws2, text, { line: last, character: 0 }, storm);
+    assert.match(
+      onEmoji ?? "",
+      /\*\*Abilitate\*\* \(fațetă\) — schemă din workspace: O abilitate\./,
+    );
+    assert.match(
+      onEmoji ?? "",
+      /`status` \(any\): Dacă se poate folosi acum\. — READY/,
+    );
+    const onValue = hover(ws2, text, { line: last, character: 13 }, storm);
+    assert.equal(onValue, "`READY`: gata de folosit");
+    const onKey = hover(ws2, text, { line: last, character: 4 }, storm);
+    assert.match(onKey ?? "", /Dacă se poate folosi acum/);
+  });
+
   it("refAt: segmentul de sub cursor dintr-un lanț", () => {
     const r = refAt("x @A::@B::@C y", 8)!;
     assert.deepEqual(r.segments, ["A", "B"]);

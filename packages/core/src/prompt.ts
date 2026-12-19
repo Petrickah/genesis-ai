@@ -11,6 +11,7 @@ import {
 } from "@genesis/kn-dsl";
 import { displayEmoji } from "@genesis/kn-dsl";
 import { isRule, type Agent } from "./agent.ts";
+import type { FacetSchema } from "./language.ts";
 import { membersOf } from "./members.ts";
 import { VERSES_FORMAT, type SceneData } from "./scene.ts";
 import {
@@ -217,6 +218,14 @@ export function buildPrompt(p: PromptInput): string {
     [`Ești ${p.agent.name}.`, ...identity].join("\n"),
     message.join("\n"),
   ];
+  const legend = schemasUsed(p);
+  if (legend.length)
+    sections.push(
+      [
+        "Ce înseamnă fațetele de mai sus și din date:",
+        ...legend.map(legendLine),
+      ].join("\n"),
+    );
   if (Object.keys(data).length) sections.push(`Date:\n${JSON.stringify(data)}`);
   return sections.join("\n\n");
 }
@@ -276,8 +285,77 @@ const IDENTITY: Record<string, Template> = {
 
 function identityLine(cmd: Command, ws: Workspace): string | null {
   if (isRule(cmd)) return null;
+  const schema = ws.language.facet(cmd.emoji);
+  if (schema) return schemaText(cmd, schema);
   const template = IDENTITY[cmd.emoji];
   return template ? template(cmd, ws) : generic(cmd);
+}
+
+/** O fațetă: cu sensul din schema ei, dacă are; altfel forma generică. */
+function facetLine(cmd: Command, ws?: Workspace): string {
+  const schema = ws?.language.facet(cmd.emoji);
+  return schema ? schemaText(cmd, schema) : generic(cmd);
+}
+
+/**
+ * O fațetă cu schemă, cu sensul ei: „Abilitate „Utility” (folositoare în afara luptei;
+ * status: READY — gata de folosit). Instrucțiune: Combaterea plictiselii.”
+ */
+function schemaText(cmd: Command, f: FacetSchema): string {
+  const meaning = (key: string, v: Value) =>
+    f.attrs.find((x) => x.name === key)?.docs?.[plain(v)];
+  const named = f.nameAttr ? getAttr(cmd, f.nameAttr) : undefined;
+  const parts: string[] = [];
+  if (named !== undefined && f.nameAttr) {
+    const m = meaning(f.nameAttr, named as Value);
+    if (m) parts.push(m);
+  }
+  for (const a of cmd.attrs ?? []) {
+    const k = canonicalKey(a.key);
+    if (k === "id" || k === f.nameAttr) continue;
+    const v = a.value as Value;
+    const m = meaning(k, v);
+    parts.push(`${a.key}: ${plain(v)}${m ? ` — ${m}` : ""}`);
+  }
+  const head = `${f.name}${named !== undefined ? ` „${plain(named as Value)}”` : ""}${parts.length ? ` (${parts.join("; ")})` : ""}`;
+  const data = cmd.data?.length
+    ? `${f.data?.label ?? "Date"}: ${sentence(phrases(cmd.data))}`
+    : "";
+  return [sentence(head), data, describe(cmd) && sentence(describe(cmd))]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Ce înseamnă o fațetă cu schemă: legenda de la începutul blocului de date. */
+function legendLine(f: FacetSchema): string {
+  const attrs = f.attrs
+    .filter((a) => a.doc)
+    .map((a) => `${a.name}: ${a.doc!.replace(/[.]$/, "")}`);
+  if (f.data?.doc)
+    attrs.push(
+      `${f.data.label ?? "datele"}: ${f.data.doc.replace(/[.]$/, "")}`,
+    );
+  return `- ${f.name}${f.doc ? `: ${sentence(f.doc)}` : "."}${attrs.length ? ` ${sentence(attrs.join("; "))}` : ""}`;
+}
+
+/** Fațetele cu schemă care apar în prompt: în identitate, în context și în mesaj. */
+function schemasUsed(p: PromptInput): FacetSchema[] {
+  const lang = p.ws.language;
+  if (!lang.facets.size) return [];
+  const found = new Set<FacetSchema>();
+  const visit = (nodes: readonly Node[]) => {
+    for (const c of commandsOf(nodes)) {
+      if (c.step) continue;
+      const f = lang.facet(c.emoji);
+      if (f) found.add(f);
+      if (c.emoji === E.agent || c.emoji === E.message) continue;
+      visit(p.ws.children(c));
+    }
+  };
+  visit(p.agent.declarations(p.ws));
+  for (const e of p.context) visit([e.cmd]);
+  visit(p.message.body ?? []);
+  return [...found];
 }
 
 /** Forma generică: „emoji cheie: valoare — date”. */
@@ -338,7 +416,7 @@ function messageLines(message: Command): string[] {
     if (c.emoji === E.tone) lines.push(tone(c));
     else if (c.emoji === E.note)
       lines.push(...(c.data ?? []).map((d) => `Instrucțiune: ${plain(d)}`));
-    else lines.push(generic(c));
+    else lines.push(facetLine(c));
   }
   // la final: modelele respectă mai bine ultima cerință
   if (attrText(message, "format") === "verses") lines.push(VERSES_FORMAT);
@@ -455,13 +533,16 @@ function structure(e: Entity, ws?: Workspace): string {
       return [
         `${m.name}: ${Array.isArray(m.value) ? m.value.map(plain).join(", ") : plain(m.value as Value)}`,
       ];
-    if (m.kind === "facet" && m.cmd) return [generic(m.cmd)];
+    if (m.kind === "facet" && m.cmd) return [facetLine(m.cmd, ws)];
     return [];
   });
   return parts.length ? `(${parts.join("; ")})` : "";
 }
 
-/** O fațetă, cum apare în prompt: „emoji cheie: valoare — date”. */
-export function facetText(cmd: Command): string {
-  return generic(cmd);
+/**
+ * O fațetă, cum apare în prompt: cu sensul din schema ei (cu `ws`), altfel
+ * „emoji cheie: valoare — date”.
+ */
+export function facetText(cmd: Command, ws?: Workspace): string {
+  return facetLine(cmd, ws);
 }
