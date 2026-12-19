@@ -8,6 +8,7 @@ import {
   DiagnosticSeverity,
   InsertTextFormat,
   ProposedFeatures,
+  SemanticTokensBuilder,
   SymbolKind,
   TextDocuments,
   TextDocumentSyncKind,
@@ -16,8 +17,9 @@ import {
   type Diagnostic as LspDiagnostic,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import { loadWorkspace, type Workspace } from "@genesis/core";
+import { canRunTypeScript, loadWorkspace, type Workspace } from "@genesis/core";
 import {
+  codeDefinition,
   complete,
   definition,
   diagnostics,
@@ -25,8 +27,12 @@ import {
   hover,
   readFromDisk,
   references,
+  semanticTokens,
+  signatureHelp,
   symbols,
+  TOKEN_TYPES,
   type CompletionKind,
+  type Diagnostic,
   type Location,
   type ReadText,
 } from "./language.ts";
@@ -52,7 +58,12 @@ async function reload(root: string): Promise<Workspace> {
       .filter((d) => d.uri.startsWith("file:"))
       .map((d) => [pathOf(d.uri), d.getText()] as const),
   );
-  const ws = await loadWorkspace(root, { overlay });
+  // codul .ts al schemelor (check) rulează doar într-un workspace de încredere și doar
+  // dacă Node-ul serverului știe TypeScript; altfel exporturile se verifică doar din text
+  const ws = await loadWorkspace(root, {
+    overlay,
+    code: trusted && canRunTypeScript(),
+  });
   const previous = loaded.get(root)?.published ?? new Set<string>();
   const byFile = new Map<string, LspDiagnostic[]>();
   for (const d of diagnostics(ws, read)) {
@@ -66,7 +77,9 @@ async function reload(root: string): Promise<Workspace> {
         warning: DiagnosticSeverity.Warning,
         hint: DiagnosticSeverity.Hint,
       }[d.severity],
-      ...(d.fix && { data: d.fix }),
+      ...((d.fix || d.insert) && {
+        data: { fix: d.fix, insert: d.insert },
+      }),
     });
     byFile.set(d.file, list);
   }
@@ -104,19 +117,32 @@ function schedule(uri: string): void {
   );
 }
 
-connection.onInitialize(() => ({
-  capabilities: {
-    textDocumentSync: TextDocumentSyncKind.Incremental,
-    completionProvider: {
-      triggerCharacters: ["@", ":", "(", ",", '"', " ", "\\"],
+/** Workspace-ul VS Code e de încredere (vine de la extensie). */
+let trusted = false;
+
+connection.onInitialize(({ initializationOptions }) => {
+  trusted =
+    (initializationOptions as { trusted?: boolean } | undefined)?.trusted ===
+    true;
+  return {
+    capabilities: {
+      textDocumentSync: TextDocumentSyncKind.Incremental,
+      completionProvider: {
+        triggerCharacters: ["@", ":", "(", ",", '"', " ", "\\"],
+      },
+      hoverProvider: true,
+      definitionProvider: true,
+      referencesProvider: true,
+      documentSymbolProvider: true,
+      codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
+      signatureHelpProvider: { triggerCharacters: ["(", ","] },
+      semanticTokensProvider: {
+        legend: { tokenTypes: [...TOKEN_TYPES], tokenModifiers: [] },
+        full: true,
+      },
     },
-    hoverProvider: true,
-    definitionProvider: true,
-    referencesProvider: true,
-    documentSymbolProvider: true,
-    codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
-  },
-}));
+  };
+});
 
 documents.onDidOpen((e) => schedule(e.document.uri));
 documents.onDidChangeContent((e) => schedule(e.document.uri));
@@ -196,8 +222,39 @@ connection.onDefinition(async ({ textDocument, position }) => {
   const doc = documents.get(textDocument.uri);
   const ws = await workspaceOf(textDocument.uri);
   if (!doc || !ws) return null;
-  const loc = definition(ws, doc.getText(), position, pathOf(doc.uri));
+  const loc =
+    codeDefinition(ws, doc.getText(), position, read) ??
+    definition(ws, doc.getText(), position, pathOf(doc.uri));
   return loc ? lspLocation(loc) : null;
+});
+
+connection.onSignatureHelp(async ({ textDocument, position }) => {
+  const doc = documents.get(textDocument.uri);
+  const ws = await workspaceOf(textDocument.uri);
+  if (!doc || !ws) return null;
+  const sig = signatureHelp(ws, doc.getText(), position);
+  if (!sig) return null;
+  return {
+    signatures: [
+      {
+        label: sig.label,
+        ...(sig.doc && { documentation: sig.doc }),
+        parameters: sig.params.map((label) => ({ label })),
+      },
+    ],
+    activeSignature: 0,
+    activeParameter: sig.active,
+  };
+});
+
+connection.languages.semanticTokens.on(async ({ textDocument }) => {
+  const doc = documents.get(textDocument.uri);
+  const ws = await workspaceOf(textDocument.uri);
+  const builder = new SemanticTokensBuilder();
+  if (!doc || !ws) return builder.build();
+  for (const t of semanticTokens(ws, doc.getText()))
+    builder.push(t.line, t.character, t.length, TOKEN_TYPES.indexOf(t.type), 0);
+  return builder.build();
 });
 
 connection.onReferences(async ({ textDocument, position }) => {
@@ -238,22 +295,23 @@ connection.onDocumentSymbol(async ({ textDocument }) => {
   });
 });
 
-// sugestiile cu reparație: aliasul românesc → numele limbajului
+// sugestiile cu reparație: aliasul românesc → numele limbajului; ce lipsește → adăugat
 connection.onCodeAction(({ textDocument, context }) =>
   context.diagnostics
     .filter((d) => d.data && typeof d.data === "object")
     .map((d): CodeAction => {
-      const fix = d.data as { from: string; to: string };
+      const data = d.data as Pick<Diagnostic, "fix" | "insert">;
+      const edit = data.insert
+        ? { range: data.insert.range, newText: data.insert.newText }
+        : { range: d.range, newText: data.fix!.to };
       return {
-        title: `Folosește «${fix.to}» în loc de «${fix.from}»`,
+        title:
+          data.insert?.title ??
+          `Folosește «${data.fix!.to}» în loc de «${data.fix!.from}»`,
         kind: CodeActionKind.QuickFix,
         diagnostics: [d],
         isPreferred: true,
-        edit: {
-          changes: {
-            [textDocument.uri]: [{ range: d.range, newText: fix.to }],
-          },
-        },
+        edit: { changes: { [textDocument.uri]: [edit] } },
       };
     }),
 );

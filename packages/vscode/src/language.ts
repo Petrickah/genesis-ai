@@ -17,6 +17,7 @@ import {
   commandsOf,
   E,
   explain,
+  exportNames,
   FIELD_TYPES,
   isWorkspace,
   memberKey,
@@ -129,22 +130,112 @@ export interface Diagnostic {
   severity: Problem["severity"];
   message: string;
   fix?: { from: string; to: string };
+  /** O reparație care adaugă text (un atribut sau un câmp cerut). */
+  insert?: { title: string; range: Range; newText: string };
 }
 
 /** Problemele workspace-ului, pe fișiere (cele fără fișier merg la index.kn). */
 export function diagnostics(ws: Workspace, read: ReadText): Diagnostic[] {
   return ws.issues.map((p) => {
     const file = join(ws.root, p.file ?? "index.kn");
+    const text = p.file ? read(file) : undefined;
+    const range = p.file
+      ? problemRange(p, text)
+      : { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+    const insert = text ? missingFix(ws, p.message, range, text) : undefined;
     return {
       file,
-      range: p.file
-        ? problemRange(p, read(file))
-        : { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+      range,
       severity: p.severity,
       message: p.message.split("\n")[0]!,
       ...(p.fix && { fix: p.fix }),
+      ...(insert && { insert }),
     };
   });
+}
+
+/** Un loc gol pentru o valoare de tipul dat. */
+function placeholder(type: string | undefined): string {
+  return (
+    { number: "0", bool: "true", ref: "@", list: "[]" }[type ?? ""] ?? '""'
+  );
+}
+
+/**
+ * Reparația pentru ce lipsește: `🩺 cere atributul «type»` → `type: ""` în paranteze;
+ * `lipsește câmpul «HP»` → un `📌(set: "HP", value: 0)` în corpul obiectului.
+ */
+function missingFix(
+  ws: Workspace,
+  message: string,
+  range: Range,
+  text: string,
+): Diagnostic["insert"] {
+  const line = range.start.line;
+  const lineText = lines(text)[line] ?? "";
+  const attr = /cere atributul «([^»]+)»/u.exec(message)?.[1];
+  if (attr) {
+    // emoji-ul, cu variation selector-ul de după el, dacă are
+    const end =
+      lineText[range.end.character] === "\uFE0F"
+        ? range.end.character + 1
+        : range.end.character;
+    range = { start: range.start, end: { line, character: end } };
+    const emoji = lineText.slice(range.start.character, range.end.character);
+    const type = ws.language.attrsFor(emoji).find((a) => a.name === attr)?.type;
+    const value = `${attr}: ${placeholder(type)}`;
+    let at = range.end.character;
+    while (lineText[at] === " ") at++;
+    if (lineText[at] === "(") {
+      const empty = /^\(\s*\)/.test(lineText.slice(at));
+      return {
+        title: `Adaugă atributul «${attr}»`,
+        range: {
+          start: { line, character: at + 1 },
+          end: { line, character: at + 1 },
+        },
+        newText: empty ? value : `${value}, `,
+      };
+    }
+    return {
+      title: `Adaugă atributul «${attr}»`,
+      range: {
+        start: { line, character: range.end.character },
+        end: { line, character: range.end.character },
+      },
+      newText: `(${value})`,
+    };
+  }
+  const field = /lipsește câmpul «([^»]+)», cerut de (.+)$/u.exec(message);
+  if (field) {
+    const name = field[1]!;
+    const struct = [...ws.entities.values()].find(
+      (e) => e.cmd.emoji === STRUCT && titleOf(e.cmd) === field[2],
+    );
+    const type = struct ? memberOf(ws, struct.cmd, name)?.type : undefined;
+    const indent = lineText.length - lineText.trimStart().length;
+    const inner = " ".repeat(indent + 4);
+    const decl = `📌(set: "${name}", value: ${placeholder(type)})`;
+    const brace = lineText.lastIndexOf("{");
+    if (brace >= 0)
+      return {
+        title: `Adaugă câmpul «${name}»`,
+        range: {
+          start: { line, character: brace + 1 },
+          end: { line, character: brace + 1 },
+        },
+        newText: `\n${inner}${decl}`,
+      };
+    return {
+      title: `Adaugă câmpul «${name}»`,
+      range: {
+        start: { line, character: lineText.length },
+        end: { line, character: lineText.length },
+      },
+      newText: ` {\n${inner}${decl}\n${" ".repeat(indent)}}`,
+    };
+  }
+  return undefined;
 }
 
 // ── Referințe sub cursor ────────────────────────────────────────────────
@@ -399,7 +490,11 @@ function inStringOrComment(before: string): {
  * Parantezele unei funcții (`max(`) sau ale unei expresii nu contează aici; cea mai
  * dinăuntru funcție deschisă vine în `fn`, cu argumentul la care e cursorul.
  */
-function openParen(before: string):
+function openParen(
+  before: string,
+  /** Și un apel de funcție în afara unei comenzi (`roll(` la început de rând). */
+  bare = false,
+):
   | {
       emoji?: string;
       call?: string;
@@ -433,7 +528,7 @@ function openParen(before: string):
     )?.[1];
     if (name && !fn) fn = { name, arg: commas.get(at) ?? 0 };
   }
-  return undefined;
+  return bare && fn ? { inside: "", fn } : undefined;
 }
 
 /**
@@ -964,4 +1059,188 @@ export function symbols(
       line: (e.cmd.span?.line ?? 1) - 1,
       kind: ws.language.emojiSpec(e.cmd.emoji)?.name ?? "facet",
     }));
+}
+
+// ── Funcții și noduri din cod: semnătura, definiția în .ts ─────────────
+
+/** Ce scrie editorul deasupra unui apel: `nume(a, b, etichetă?)`, cu argumentul curent. */
+export interface Signature {
+  label: string;
+  params: string[];
+  active: number;
+  doc?: string;
+}
+
+/** Semnătura funcției (sau a fragmentului `➡️ @FRG(`) în care e cursorul. */
+export function signatureHelp(
+  ws: Workspace,
+  text: string,
+  pos: Pos,
+): Signature | undefined {
+  const before = (lines(text)[pos.line] ?? "").slice(0, pos.character);
+  const paren = openParen(before, true);
+  if (!paren) return undefined;
+  if (paren.fn) {
+    const f = ws.language.func(paren.fn.name);
+    if (!f) return undefined;
+    const params = [
+      ...f.params.map((p) => `${p.name}${p.required === false ? "?" : ""}`),
+      ...(f.variadic ? ["..."] : []),
+      ...(f.label ? ["etichetă?"] : []),
+    ];
+    const active = Math.min(paren.fn.arg, params.length - 1);
+    return {
+      label: `${f.name}(${params.join(", ")})`,
+      params,
+      active: Math.max(0, active),
+      doc:
+        f.kind === "dice" ? `${f.doc} 🎲 ${f.dice?.roll ?? "din cod"}` : f.doc,
+    };
+  }
+  if (paren.call) {
+    const fragment = ws.entities.get(paren.call)?.cmd;
+    if (!fragment) return undefined;
+    const params = commandsOf(fragment.body ?? [])
+      .filter((p) => p.emoji === E.param)
+      .map((p) => attrText(p, "param") ?? "")
+      .filter(Boolean);
+    if (!params.length) return undefined;
+    const commas = [...paren.inside.replace(/"[^"]*"?/g, "")].filter(
+      (c) => c === ",",
+    ).length;
+    return {
+      label: `@${paren.call}(${params.map((p) => `${p}: …`).join(", ")})`,
+      params: params.map((p) => `${p}: …`),
+      active: Math.min(commas, params.length - 1),
+      doc: titleOf(fragment),
+    };
+  }
+  return undefined;
+}
+
+/** Rândul (de la 1) exportului cu unul din `names` dintr-un fișier TypeScript. */
+export function exportLine(
+  source: string,
+  names: readonly string[],
+): number | undefined {
+  const rows = lines(source);
+  for (const name of names) {
+    const pattern =
+      name === "default"
+        ? /^\s*export\s+default\b/
+        : new RegExp(
+            `^\\s*export\\s+(?:async\\s+)?(?:function\\*?|const|let|var|class)\\s+${name.replace(/\$/g, "\\$")}\\b`,
+            "u",
+          );
+    const i = rows.findIndex((r) => pattern.test(r));
+    if (i >= 0) return i + 1;
+  }
+  return undefined;
+}
+
+/** Codul de sub cursor: un apel `nume(` din workspace sau emoji-ul unei fațete cu `file:`. */
+function codeAt(
+  ws: Workspace,
+  lineText: string,
+  character: number,
+): { file: string; name: string } | undefined {
+  for (const m of lineText.matchAll(/[\p{L}_][\p{L}\p{N}_]*(?=\s*\()/gu)) {
+    if (character < m.index || character > m.index + m[0].length) continue;
+    if (lineText[m.index - 1] === "@") continue;
+    const f = ws.language.func(m[0]);
+    if (f?.file) return { file: f.file, name: f.name };
+  }
+  for (const m of lineText.matchAll(/\p{Extended_Pictographic}\uFE0F?/gu)) {
+    if (character < m.index || character > m.index + m[0].length) continue;
+    const facet = ws.language.facet(m[0]);
+    if (facet?.file) return { file: facet.file, name: facet.name };
+  }
+  const op = /op\s*:\s*"([^"]+)"/u.exec(lineText);
+  if (op && character >= op.index && character <= op.index + op[0].length) {
+    const spec = ws.language.opSpec(op[1]!) as { file?: string } | undefined;
+    return {
+      file: spec?.file ?? join(ws.root, "ops", `${op[1]!.toLowerCase()}.ts`),
+      name: op[1]!,
+    };
+  }
+  return undefined;
+}
+
+/** Ctrl+click pe un apel sau pe o fațetă cu cod: exportul din `.ts`. */
+export function codeDefinition(
+  ws: Workspace,
+  text: string,
+  pos: Pos,
+  read: ReadText,
+): Location | undefined {
+  const code = codeAt(ws, lines(text)[pos.line] ?? "", pos.character);
+  if (!code) return undefined;
+  const source = read(code.file);
+  if (source === undefined) return undefined;
+  const line = exportLine(source, exportNames(code.name)) ?? 1;
+  return { file: code.file, line, col: 1 };
+}
+
+// ── Culori după schema workspace-ului (semantic tokens) ─────────────────
+
+/** Felurile de tokeni: fațetele cu schemă, nodurile și funcțiile cu cod, zarurile. */
+export const TOKEN_TYPES = ["type", "function", "macro"] as const;
+
+export interface SemanticToken {
+  line: number;
+  character: number;
+  length: number;
+  type: (typeof TOKEN_TYPES)[number];
+}
+
+/** Rândul fără conținutul textelor și fără comentariu (aceleași poziții UTF-16). */
+function codeOnly(lineText: string): string {
+  let out = "";
+  let string = false;
+  for (let i = 0; i < lineText.length; i++) {
+    const c = lineText[i]!;
+    if (c === '"' && lineText[i - 1] !== "\\") {
+      string = !string;
+      out += c;
+      continue;
+    }
+    if (!string && c === "#") break;
+    out += string ? " " : c;
+  }
+  return out;
+}
+
+/**
+ * Ce colorează schema workspace-ului (gramatica TextMate nu o știe): emoji-urile fațetelor
+ * declarate cu `🧱(facet:)` (cu cod: ca funcții), funcțiile și zarurile din workspace.
+ */
+export function semanticTokens(ws: Workspace, text: string): SemanticToken[] {
+  const out: SemanticToken[] = [];
+  lines(text).forEach((raw, line) => {
+    const code = codeOnly(raw);
+    const found: SemanticToken[] = [];
+    for (const m of code.matchAll(/\p{Extended_Pictographic}\uFE0F?/gu)) {
+      const facet = ws.language.facet(m[0]);
+      if (facet)
+        found.push({
+          line,
+          character: m.index,
+          length: m[0].length,
+          type: facet.file ? "function" : "type",
+        });
+    }
+    for (const m of code.matchAll(/[\p{L}_][\p{L}\p{N}_]*(?=\s*\()/gu)) {
+      if (/[@\p{L}\p{N}_]/u.test(code[m.index - 1] ?? "")) continue;
+      const f = ws.language.func(m[0]);
+      if (!f || f.kind === "builtin") continue;
+      found.push({
+        line,
+        character: m.index,
+        length: m[0].length,
+        type: f.kind === "dice" ? "macro" : "function",
+      });
+    }
+    out.push(...found.sort((a, b) => a.character - b.character));
+  });
+  return out;
 }

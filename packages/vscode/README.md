@@ -19,7 +19,30 @@ Extensia VS Code pentru programele `.kn` ale GenesisAI (Krakoa Nexus DSL).
 - **Hover** pe `@ID` (rezumatul de la `/explică`), pe un emoji sau pe o cheie;
   **Ctrl+click** duce la declarație; **Find All References**; **Outline** cu entitățile fișierului.
 
-Workspace-ul e primul dosar cu `index.kn`, căutat de la fișierul deschis în sus.
+- **Limbajul workspace-ului**: fațetele, operațiile, funcțiile și zarurile declarate cu `🧱`
+  se completează și se verifică la fel ca cele de bază, iar hover-ul arată documentația din
+  schemă. Fațetele cu schemă și funcțiile din workspace au culorile lor (semantic tokens).
+- **Semnătura** unei funcții (`modificator(scor)`, `roll(notation, etichetă?)`) sau a unui
+  fragment chemat cu `➡️ @FRG(`, cu argumentul curent.
+- **Ctrl+click** pe un apel de funcție, pe emoji-ul unei fațete cu cod sau pe `op: "NUME"`
+  duce la exportul din `.ts`.
+- **Reparații rapide**: un atribut cerut de schemă sau un câmp cerut de tipul 🧱 se adaugă
+  cu un clic (`💡`).
+- **Moștenire**: după `🔗(type: "Inheritance") [ @`, modelele (`template: true`) vin
+  primele; un membru moștenit arată din ce model vine.
+
+Workspace-ul e primul dosar cu `index.kn`, căutat de la fișierul deschis în sus (cel mai de
+sus, dacă sunt mai multe).
+
+## Codul `.ts` al schemelor
+
+Serverul rulează cu `node` din PATH (setarea **`genesis.nodePath`**). Un Node 23.6+ știe
+TypeScript, deci editorul încarcă și codul schemelor: o eroare de sintaxă în `reguli.ts` și
+regulile `check(fațetă)` apar ca diagnostice. Dacă `node` nu se găsește, serverul rulează cu
+Node-ul din VS Code și verifică exporturile doar din text.
+
+**Codul rulează doar într-un dosar de încredere** (Workspace Trust). Într-un dosar fără
+încredere, editorul verifică tot ce ține de `.kn`, dar nu execută niciun `.ts`.
 
 ## Construire și instalare
 
