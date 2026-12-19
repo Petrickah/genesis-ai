@@ -137,6 +137,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | Comandă                                                             | Ce face                                                                                                                             |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `/agents`, `/agent <nume>`                                          | agenții; schimbă agentul activ                                                                                                      |
+| `/joc [nume \| -]`                                                   | cine scrie: un jucător (`👤(player:)`, fișa lui e `@PLAYER`); `Kurt: …` schimbă jucătorul pentru mesaj și după                     |
 | `/habitats`, `/habitat`                                             | habitatele; schimbă habitatul activ                                                                                                 |
 | `/entries`, `/glossary`                                             | intrările și glosarul habitatului activ                                                                                             |
 | `/run <@id> [text]`                                                 | rulează o scenă, un fragment sau un agent; textul de după e `@INPUT`                                                                |

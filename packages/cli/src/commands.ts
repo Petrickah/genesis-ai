@@ -151,6 +151,36 @@ export const commands: Record<string, Command> = {
     },
   },
 
+  joc: {
+    usage: "/joc [nume|@id|-]",
+    description:
+      "Cine scrie acum: un jucător (👤(player: ...)), a cărui fișă e @PLAYER; fără nume, lista; „-” = utilizatorul, fără fișă",
+    async run(session, [name]) {
+      const players = [...session.ws.players.values()];
+      if (!name) {
+        if (!players.length)
+          return out(
+            chalk.dim(
+              '  (niciun jucător: adaugă 👤(player: "Nume", id: @...) în workspace)',
+            ),
+          );
+        for (const p of players)
+          out(
+            `  ${p.id === session.runtime.player ? chalk.green("›") : " "} 🎮 ${chalk.bold(p.name)} ${chalk.dim(`@${p.id}`)}`,
+          );
+        return;
+      }
+      if (name === "-") {
+        session.runtime.setPlayer(undefined);
+        return out("Scrie utilizatorul (fără fișă de jucător).");
+      }
+      const player = session.ws.findPlayer(name);
+      if (!player) return out(chalk.red(`Jucător necunoscut: ${name}`));
+      session.runtime.setPlayer(player.id);
+      out(`Scrie: 🎮 ${chalk.bold(player.name)} (@PLAYER = @${player.id})`);
+    },
+  },
+
   entries: {
     usage: "/entries",
     description: "Intrările habitatului activ",
@@ -553,14 +583,17 @@ export const commands: Record<string, Command> = {
           rt.reset({ keepSession: true });
           return rt.run(found);
         }
-        // ca în consolă: „@agent …” sau „Nume, …”, altfel agentul activ
-        const addressed = ws.addressed(text);
+        // ca în consolă: „Kurt: …” (un jucător), „@agent …” sau „Nume, …”
+        const spoken = ws.spokenBy(text);
+        if (spoken) rt.setPlayer(spoken.player.id);
+        const said = spoken?.text ?? text;
+        const addressed = ws.addressed(said);
         const agent =
           addressed?.agent ??
           (session.agent && ws.agents.get(session.agent.key));
         if (!agent) throw new Error("niciun agent activ");
         who = agent.name;
-        return rt.input(agent, addressed?.text ?? text);
+        return rt.input(agent, addressed?.text ?? said);
       });
       out(
         chalk.magenta(

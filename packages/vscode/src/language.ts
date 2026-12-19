@@ -244,6 +244,7 @@ const REF = /@[\p{L}\p{N}_-]+(?:::@[\p{L}\p{N}_-]+)*/gu;
 const RESERVED = [
   "INPUT",
   "SELF",
+  "PLAYER",
   "USER",
   "HABITAT",
   "JOURNAL",
@@ -380,7 +381,10 @@ function commandOf(
   let cmd: Command | undefined =
     head === "SELF"
       ? enclosing(ws, file, line, (c) => c.emoji === E.agent)
-      : (ws.entities.get(head)?.cmd ?? ws.agents.get(head)?.cmd);
+      : head === "PLAYER"
+        ? // @PLAYER e jucătorul care scrie: în editor, membrii primului jucător declarat
+          [...ws.players.values()][0]?.cmd
+        : (ws.entities.get(head)?.cmd ?? ws.agents.get(head)?.cmd);
   for (const name of rest) {
     if (!cmd) return undefined;
     const m = memberOf(ws, cmd, name);

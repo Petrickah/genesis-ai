@@ -190,6 +190,7 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | `file` | `fisier` | conținutul vine dintr-un fișier .md, .kn sau un dosar |
 | `paper` | `foaie` | titlul unei foi 📄 |
 | `template` | `sablon` | un model: se moștenește (🔗 Inheritance), nu rulează și nu apare în căutări |
+| `player` | `jucator` | un jucător: personajul unui om (fără LLM); @PLAYER e cel care scrie acum |
 | `actor` | `rol` | rolul unui agent într-o scenă (@ID-ul agentului) |
 | `struct` | `structura` | numele unui tip de date 🧱 |
 | `facet` | `fateta` | o schemă 🧱 pentru o fațetă: numele ei (emoji: spune care) |
@@ -1002,6 +1003,32 @@ Fiecare santinelă își are starea ei: `@DR_SANTINELA_1::@HP` pornește de la 1
 - **De unde vine un membru.** `/explică` și editorul îl arată: „`::@HP = 12 ← din Santinelă`”.
   După `Inheritance [ @`, editorul propune întâi modelele. Un cerc de moștenire e eroare.
 
+#### Jucători: oamenii de la masă, cu fișă
+
+Un jucător e un om: scrie în consolă, nu are LLM, dar are o fișă ca orice entitate.
+
+```kn
+👤(player: "Kurt", id: @DR_PC_KURT, type: @DR_TYP_COMBATANT) [ "Kurt Wagner" ] {
+    📝[ "Un teleportor agil, cu trei săbii." ]
+    📌(set: "HP", value: 24)
+    ⚔️(attack: "Sabie", bonus: 2, damage: "1d8+2")
+}
+```
+
+- **`@PLAYER` e fișa celui care scrie acum.** Agenții o folosesc ca pe orice intrare:
+  `@PLAYER::@HP` în condiții, `📌(target: @PLAYER, ...)`, `🧬(op: "RECALL", target: @PLAYER)`
+  ca să aducă fișa în prompt, `➡️ @PLAYER::@REGENERARE` pentru o fațetă cu cod. Același GM merge
+  pentru orice jucător.
+- **Agentul știe cui răspunde.** Promptul spune „Acum îi răspunzi lui Kurt”, jurnalul scrie
+  „Kurt → GM: …”, iar cu mai mulți jucători istoria conversației păstrează cine a scris.
+  `💬(to: @PLAYER)` e un răspuns către om, ca `@USER`.
+- **Cine scrie.** Cu un singur jucător declarat, el scrie mereu. Cu mai mulți, la aceeași
+  tastatură: `/joc Kurt` (sau prefixul `Kurt: …`) schimbă jucătorul, `/joc` îi arată, `/joc -`
+  revine la utilizator fără fișă. Promptul consolei arată cine scrie (`genesis[…] Kurt›`), iar
+  sesiunea salvată păstrează jucătorul.
+- Nu doar pentru jocuri: te poți declara jucător într-un workspace obișnuit, cu fișa ta, iar
+  agenții o consultă cu `RECALL @PLAYER`.
+
 #### Cod din workspace: `file:` cu un `.ts`
 
 Ce nu se poate scrie declarativ se scrie în TypeScript, lângă `.kn`, fără să atingi
@@ -1276,6 +1303,8 @@ direct forma JSON/YAML completă a comenzii, de mai sus.
 e disponibil ca `@INPUT`. Agentul activ îl primește. Răspunsurile `💬(to: @USER)` apar în consolă.
 Un singur mesaj poate merge altui agent, fără `/agent`: `@deadpool text` (ajunge doar textul) sau
 `Deadpool, text` / `Deadpool: text` (numele întreg; mesajul ajunge cum e scris).
+Cu jucători declarați (§5, „Jucători”), `Kurt: text` spune cine scrie: Kurt devine jucătorul
+curent (`@PLAYER`), ca la `/joc Kurt`, iar restul rândului merge mai departe ca mesaj.
 Un agent fără nicio regulă pentru `INPUT` răspunde direct, cu un `💬` generat de LLM.
 Programul unui agent nu rulează la fiecare mesaj: rulează doar regulile lui pentru `INPUT` (și
 cele trezite de evenimente, ca `REPLY`), iar starea `📌` se păstrează de la un mesaj la altul.
@@ -1461,6 +1490,7 @@ TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e eno
 | ---------- | --------------------------------------------- |
 | `@SELF`    | agentul în care se află comanda               |
 | `@USER`    | utilizatorul din consolă                      |
+| `@PLAYER`  | jucătorul care scrie acum (`👤(player:)`): fișa lui; `@PLAYER::@HP` îi citește datele |
 | `@INPUT`   | ultimul mesaj al utilizatorului               |
 | `@GLOBAL`  | toți agenții (ca destinatar `to:`)            |
 | `@HABITAT` | habitatul activ din consolă (`/habitat`)      |
@@ -1783,17 +1813,21 @@ workspace”).
 Fiecare minion are starea lui; atributele fațetelor se citesc cu
 `@DR_SANTINELA_1::@LASER::@DAMAGE`.
 
+Personajul tău e un jucător, `👤(player: "Kurt", id: @DR_PC_KURT, type: @DR_TYP_COMBATANT)`:
+cât scrii tu, `@PLAYER` e fișa lui (§5, „Jucători”), deci regulile GM-ului merg pentru orice
+jucător.
+
 ### Pasul 3. O acțiune: un fragment cu `🔀`
 
 ```kn
-📑(fragment: "Atacul lui Kurt", id: @DR_FRG_ATAC) {
+📑(fragment: "Atacul jucătorului", id: @DR_FRG_ATAC) {
     📥(param: "tinta", type: "ref")
-    ➡️ 📌(target: @DR_PC_KURT, set: "ATAC", value: d20("atac") + modificator(@DR_PC_KURT::@FOR))
+    ➡️ 📌(target: @PLAYER, set: "ATAC", value: d20("atac") + modificator(@PLAYER::@FOR))
     ➡️ 🔀 {
-        ⚓️(condition: @DR_PC_KURT::@ATAC >= @ARGS::@TINTA::@CA) {
+        ⚓️(condition: @PLAYER::@ATAC >= @ARGS::@TINTA::@CA) {
             📌(target: @ARGS::@TINTA, set: "HP", value: @ARGS::@TINTA::@HP - roll("1d8+2", "daune"))
         }
-        ⚓️ { 📌(target: @DR_PC_KURT, set: "REZULTAT", value: "ratează") }
+        ⚓️ { 📌(target: @PLAYER, set: "REZULTAT", value: "ratează") }
     }
 }
 ```

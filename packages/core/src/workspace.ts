@@ -85,6 +85,15 @@ interface Bound {
   names: Map<string, string>;
 }
 
+/** Un jucător: `👤(player: "Kurt", id: @...)`, un personaj jucat de un om, fără LLM. */
+export interface Player {
+  id: string;
+  name: string;
+  cmd: Command;
+  /** Celelalte nume: datele lui `👤(player: ...) [ "Kurt Wagner" ]`. */
+  aliases: string[];
+}
+
 /** Un fragment-șablon: are parametri `📥` sau citește `@ARGS`. Nu descrie agentul. */
 export function isTemplateFragment(cmd: Command): boolean {
   return (
@@ -156,6 +165,7 @@ function exprRefs(e: Expr): [Value, string][] {
 /** Simbolurile rezervate (docs/kn-dsl.md §8): nu sunt id-uri de intrări. */
 const RESERVED = new Set([
   "SELF",
+  "PLAYER",
   "USER",
   "INPUT",
   "GLOBAL",
@@ -239,6 +249,8 @@ export class Workspace {
   readonly entities = new Map<string, Entity>();
   /** Agenții (`👤(agent: ...)`), după `id` (sau nume, dacă nu au id). */
   readonly agents = new Map<string, Agent>();
+  /** Jucătorii (`👤(player: ...)`): personaje jucate de un om, după `id`. */
+  readonly players = new Map<string, Player>();
   /** Habitatele, după `id`. */
   readonly habitats = new Map<string, Habitat>();
   /** Fișierele .kn și .md legate din index (căi absolute). */
@@ -337,6 +349,7 @@ export class Workspace {
             titleOf(e.cmd),
             ...keysOf(e.cmd),
             ...(ws.agentOf(e.cmd)?.aliases ?? []),
+            ...(ws.players.get(e.id)?.aliases ?? []),
           ],
         })),
     );
@@ -801,6 +814,19 @@ export class Workspace {
             "error",
             { line: node.span?.line, col: node.span?.col, token: node.emoji },
           );
+      // 🧩 e atitudine: în prompt intră doar stance:, iar restul atributelor se pierd
+      if (
+        node.emoji === "🧩" &&
+        !lang.facet("🧩") &&
+        getAttr(node, "stance") === undefined
+      ) {
+        const other = node.attrs?.find((a) => canonicalKey(a.key) !== "id");
+        this.report(
+          `${rel}:${node.span?.line ?? "?"}: 🧩 fără stance: nu intră în prompt ca atitudine${other ? ` («${other.key}» se pierde)` : ""}; pentru o regulă fixă scrie ⚖️(intent: "...") [ "..." ]`,
+          "warning",
+          { line: node.span?.line, col: node.span?.col, token: node.emoji },
+        );
+      }
       if (
         node.emoji === E.param &&
         getAttr(node, "param") === undefined &&
@@ -963,6 +989,25 @@ export class Workspace {
         found.key === query.replace(/^@/, ""))
       ? found
       : (byAlias ?? found);
+  }
+
+  /** Un jucător după id (`@X` sau `X`), nume sau alias (fără majuscule și diacritice). */
+  findPlayer(query: string): Player | undefined {
+    const q = query.replace(/^@/, "");
+    const n = normalize(q);
+    return (
+      this.players.get(q) ??
+      [...this.players.values()].find((p) =>
+        [p.name, ...p.aliases].some((name) => normalize(name) === n),
+      )
+    );
+  }
+
+  /** `Kurt: text`: un mesaj scris de un jucător anume (doar cu un jucător declarat). */
+  spokenBy(line: string): { player: Player; text: string } | undefined {
+    const m = /^([^,:]{2,40}):\s*(\S[\s\S]*)$/u.exec(line);
+    const player = m && this.findPlayer(m[1]!.trim());
+    return player ? { player, text: m[2]! } : undefined;
   }
 
   /**
@@ -1415,6 +1460,31 @@ export class Workspace {
         }
       }
       let inside = speaker;
+      if (cmd.emoji === E.agent && attrText(cmd, "player") !== undefined) {
+        const id = getId(cmd);
+        const where = `${this.rel(this.fileOf(cmd))}:${cmd.span?.line ?? "?"}`;
+        if (attrText(cmd, "agent") !== undefined)
+          this.report(
+            `${where}: un 👤 e ori agent (LLM), ori jucător (om): nu amândouă`,
+            "error",
+            { token: "player" },
+          );
+        else if (!id)
+          this.report(
+            `${where}: jucătorul «${attrText(cmd, "player")}» are nevoie de id: (fișa lui e @ID, iar @PLAYER duce la ea)`,
+            "error",
+            { token: "player" },
+          );
+        else
+          this.players.set(id, {
+            id,
+            name: attrText(cmd, "player")!,
+            cmd,
+            aliases: (cmd.data ?? []).filter(
+              (v): v is string => typeof v === "string",
+            ),
+          });
+      }
       if (cmd.emoji === E.agent && attrText(cmd, "agent") !== undefined) {
         const agent = new Agent(cmd, this.fileOf(cmd));
         this.agents.set(agent.key, agent);

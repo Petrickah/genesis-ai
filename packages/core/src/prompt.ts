@@ -61,6 +61,8 @@ export interface PromptInput {
   notes?: { from: string; text: string }[];
   /** Ce a decis harness-ul acum: aruncări de zaruri, schimbări de stare. */
   mechanics?: string[];
+  /** Jucătorul care scrie (`👤(player:)`): îi răspunzi lui, pe nume. */
+  player?: { id: string; name: string };
 }
 
 /** Cât text dintr-un .md intră în blocul de date. */
@@ -156,7 +158,7 @@ export function buildPrompt(p: PromptInput): string {
 
   // amintirile înaintea instrucțiunilor: formatul de răspuns (strofe) rămâne ultimul
   const message = [
-    recipientLine(p.to),
+    recipientLine(p.to, p.player),
     // un bilet e despre ce a scris utilizatorul, nu despre destinatar
     // un bilet despre un fragment (🧬 CARVE): textul e în eveniment, nu în mesaj
     ...(attrText(p.message, "type") === "Note" &&
@@ -413,10 +415,12 @@ function describe(cmd: Command): string {
 
 // ── Mesajul curent ───────────────────────────────────────────────────────
 
-function recipientLine(to: Recipient): string {
+function recipientLine(to: Recipient, player?: PromptInput["player"]): string {
   switch (to.kind) {
     case "user":
-      return "Acum îi răspunzi utilizatorului.";
+      return player
+        ? `Acum îi răspunzi lui ${player.name}, jucătorul care ți-a scris.`
+        : "Acum îi răspunzi utilizatorului.";
     case "global":
       return "Acum te adresezi tuturor.";
     case "self":

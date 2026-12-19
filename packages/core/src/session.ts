@@ -176,6 +176,8 @@ export function sessionProgram(
   if (rt.turn) attrs.push(["turn", rt.turn]);
   attrs.push(["seed", rt.rng.toString()]);
   if (place.agent) attrs.push(["agent", ref(place.agent)]);
+  // jucătorul care scria (`@PLAYER`), ca sesiunea reluată să continue cu el
+  if (rt.player) attrs.push(["player", ref(rt.player)]);
 
   return {
     file: "",
@@ -383,6 +385,8 @@ export function restoreSession(
   if (seed)
     rt.setClock({ turn: typeof turn === "number" ? turn : 0, rng: seed });
 
+  const player = refOf(getAttr(paper, "player"));
+  if (player && ws.players.has(player)) rt.setPlayer(player);
   const habitat = refOf(getAttr(paper, "habitat"));
   const agent = refOf(getAttr(paper, "agent"));
   return {

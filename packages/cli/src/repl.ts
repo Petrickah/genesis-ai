@@ -183,6 +183,8 @@ export class Session {
     rt.habitat = this.habitat?.id;
     // aceeași tură și aceleași zaruri ca sesiunea: simularea le consumă pe o copie
     rt.setClock(this.runtime.clock());
+    if (this.runtime.player && ws.players.has(this.runtime.player))
+      rt.setPlayer(this.runtime.player);
     const problems = [...ws.problems];
     if (this.runtime.journal.length) {
       const paper = sessionProgram(
@@ -325,7 +327,11 @@ function prompt(session: Session): string {
   const where = [session.habitat?.name ?? "—", session.agent?.name ?? "—"].join(
     "/",
   );
-  return `${chalk.green("genesis")}${chalk.dim(`[${where}]`)}${chalk.green("›")} `;
+  // cu jucători, promptul spune cine scrie: „genesis[…] Kurt›”
+  const player = session.runtime.player
+    ? ` ${chalk.cyan(session.runtime.speaker())}`
+    : "";
+  return `${chalk.green("genesis")}${chalk.dim(`[${where}]`)}${player}${chalk.green("›")} `;
 }
 
 /**
@@ -437,6 +443,15 @@ async function handle(session: Session, line: string): Promise<"exit" | void> {
     } catch (err) {
       return void console.log(chalk.red(`Eroare: ${errorText(err)}`));
     }
+  }
+
+  // „Kurt: ...”: scrie jucătorul Kurt (și rămâne el, ca la /joc Kurt)
+  const spoken = session.ws.spokenBy(line);
+  if (spoken) {
+    if (spoken.player.id !== session.runtime.player)
+      console.log(chalk.dim(`  (scrie ${spoken.player.name})`));
+    session.runtime.setPlayer(spoken.player.id);
+    line = spoken.text;
   }
 
   // „@deadpool ...” sau „Deadpool, ...”: doar acest mesaj merge la alt agent

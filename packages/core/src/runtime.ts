@@ -434,10 +434,14 @@ export class Runtime {
   turn = 0;
   /** Ultima aruncare (`@ROLL::@TOTAL`, `@ROLL::@CRITIC`...). */
   lastRoll: DiceResult | undefined;
+  /** Jucătorul care scrie acum (`@PLAYER`): id-ul fișei lui, dacă workspace-ul are jucători. */
+  player: string | undefined;
 
   constructor(ws: Workspace, opts: RuntimeOptions) {
     this.ws = ws;
     this.rng = new Rng(opts.seed);
+    // cu un singur jucător declarat, el e cel care scrie
+    if (ws.players.size === 1) this.player = [...ws.players.keys()][0];
     this.llm = opts.llm;
     this.defaultModel = opts.defaultModel;
     this.matcher = opts.matcher ?? opts.llm;
@@ -501,6 +505,18 @@ export class Runtime {
     }
   }
 
+  /** Cine scrie în consolă: numele jucătorului curent, altfel „utilizator”. */
+  speaker(): string {
+    return (this.player && this.ws.players.get(this.player)?.name) ?? USER_NAME;
+  }
+
+  /** Schimbă jucătorul care scrie (`/joc Kurt`); `undefined` = utilizatorul, fără fișă. */
+  setPlayer(id: string | undefined): void {
+    if (id !== undefined && !this.ws.players.has(id))
+      throw new Error(`@${id} nu e un jucător (👤(player: ...))`);
+    this.player = id;
+  }
+
   /** Tura și poziția zarurilor, ca să le reia o sesiune salvată sau o simulare. */
   clock(): Clock {
     return { turn: this.turn, rng: this.rng.snapshot() };
@@ -530,7 +546,7 @@ export class Runtime {
     const run = newRun(text, "INPUT", "consolă", this.journal, this.chapter);
     run.addressee = agent;
     const ctx: Ctx = { run, self: agent, scope: agent.key };
-    record(run, `${USER_NAME} → ${agent.name}: ${clip(text)}`);
+    record(run, `${this.speaker()} → ${agent.name}: ${clip(text)}`);
     const rules = agent.rules(this.ws).filter((r) => eventOf(r) === "INPUT");
     let status: Status = "success";
     if (rules.length === 0) {
@@ -551,7 +567,12 @@ export class Runtime {
     if (replies.length) {
       // capitolul, doar după primul (ca la jurnal)
       const chapter = run.chapter ? { chapter: run.chapter } : {};
-      agent.history.push({ role: "user", content: text, ...chapter });
+      // cu mai mulți jucători, istoria spune cine a scris
+      const content =
+        this.player && this.ws.players.size > 1
+          ? `${this.speaker()}: ${text}`
+          : text;
+      agent.history.push({ role: "user", content, ...chapter });
       for (const m of replies)
         agent.history.push({ role: "assistant", content: m.text, ...chapter });
     }
@@ -712,7 +733,11 @@ export class Runtime {
         }
         const agent = this.ws.agentOf(cmd);
         if (!agent) {
-          this.log(ctx, `👤 ${titleOf(cmd)}: e un template, nu rulează`);
+          const id = getId(cmd);
+          this.log(
+            ctx,
+            `👤 ${titleOf(cmd)}: ${id && this.ws.players.has(id) ? "e un jucător (un om), nu rulează" : "e un template, nu rulează"}`,
+          );
           return "success";
         }
         return this.runAgent(agent, ctx);
@@ -820,7 +845,7 @@ export class Runtime {
     // ➡️ @X::@FAȚETA: o fațetă cu cod, din intrarea ei
     if (node.target.ref.length > 1 && !node.args?.length) {
       const [head = "", ...path] = node.target.ref;
-      const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
+      const owner = this.headOf(head, ctx);
       const found = this.ws.isTable(owner)
         ? undefined
         : this.member(owner, path, ctx);
@@ -877,7 +902,9 @@ export class Runtime {
     const owner =
       target !== undefined && isRef(target) && target.ref.length > 1
         ? this.ownerOf(target.ref, ctx)
-        : (refId(target) ?? ctx.scope);
+        : refId(target) === "PLAYER"
+          ? this.player
+          : (refId(target) ?? ctx.scope);
     if (!owner || !key) {
       if (target !== undefined && isRef(target) && !owner)
         this.log(
@@ -1380,6 +1407,13 @@ export class Runtime {
           ...(ctx.run.mechanics.length && {
             mechanics: [...ctx.run.mechanics],
           }),
+          ...(recipient.kind === "user" &&
+            this.player && {
+              player: {
+                id: this.player,
+                name: this.speaker(),
+              },
+            }),
           ...(ctx.run.sceneRecalled && { scene: this.sceneData(ctx.run) }),
           ...(ctx.event && { event: this.eventData(ctx.event) }),
           ...((lines) => lines.length && { journal: lines })(
@@ -1637,7 +1671,9 @@ export class Runtime {
     return (
       (j.chapter ?? 0) === ctx.run.chapter &&
       j.where === "consolă" &&
-      (j.text.startsWith(`${USER_NAME} → ${agent.name}: `) ||
+      ([USER_NAME, ...[...this.ws.players.values()].map((p) => p.name)].some(
+        (who) => j.text.startsWith(`${who} → ${agent.name}: `),
+      ) ||
         j.text.startsWith(`${agent.name} → ${USER_NAME}`))
     );
   }
@@ -1739,7 +1775,8 @@ export class Runtime {
 
   private recipient(to: Expr | undefined, ctx: Ctx): Recipient {
     const id = refId(to);
-    if (!id || id === "USER") return { kind: "user" };
+    if (!id || id === "USER" || id === "PLAYER" || this.ws.players.has(id))
+      return { kind: "user" };
     if (id === "GLOBAL") return { kind: "global" };
     if (id === "SELF" || id === ctx.self?.key) return { kind: "self" };
     const agent = this.ws.agents.get(id);
@@ -1787,7 +1824,7 @@ export class Runtime {
   /** `RECALL @X::@CÂMP`: în context intră doar membrul, cu titlul intrării în față. */
   private recallMember(ref: string[], ctx: Ctx): boolean {
     const [head = "", ...path] = ref;
-    const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
+    const owner = this.headOf(head, ctx);
     const base =
       this.ws.entities.get(owner) ??
       (this.ws.agents.get(owner) && {
@@ -1892,8 +1929,7 @@ export class Runtime {
       die: (sides) => this.rng.die(sides),
       facet: (ref) => {
         const [head = "", ...path] = ref.replace(/^@/, "").split(/::@?/);
-        const owner =
-          head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
+        const owner = this.headOf(head, ctx);
         const found = path.length ? this.member(owner, path, ctx) : undefined;
         return found?.cmd && found.found?.kind === "facet"
           ? this.facetHandle(found.cmd, found.owner, ctx)
@@ -2305,6 +2341,7 @@ export class Runtime {
       if (head === "EVENT") return ctx.event?.NAME;
       if (head === "HABITAT") return this.habitat;
       if (head === "SELF") return ctx.self?.key ?? ctx.scope ?? undefined;
+      if (head === "PLAYER") return this.player;
       if (head === "TURN") return this.turn;
       if (head === "ROLL") return this.lastRoll?.total;
       if (this.ws.entities.has(head) || this.ws.agents.has(head)) return head;
@@ -2313,7 +2350,7 @@ export class Runtime {
     if (head === "EVENT") return ctx.event?.[rest.join("::").toUpperCase()];
     if (head === "ROLL") return this.rollMember(rest[0]!);
     if (this.ws.isTable(head)) return this.lookup(head, rest, ctx);
-    const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
+    const owner = this.headOf(head, ctx);
     const direct = this.state.get(owner)?.get(rest.join("::"));
     if (direct !== undefined) return direct;
     return this.member(owner, rest, ctx)?.value;
@@ -2391,10 +2428,17 @@ export class Runtime {
     return { value };
   }
 
+  /** Începutul unui lanț: `@SELF` e agentul (sau intrarea) curent, `@PLAYER` jucătorul. */
+  private headOf(head: string, ctx: Ctx): string {
+    if (head === "SELF") return ctx.self?.key ?? ctx.scope ?? "";
+    if (head === "PLAYER") return this.player ?? "";
+    return head;
+  }
+
   /** Cheia stării de la capătul unui lanț: `@X::@UTILITY` → `X::UTILITY`. */
   private ownerOf(ref: string[], ctx: Ctx): string | undefined {
     const [head = "", ...rest] = ref;
-    const owner = head === "SELF" ? (ctx.self?.key ?? ctx.scope ?? "") : head;
+    const owner = this.headOf(head, ctx);
     if (!rest.length) return owner || undefined;
     return this.member(owner, rest, ctx)?.owner;
   }

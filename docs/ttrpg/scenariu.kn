@@ -1,9 +1,10 @@
-# O întâlnire în Danger Room: Kurt (jucătorul, tu) contra a două Santinele.
+# O întâlnire în Danger Room: Kurt (👤 player, tu) contra a două Santinele.
 # Mecanica (zaruri, HP, cooldown) o decide harness-ul; GM-ul doar povestește rezultatul.
 📄(paper: "Întâlnirea", id: @DR_SCENA) {
     # ── Combatanții ──────────────────────────────────────────────────────
-    🔓(asset: "Kurt", id: @DR_PC_KURT, type: @DR_TYP_COMBATANT) {
-        📝[ "Personajul jucătorului: un teleportor agil, cu trei săbii." ]
+    # Kurt e un jucător: îl joci tu, din consolă. Cât scrie el, @PLAYER e fișa lui.
+    👤(player: "Kurt", id: @DR_PC_KURT, type: @DR_TYP_COMBATANT) [ "Kurt Wagner" ] {
+        📝[ "Un teleportor agil, cu trei săbii." ]
         📌(set: "HP", value: 24)
         📌(set: "HP_MAX", value: 24)
         📌(set: "CA", value: 15)
@@ -39,15 +40,15 @@
     📑(fragment: "Inițiativa", id: @DR_FRG_INITIATIVA) {
         ➡️ 📌(target: @ARGS::@ITEM, set: "INITIATIVA", value: d20("inițiativă") + modificator(@ARGS::@ITEM::@DEX))
     }
-    📑(fragment: "Atacul lui Kurt", id: @DR_FRG_ATAC) {
+    📑(fragment: "Atacul jucătorului", id: @DR_FRG_ATAC) {
         📥(param: "tinta", type: "ref")
-        ➡️ 📌(target: @DR_PC_KURT, set: "ATAC", value: d20("atac") + modificator(@DR_PC_KURT::@FOR) + @DR_PC_KURT::@SABIE::@BONUS)
+        ➡️ 📌(target: @PLAYER, set: "ATAC", value: d20("atac") + modificator(@PLAYER::@FOR) + @PLAYER::@SABIE::@BONUS)
         ➡️ 🔀 {
-            ⚓️(condition: @ROLL::@CRITIC or @DR_PC_KURT::@ATAC >= @ARGS::@TINTA::@CA) {
-                📌(target: @DR_PC_KURT, set: "REZULTAT", value: "lovește")
-                📌(target: @ARGS::@TINTA, set: "HP", value: @ARGS::@TINTA::@HP - roll(@DR_PC_KURT::@SABIE::@DAMAGE, "daune"))
+            ⚓️(condition: @ROLL::@CRITIC or @PLAYER::@ATAC >= @ARGS::@TINTA::@CA) {
+                📌(target: @PLAYER, set: "REZULTAT", value: "lovește")
+                📌(target: @ARGS::@TINTA, set: "HP", value: @ARGS::@TINTA::@HP - roll(@PLAYER::@SABIE::@DAMAGE, "daune"))
             }
-            ⚓️ { 📌(target: @DR_PC_KURT, set: "REZULTAT", value: "ratează") }
+            ⚓️ { 📌(target: @PLAYER, set: "REZULTAT", value: "ratează") }
         }
     }
     📑(fragment: "Riposta", id: @DR_FRG_RIPOSTA) {
@@ -55,9 +56,9 @@
             ⚓️(condition: @ARGS::@ITEM::@HP > 0) {
                 📌(target: @ARGS::@ITEM, set: "ATAC", value: d20("atac santinelă") + @ARGS::@ITEM::@LASER::@BONUS)
                 🔀 {
-                    ⚓️(condition: @ARGS::@ITEM::@ATAC >= @DR_PC_KURT::@CA) {
+                    ⚓️(condition: @ARGS::@ITEM::@ATAC >= @PLAYER::@CA) {
                         📌(target: @ARGS::@ITEM, set: "REZULTAT", value: "lovește")
-                        📌(target: @DR_PC_KURT, set: "HP", value: @DR_PC_KURT::@HP - roll(@ARGS::@ITEM::@LASER::@DAMAGE, "daune santinelă"))
+                        📌(target: @PLAYER, set: "HP", value: @PLAYER::@HP - roll(@ARGS::@ITEM::@LASER::@DAMAGE, "daune santinelă"))
                     }
                     ⚓️ { 📌(target: @ARGS::@ITEM, set: "REZULTAT", value: "ratează") }
                 }
@@ -91,16 +92,17 @@
                 ➡️ @DR_FRG_RIPOSTA(each: @DR_LUPTA::@INAMICI)
                 💬(to: @USER)
             }
-            ⚓️(condition: @INPUT ~ "regener|vindec" and @TURN < @DR_PC_KURT::@REGENERARE::@READY_AT) {
+            ⚓️(condition: @INPUT ~ "regener|vindec" and @TURN < @PLAYER::@REGENERARE::@READY_AT) {
                 💬(to: @USER) { 📝[ "Regenerarea nu e gata încă: spune-i jucătorului să aleagă altceva." ] }
             }
             ⚓️(condition: @INPUT ~ "regener|vindec") {
-                ➡️ @DR_PC_KURT::@REGENERARE
+                ➡️ @PLAYER::@REGENERARE
                 ➡️ @DR_FRG_RIPOSTA(each: @DR_LUPTA::@INAMICI)
                 💬(to: @USER)
             }
             ⚓️ {
                 🧬(op: "RECALL", target: @DR_LUPTA)
+                🧬(op: "RECALL", target: @PLAYER)
                 💬(to: @USER)
             }
         }
@@ -110,7 +112,7 @@
     👤(agent: "Cyclops", id: @DR_AGT_CYCLOPS) {
         📝[ "Instructorul din camera de control: scurt, tactic, sec." ]
         🔀(on: "REPLY") {
-            ⚓️(condition: @EVENT::@FROM == @DR_AGT_GM and @DR_LUPTA::@STARE == "luptă" and @DR_PC_KURT::@HP < 10) {
+            ⚓️(condition: @EVENT::@FROM == @DR_AGT_GM and @DR_LUPTA::@STARE == "luptă" and @PLAYER::@HP < 10) {
                 💬(to: @USER)
             }
         }

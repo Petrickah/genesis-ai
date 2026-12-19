@@ -29,6 +29,7 @@ export function explain(ws: Workspace, query: string): string[] | undefined {
   const entity =
     ws.entities.get(query.replace(/^@/, "")) ?? ws.findEntity(query);
   if (!entity) return undefined;
+  if (ws.players.has(entity.id)) return explainPlayer(ws, entity.cmd);
   if (entity.cmd.emoji === E.agent || isTemplate(entity.cmd))
     return explainTemplate(ws, entity.cmd);
   return explainEntity(ws, entity.cmd);
@@ -90,6 +91,14 @@ function explainAgent(ws: Workspace, agent: Agent): string[] {
   lines.push("", `La /run @${agent.key}:`, ...steps(agent.steps(ws)));
   lines.push(...usedFrom(ws, agent.key));
   return lines;
+}
+
+function explainPlayer(ws: Workspace, cmd: Command): string[] {
+  const lines = [
+    header(ws, cmd),
+    "E un jucător: un personaj jucat de un om, fără LLM. Când scrie el, @PLAYER duce la fișa asta.",
+  ];
+  return [...lines, ...explainEntity(ws, cmd).slice(1)];
 }
 
 function explainTemplate(ws: Workspace, cmd: Command): string[] {

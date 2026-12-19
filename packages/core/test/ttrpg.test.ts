@@ -100,7 +100,7 @@ describe("exemplul TTRPG: Danger Room", () => {
     assert.match(first!.trace.join("\n"), /READY_AT = 8/);
     assert.match(
       second!.trace.join("\n"),
-      /ramura 3\/5 .*@TURN < @DR_PC_KURT::@REGENERARE::@READY_AT/,
+      /ramura 3\/5 .*@TURN < @PLAYER::@REGENERARE::@READY_AT/,
     );
   });
 

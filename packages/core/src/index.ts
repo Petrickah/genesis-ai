@@ -92,6 +92,7 @@ export {
   type Entity,
   type GlossaryEntry,
   type LoadOptions,
+  type Player,
   type Problem,
   type Severity,
 } from "./workspace.ts";

@@ -81,6 +81,10 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
     aliases: ["sablon"],
     doc: "un model: se moștenește (🔗 Inheritance), nu rulează și nu apare în căutări",
   },
+  player: {
+    aliases: ["jucator"],
+    doc: "un jucător: personajul unui om (fără LLM); @PLAYER e cel care scrie acum",
+  },
   actor: {
     aliases: ["rol"],
     doc: "rolul unui agent într-o scenă (@ID-ul agentului)",
@@ -291,6 +295,9 @@ export const EMOJIS: readonly EmojiSpec[] = [
     attrs: [
       a("agent", "text"),
       a("template", "text"),
+      a("player", "text", {
+        doc: "un personaj jucat de un om: fără LLM, cu fișă",
+      }),
       a("actor", "ref"),
       a("model", "text"),
       a("temperature", "number"),
