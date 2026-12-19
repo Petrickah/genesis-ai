@@ -124,11 +124,11 @@ describe("/card: fișa în proză → ciornă de agent", () => {
     // regulile: un rând în tabelul de tactici și un apel în 🔀
     assert.match(
       text,
-      /🔀\(on: "INPUT"\) \{\n {8}@GEN_FRG_TACTICA\(fiecare: @GEN_TAB_ANRAN_TEST_TACTICI\)/,
+      /🔀\(on: "INPUT"\) \{\n {8}@GEN_FRG_TACTICA\(each: @GEN_TAB_ANRAN_TEST_TACTICI\)/,
     );
     assert.match(
       text,
-      /🗂️\(tabel: "Tactici Anran", id: @GEN_TAB_ANRAN_TEST_TACTICI\) \{\n.*\n {4}🔹\(cheie: @\w+, semnal: "amân\|mâine", replica: /,
+      /🗂️\(table: "Tactici Anran", id: @GEN_TAB_ANRAN_TEST_TACTICI\) \{\n.*\n {4}🔹\(key: @\w+, semnal: "amân\|mâine", replica: /,
     );
     // exemplele n-au funcția de tactici: ciorna o aduce, cu sfatul s-o muți
     assert.match(
@@ -403,7 +403,7 @@ describe("/card: completări pentru ce există deja", () => {
     assert.equal(text.match(/@GEN_FRG_TACTICA\(/g)!.length, 1);
     assert.match(
       text,
-      /semnal: "haos".*\n {4}# \+ \/card\n.*\n {4}🔹\(cheie: @FURTUN, semnal: "furtun", replica: "Calmează furtuna\."\)/,
+      /semnal: "haos".*\n {4}# \+ \/card\n.*\n {4}🔹\(key: @FURTUN, semnal: "furtun", replica: "Calmează furtuna\."\)/,
     );
     assert.deepEqual((await loadWorkspace(dir)).problems, []);
   });
@@ -436,11 +436,11 @@ describe("/card: completări pentru ce există deja", () => {
     // regula nouă vine înaintea ramurii „altfel”, instrucțiunea nouă în răspunsul ei
     // regula nouă: apelul tacticilor înaintea ramurii „altfel”, tabelul și funcția la final
     const rule = text.indexOf(
-      "@GEN_FRG_TACTICA(fiecare: @GEN_TAB_CYPHER_TACTICI)",
+      "@GEN_FRG_TACTICA(each: @GEN_TAB_CYPHER_TACTICI)",
     );
     const fallback = text.indexOf("        ⚓️ {");
     assert.ok(rule > 0 && rule < fallback);
-    assert.match(text, /🔹\(cheie: @\w+, semnal: "rezumat"/);
+    assert.match(text, /🔹\(key: @\w+, semnal: "rezumat"/);
     assert.match(text, /📑\(fragment: "Tactică", id: @GEN_FRG_TACTICA\)/);
     assert.match(text.slice(fallback), /# \+ \/card\n +📝\[ "Fii concis\." \]/);
 
