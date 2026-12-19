@@ -1,0 +1,12 @@
+# Danger Room: un joc de luptă d20, jucat din consolă (exemplu, sistem original).
+#
+#   reguli.kn    sistemul: zarul d20, tipul Combatant, fațetele ⚔️ Atac și 🩺 Abilitate
+#   reguli.ts    ce nu se scrie declarativ: modificatorul, abilitatea cu cooldown
+#   scenariu.kn  o întâlnire: Kurt (tu) contra a două Santinele, GM-ul și Cyclops
+#
+# genesis -w docs/ttrpg, apoi: /run @DR_LUPTA (inițiativa), „atac”, „regenerare”, …
+
+📄(paper: "Danger Room", id: @DR) {
+    📄(paper: "Reguli", file: "reguli.kn")
+    📄(paper: "Scenariu", file: "scenariu.kn")
+}

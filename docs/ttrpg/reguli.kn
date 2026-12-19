@@ -1,0 +1,35 @@
+# Sistemul de joc: ce înseamnă fiecare fațetă, ce zar se aruncă și ce calculează codul.
+📄(paper: "Reguli Danger Room", id: @DR_REGULI) {
+    🧱(dice: "d20", roll: "1d20") {
+        📝[ "Aruncarea de bază: 1d20 + modificator, contra clasei de armură (CA)." ]
+        🎯(on: 20, then: "keep", label: "critic")
+        🎯(on: 1, then: "keep", label: "ratare")
+    }
+    🧱(function: "modificator", file: "reguli.ts") {
+        📝[ "Modificatorul unui scor de atribut: (scor - 10) / 2, rotunjit în jos." ]
+        📥(param: "scor", type: "number")
+    }
+    🧱(struct: "Combatant", id: @DR_TYP_COMBATANT) {
+        📌(set: "HP", type: "number")
+        📌(set: "HP_MAX", type: "number")
+        📌(set: "CA", type: "number", value: 10)
+        📌(set: "FOR", type: "number", value: 10)
+        📌(set: "DEX", type: "number", value: 10)
+        📌(set: "INITIATIVA", type: "number", value: 0)
+        📌(set: "ATAC", type: "number", value: 0)
+        📌(set: "REZULTAT", type: "text", value: "")
+    }
+    🧱(facet: "Atac", emoji: "⚔️", name: "attack", symbol: "atac") {
+        📝[ "Un atac: bonusul la aruncare și daunele, ca notație de zar." ]
+        📥(param: "attack", required: true, doc: "numele atacului")
+        📥(param: "bonus", type: "number", doc: "se adaugă la d20")
+        📥(param: "damage", required: true, doc: "daunele, de exemplu 1d8+2")
+    }
+    🧱(facet: "Abilitate", emoji: "🩺", name: "type", symbol: "abilitate", file: "reguli.ts") {
+        📝[ "O abilitate cu cooldown: se folosește doar când e gata." ]
+        📥(param: "type", required: true, doc: "numele abilității")
+        📥(param: "heal", doc: "cât vindecă, ca notație de zar")
+        📥(param: "cooldown", type: "number", doc: "câte ture până se poate folosi din nou")
+        📌(set: "READY_AT", value: 0)
+    }
+}

@@ -47,7 +47,21 @@ packages/
 docs/
   kn-dsl.md                   specificația limbajului
   examples/                   workspace de exemple (folosit și de `pnpm dev` și `genesis init`)
+  ttrpg/                      un joc de rol jucabil: „Danger Room”, sistem d20 original
 ```
+
+**Limbajul se extinde din workspace.** Un workspace își declară singur vocabularul, fără să
+atingi `packages/`:
+- fațete noi, cu atribute, valori permise și sens pentru agent (`🧱(facet:)`);
+- operații, funcții pentru expresii și sisteme de zaruri (`🧱(op:)`, `🧱(function:)`,
+  `🧱(dice:)`);
+- cod TypeScript pentru ce nu se scrie declarativ (`file: "reguli.ts"`);
+- modele moștenibile pentru orice entitate (`template: true`).
+
+Extensia VS Code completează și verifică tot ce declară workspace-ul. Dovada e
+[`docs/ttrpg/`](docs/ttrpg/), un joc de luptă jucat din consolă (`genesis -w docs/ttrpg`):
+zarurile (cu seed), HP-ul și cooldown-urile le decide harness-ul, iar agentul GM doar
+povestește. Ghidul e în [`docs/kn-dsl.md`](docs/kn-dsl.md), §12.
 
 Un **workspace** e un dosar cu un `index.kn`. GenesisAI pornește de la el și urmează legăturile
 `file:`: un `.kn` sau un dosar se importă, un `.md` e conținutul intrării care îl leagă.

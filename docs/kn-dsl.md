@@ -3,7 +3,7 @@
 > **Stare:** implementat. Limbajul (gramatică, AST, printer) e în `packages/kn-dsl`, iar
 > runtime-ul (workspace prin `file:`, behavior tree, constructorul de prompt, hook-ul de
 > frontmatter) e în `packages/core`. Operația `WRITE` scrie notițe în memorie (§7).
-> Exemple complete: [`docs/examples/`](examples/).
+> Exemple complete: [`docs/examples/`](examples/); un joc de rol: [`docs/ttrpg/`](ttrpg/) (§12).
 >
 > **Nou în v0.3:** operatorul `≈` (potrivire după sens, §2), biletele `💬(type: "Note")` și
 > `📡(max: N)` (§5, „Bilete”), funcțiile (fragmente cu parametri) și tabelele (§5), cheile
@@ -1650,6 +1650,15 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 - **Un export cu alt nume.** `🧱(facet: "Abilitate", file: "reguli.ts")` caută `Abilitate`,
   `abilitate` sau `default`. Un `export function ability` nu e găsit: `genesis check` spune ce
   nume a căutat.
+- **O `⚓️` ca `if` într-un șir de pași.** Direct în corpul unei comenzi, o `⚓️` cu `condition:`
+  e o regulă: rulează când condiția devine adevărată, nu când trece execuția pe lângă ea. Ca
+  pas, `➡️ ⚓️(...)` e o gardă: dacă e falsă, pasul eșuează și pașii de după nu mai rulează.
+  Pentru „dacă, altfel” folosește `➡️ 🔀 { ⚓️(condition: ...) { ... } ⚓️ { ... } }`.
+- **Un parametru propriu cu `each:`.** `➡️ @FRG(each: @LISTA)` dă fiecare valoare în
+  `@ARGS::@ITEM`, nu într-un parametru cu alt nume.
+- **Un rezultat pe care LLM-ul nu-l vede.** O operație fără cod (`🧬(op: "RATEAZA")`) apare
+  doar în `/trace`. Ce trebuie să povestească GM-ul se scrie cu `📌`: schimbările de stare și
+  aruncările ajung în fapte.
 - **Un `#` folosit ca etichetă.** `#` e doar comentariu; etichetele sunt `🔑[ ... ]`.
 - **Un `≈` prea larg sau prea îngust.** Prea larg prinde orice mesaj, prea îngust nu prinde
   nimic. Scrie 3–6 situații concrete, separate prin virgulă. `/dry` arată scorul și motivul;
@@ -1727,3 +1736,88 @@ Ce nu merită comasat:
 - **fișa unui personaj important**: o editezi des, iar `/card merge` scrie completările în ea;
 - **textul lung**: rămâne în `.md`, iar `.kn` doar îl indexează;
 - **sesiunile**: se încarcă doar la cerere, deci stau separat.
+
+## 12. Ghid: un joc de la zero
+
+Un joc de rol se scrie la fel ca orice program KN: regulile sunt scheme `🧱`, mecanica e
+stare și zaruri, iar un agent GM povestește. Exemplul complet e
+[`docs/ttrpg/`](ttrpg/) („Danger Room”, un sistem d20 original): `genesis -w docs/ttrpg`,
+apoi `/run @DR_LUPTA` și „Danger Room, atac”.
+
+**Principiul: harness-ul decide, LLM-ul povestește.** Zarurile, HP-ul și cooldown-urile se
+calculează în KN și în `.ts`, cu seed. GM-ul primește rezultatele ca fapte (`Date.mechanics`)
+și nu le poate schimba.
+
+### Pasul 1. Sistemul: zarul, tipul, fațetele
+
+```kn
+🧱(dice: "d20", roll: "1d20") {
+    🎯(on: 20, then: "keep", label: "critic")
+}
+🧱(function: "modificator", file: "reguli.ts") { 📥(param: "scor", type: "number") }
+🧱(struct: "Combatant", id: @DR_TYP_COMBATANT) {
+    📌(set: "HP", type: "number")
+    📌(set: "CA", type: "number", value: 10)
+}
+🧱(facet: "Atac", emoji: "⚔️", name: "attack") {
+    📥(param: "attack", required: true)
+    📥(param: "bonus", type: "number")
+    📥(param: "damage", required: true, doc: "notație de zar")
+}
+```
+
+Un sistem cu alt zar (2d6, un pool de d10) schimbă doar `roll:` și regulile `🎯`. Ce nu se poate
+scrie declarativ (o abilitate cu cooldown, un calcul) merge în `reguli.ts` (§5, „Cod din
+workspace”).
+
+### Pasul 2. Combatanții, cu un model
+
+```kn
+🔓(asset: "Santinelă", id: @DR_T_SANTINELA, template: true, type: @DR_TYP_COMBATANT) {
+    📌(set: "HP", value: 12)
+    ⚔️(attack: "Laser", bonus: 1, damage: "1d6+1")
+}
+🔓(asset: "Santinela Alfa", id: @DR_SANTINELA_1) { 🔗(type: "Inheritance") [ @DR_T_SANTINELA ] }
+```
+
+Fiecare minion are starea lui; atributele fațetelor se citesc cu
+`@DR_SANTINELA_1::@LASER::@DAMAGE`.
+
+### Pasul 3. O acțiune: un fragment cu `🔀`
+
+```kn
+📑(fragment: "Atacul lui Kurt", id: @DR_FRG_ATAC) {
+    📥(param: "tinta", type: "ref")
+    ➡️ 📌(target: @DR_PC_KURT, set: "ATAC", value: d20("atac") + modificator(@DR_PC_KURT::@FOR))
+    ➡️ 🔀 {
+        ⚓️(condition: @DR_PC_KURT::@ATAC >= @ARGS::@TINTA::@CA) {
+            📌(target: @ARGS::@TINTA, set: "HP", value: @ARGS::@TINTA::@HP - roll("1d8+2", "daune"))
+        }
+        ⚓️ { 📌(target: @DR_PC_KURT, set: "REZULTAT", value: "ratează") }
+    }
+}
+```
+
+Un rezultat pe care GM-ul trebuie să-l știe se scrie ca stare (`REZULTAT`): orice `📌` ajunge
+în fapte, pe când o operație narativă apare doar în `/trace`.
+
+### Pasul 4. GM-ul și sfârșitul luptei
+
+GM-ul e un agent cu un `🔀(on: "INPUT")`: o ramură pe acțiune, fiecare cu pașii ei și un
+`💬(to: @USER)` la final. Sfârșitul luptei e o **regulă a scenei**: o `⚓️` cu `condition:` în
+corpul `📄`-ului, care rulează singură când condiția devine adevărată:
+
+```kn
+⚓️(condition: @DR_SANTINELA_1::@HP <= 0 and @DR_SANTINELA_2::@HP <= 0) {
+    📌(target: @DR_LUPTA, set: "STARE", value: "victorie")
+}
+```
+
+Un NPC-agent (Cyclops în exemplu) ascultă `REPLY` și intervine doar când o condiție pe stare e
+adevărată.
+
+### Pasul 5. Verifică și joacă
+
+`genesis check docs/ttrpg` verifică schemele, tipurile, apelurile și exporturile din `.ts`.
+`/dry Danger Room, atac` arată ramura și aruncările fără să le consume. Un test cu seed fix (vezi
+`packages/core/test/ttrpg.test.ts`) dă la fiecare rulare aceleași aruncări și același HP.
