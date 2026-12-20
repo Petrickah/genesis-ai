@@ -136,7 +136,12 @@ export function expr(e: Expr, indent = "", min = 0): string {
     case "or":
     case "and":
       prec = PRECEDENCE[e.op];
-      text = e.args.map((a) => expr(a, indent, prec + 1)).join(` ${e.op} `);
+      // un `and` într-un `or` primește paranteze, deși nu-i trebuie: se citește mai ușor
+      text = e.args
+        .map((a) =>
+          expr(a, indent, e.op === "or" ? PRECEDENCE.and + 1 : prec + 1),
+        )
+        .join(` ${e.op} `);
       break;
     case "not":
       prec = PRECEDENCE.not;

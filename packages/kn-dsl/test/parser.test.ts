@@ -182,12 +182,16 @@ describe("expresii", () => {
     assert.equal((condition("@INPUT has @KRK") as { op: string }).op, "has");
   });
 
-  it("parantezele se păstrează doar unde schimbă sensul", () => {
+  it("parantezele: unde schimbă sensul, plus un `and` într-un `or` (se citește mai ușor)", () => {
     const src = "⚓️(condition: (@A or @B) and not (@C or @D))\n";
     assert.equal(assertRoundTrip(src), src);
     assert.equal(
       print(parse("⚓️(condition: (@A and @B) or (@C))")),
-      "⚓️(condition: @A and @B or @C)\n",
+      "⚓️(condition: (@A and @B) or @C)\n",
+    );
+    assert.equal(
+      print(parse("⚓️(condition: @A == 1 and @B or @C)")),
+      "⚓️(condition: (@A == 1 and @B) or @C)\n",
     );
   });
 });
