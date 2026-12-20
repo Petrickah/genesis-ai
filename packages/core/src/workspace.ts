@@ -589,15 +589,27 @@ export class Workspace {
     inAgent: boolean,
     seen = new Set<Node>(),
   ): void {
+    // un 💬 după RECALL: scris acolo sau în ce cheamă un pas `➡️ @X` (un protocol, un fragment)
+    const visited = new Set<Node>();
     const hasMessage = (list: readonly Node[]): boolean =>
-      list.some(
-        (n) =>
+      list.some((n) => {
+        if (visited.has(n)) return false;
+        visited.add(n);
+        if (n.kind === "call") {
+          const called =
+            this.defs.get(n.target.ref.at(-1)!) ??
+            this.entities.get(n.target.ref.at(-1)!)?.cmd;
+          return !!called && hasMessage(this.children(called));
+        }
+        return (
           n.kind === "command" &&
-          (n.emoji === E.message || hasMessage(this.children(n))),
-      );
+          (n.emoji === E.message || hasMessage(this.children(n)))
+        );
+      });
     nodes.forEach((node, i) => {
       if (node.kind !== "command" || seen.has(node)) return;
       seen.add(node);
+      visited.clear();
       if (
         !inAgent &&
         node.emoji === E.op &&
@@ -611,7 +623,13 @@ export class Workspace {
         );
       this.checkLostRecalls(
         this.children(node),
-        inAgent || !!this.agentOf(node) || getAttr(node, "actor") !== undefined,
+        // un fragment 📑 sau un concept chemat 🧠 rulează în contextul celui care îl cheamă:
+        // ce aduce ajunge la răspunsul lui
+        inAgent ||
+          !!this.agentOf(node) ||
+          getAttr(node, "actor") !== undefined ||
+          node.emoji === E.fragment ||
+          node.emoji === E.concept,
         seen,
       );
     });

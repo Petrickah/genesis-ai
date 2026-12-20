@@ -243,3 +243,48 @@ describe("💬: ce are agentul în față", () => {
     assert.match(text, /Nu intră odată cu ea[^\n]*\n {2}📝 Reguli, 🗂️ Legi/);
   });
 });
+
+describe("apeluri: un fragment sau un protocol chemat", () => {
+  it("RECALL-ul lui ajunge la cine îl cheamă: fără avertisment, cu agentul în explicații", async () => {
+    const ws = await loadWorkspace(
+      workspace({
+        "index.kn": `📄(paper: "Krakoa", id: @KRK) {
+    🧠(concept: "Porțile", id: @KRK_CON_PORTI) { 📝[ "Porțile leagă Krakoa de lume." ] }
+    🧠(concept: "Scutul", id: @KRK_CON_SCUT) {
+        📝[ "Protejează insula." ]
+        ➡️ 🧬(op: "RECALL", target: @KRK_CON_SCUT)
+        ➡️ 💬(to: @USER) { 📝[ "Aplică scutul." ] }
+    }
+    📑(fragment: "Răspuns", id: @KRK_FRG_RASPUNS) {
+        ➡️ 🧬(op: "RECALL", target: @KRK_CON_PORTI)
+        ➡️ @KRK_CON_SCUT
+    }
+}
+👤(agent: "Kurt", id: @KRK_AGT_KURT) {
+    🔀(on: "INPUT") { ⚓️ { ➡️ @KRK_FRG_RASPUNS } }
+}`,
+      }),
+    );
+    assert.deepEqual(ws.problems, []);
+    const routes = (explain(ws, "@KRK_CON_PORTI") ?? []).join("\n");
+    assert.match(
+      routes,
+      /Kurt: RECALL @KRK_CON_PORTI .* — prin ➡️ @KRK_FRG_RASPUNS \(index\.kn:14\)/,
+    );
+    let message: Parameters<typeof explainMessage>[1] | undefined;
+    const visit = (nodes: readonly unknown[]) => {
+      for (const n of nodes as { kind: string; emoji?: string }[]) {
+        if (n.kind !== "command") continue;
+        if (n.emoji === "💬") message = n as never;
+        visit(ws.children(n as never));
+      }
+    };
+    visit(ws.body);
+    const text = explainMessage(ws, message!).join("\n");
+    assert.match(text, /Vorbește: Kurt \(cine cheamă\)/);
+    assert.match(
+      text,
+      /chemat cu ➡️ @KRK_CON_SCUT din Kurt[^\n]*adus acolo înainte:\n.*chemat cu ➡️ @KRK_FRG_RASPUNS din Kurt[\s\S]*@KRK_CON_PORTI: 🧠 Porțile[\s\S]*@KRK_CON_SCUT: 🧠 Scutul/,
+    );
+  });
+});
