@@ -202,7 +202,10 @@ export function attrText(cmd: Command, key: string): string | undefined {
 
 /** Numele unei comenzi: prima valoare text din atribute („Krakoa” în `🧠(concept: "Krakoa")`). */
 export function titleOf(cmd: Command): string {
-  const attr = cmd.attrs?.find((a) => typeof a.value === "string");
+  // `file:` e locul conținutului, nu un titlu (`📝(file: "#Scop")`)
+  const attr = cmd.attrs?.find(
+    (a) => typeof a.value === "string" && canonicalKey(a.key) !== "file",
+  );
   // un titlu gol (`paper: ""`, cât încă îl scrii) nu e un nume: id-ul, apoi emoji-ul
   const title = (attr?.value as string | undefined)?.trim();
   return title || getId(cmd) || cmd.emoji;

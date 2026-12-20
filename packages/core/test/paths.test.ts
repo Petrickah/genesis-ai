@@ -145,3 +145,43 @@ describe("editorul: fișierul neterminat își păstrează intrările", () => {
     assert.equal(titleOf(blank as never), "🧠");
   });
 });
+
+describe("promptul: nume, nu id-uri", () => {
+  it("o referință dintr-o fațetă e numele agentului; un 📝 cu secțiune își ia titlul ei", async () => {
+    const ws = await loadWorkspace(
+      workspace({
+        "index.kn": `📄(paper: "Krakoa", id: @KRK) {
+    🧱(facet: "Paza", emoji: "🛡️") { 📥(data: "ref", doc: "cine păzește") }
+    🧠(concept: "Gala", id: @KRK_CON_GALA, file: "notes/gala.md") {
+        🛡️ [ @KRK_AGT_KURT ]
+        📝(file: "#Reguli", id: @KRK_DSC_REGULI)
+    }
+}
+👤(agent: "Kurt", id: @KRK_AGT_KURT) {
+    🔀(on: "INPUT") { ⚓️ {
+        🧬(op: "RECALL", target: @KRK_CON_GALA)
+        🧬(op: "RECALL", target: @KRK_CON_GALA::@KRK_DSC_REGULI)
+        💬(to: @USER)
+    } }
+}`,
+        "notes/gala.md": MD,
+      }),
+    );
+    assert.deepEqual(ws.problems, []);
+    const requests: CompletionRequest[] = [];
+    class Recorder extends MockProvider {
+      override async complete(r: CompletionRequest): Promise<string> {
+        requests.push(r);
+        return super.complete(r);
+      }
+    }
+    const rt = new Runtime(ws, { llm: new Recorder(), defaultModel: "t" });
+    await rt.start();
+    await rt.input(ws.findAgent("Kurt")!, "ce reguli are gala?");
+    const system = requests.at(-1)!.messages[0]!.content;
+    assert.match(system, /Date: Kurt\./);
+    assert.doesNotMatch(system, /KRK AGT KURT/);
+    assert.match(system, /"title":"Reguli"/);
+    assert.doesNotMatch(system, /"title":"#Reguli"/);
+  });
+});

@@ -4,6 +4,7 @@
 import {
   canonicalKey,
   getAttr,
+  getId,
   isRef,
   type Command,
   type Node,
@@ -214,7 +215,11 @@ export function buildPrompt(p: PromptInput): string {
   if (p.context.length)
     data.context = p.context.map((e) => ({
       id: e.id,
-      title: titleOf(e.cmd),
+      // fără titlu propriu (doar id), o secțiune .md își dă titlul: „I. Scopul Suprem”
+      title:
+        e.contentSection && titleOf(e.cmd) === getId(e.cmd)
+          ? e.contentSection
+          : titleOf(e.cmd),
       text: entityText(e, p.ws),
     }));
   if (p.journal?.length) data.journal = p.journal;
@@ -337,11 +342,11 @@ function schemaText(cmd: Command, f: FacetSchema, ws?: Workspace): string {
     if (k === "id" || k === f.nameAttr) continue;
     const v = a.value as Value;
     const m = meaning(k, v);
-    parts.push(`${a.key}: ${plain(v)}${m ? ` — ${m}` : ""}`);
+    parts.push(`${a.key}: ${plain(v, ws)}${m ? ` — ${m}` : ""}`);
   }
   const head = `${f.name}${named !== undefined ? ` „${plain(named as Value)}”` : ""}${parts.length ? ` (${parts.join("; ")})` : ""}`;
   const data = cmd.data?.length
-    ? `${f.data?.label ?? "Date"}: ${sentence(phrases(cmd.data))}`
+    ? `${f.data?.label ?? "Date"}: ${sentence(phrases(cmd.data, ws))}`
     : "";
   return [sentence(head), data, describe(cmd) && sentence(describe(cmd))]
     .filter(Boolean)
@@ -460,21 +465,32 @@ function tone(cmd: Command): string {
 
 // ── Utilitare ────────────────────────────────────────────────────────────
 
-/** O valoare în text: referințele devin cuvinte (`@HealingFactor` → „Healing Factor”). */
-function plain(v: Value): string {
-  return isRef(v) ? humanize(v.ref.at(-1)!) : String(v);
+/**
+ * O valoare în text: o referință devine numele intrării la care duce (`@GEN_AGT_CYPHER` →
+ * „Cypher”), iar una necunoscută devine cuvinte (`@HealingFactor` → „Healing Factor”).
+ */
+function plain(v: Value, ws?: Workspace): string {
+  if (!isRef(v)) return String(v);
+  const id = v.ref.at(-1)!;
+  if (ws && v.ref.length === 1) {
+    const agent = ws.agents.get(id) ?? ws.players.get(id);
+    if (agent) return agent.name;
+    const entity = ws.entities.get(id);
+    if (entity) return titleOf(entity.cmd);
+  }
+  return humanize(id);
 }
 
 /** Cuvinte despărțite prin virgulă; propozițiile (cu punct) rămân propoziții. */
-function phrases(data: Value[]): string {
-  const items = data.map(plain);
+function phrases(data: Value[], ws?: Workspace): string {
+  const items = data.map((v) => plain(v, ws));
   return items.some((i) => /[.!?…]$/.test(i))
     ? items.map(sentence).join(" ")
     : items.join(", ");
 }
 
 function list(data: Value[] | undefined): string {
-  return (data ?? []).map(plain).join(", ");
+  return (data ?? []).map((v) => plain(v)).join(", ");
 }
 
 function text(data: Value[] | undefined): string {
@@ -560,7 +576,7 @@ function structure(e: Entity, ws?: Workspace): string {
   const parts = membersOf(ws, e.cmd).flatMap((m) => {
     if (m.kind === "field" && m.value !== undefined)
       return [
-        `${m.name}: ${Array.isArray(m.value) ? m.value.map(plain).join(", ") : plain(m.value as Value)}`,
+        `${m.name}: ${Array.isArray(m.value) ? m.value.map((v) => plain(v, ws)).join(", ") : plain(m.value as Value, ws)}`,
       ];
     if (m.kind === "facet" && m.cmd) return [facetLine(m.cmd, ws)];
     return [];
