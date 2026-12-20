@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import {
   canonicalKey,
   displayEmoji,
+  getId,
   isRef,
   KEYS,
   type Command,
@@ -623,6 +624,12 @@ function idItems(
 }
 
 function memberDetail(m: Member): string {
+  // un copil: emoji-ul și titlul lui, ca la id-uri (`🗂 Fundamental Laws · copil`)
+  if (m.kind === "child" && m.cmd) {
+    const id = getId(m.cmd);
+    const origin = m.inherited ? ` ← @${m.inherited}` : "";
+    return `${displayEmoji(m.cmd.emoji)} ${titleOf(m.cmd)} · copil${id ? "" : ", după titlu"}${origin}`;
+  }
   const kind = {
     attr: "atribut",
     field: "câmp",
@@ -724,7 +731,9 @@ export function complete(
     if (!cmd) return [];
     return membersOf(ws, cmd).map((m, i) => ({
       label: m.name,
-      kind: MEMBER_KIND[m.kind],
+      // un copil are iconița felului lui (agent, concept, tabel), ca la primul `@`
+      kind:
+        m.kind === "child" && m.cmd ? entityKind(m.cmd) : MEMBER_KIND[m.kind],
       insert: m.name,
       from,
       detail: memberDetail(m),
@@ -1147,7 +1156,8 @@ export function symbols(
       return [
         e,
         {
-          name: titleOf(e.cmd),
+          // VS Code nu primește un simbol fără nume (Outline-ul ar da eroare)
+          name: titleOf(e.cmd) || `@${e.id}`,
           detail: `@${e.id}`,
           line,
           endLine: Math.max(line, end),

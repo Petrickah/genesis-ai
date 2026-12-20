@@ -1,7 +1,7 @@
 // Membrii: ce se citește după `::@`. Orice comandă e o structură. Tabelul are rânduri,
 // rândul are coloane, iar o entitate are atribute, câmpuri (variabilele `📌`, cu cele
-// din tipul ei `🧱`), copii cu id și fațete numite după primul lor atribut
-// (`💉(ability: "BYPASS")` → `::@BYPASS`). Același model îl folosesc runtime-ul, lint-ul,
+// din tipul ei `🧱`), copii (cu id, sau fără, după titlu: `🗂️(table: "Legi")` → `::@LEGI`)
+// și fațete numite după primul lor atribut (`💉(ability: "BYPASS")` → `::@BYPASS`). Același model îl folosesc runtime-ul, lint-ul,
 // `/explică` și editorul.
 import {
   canonicalKey,
@@ -74,6 +74,31 @@ const NOT_FACETS = () =>
     E.fragment,
     STRUCT,
   ]));
+
+// (leneș, din același motiv)
+let titled: Set<string> | undefined;
+/** Intrările care au un titlu: fără `id:`, se ajunge la ele după titlu (`@X::@TITLU`). */
+const TITLED = () =>
+  (titled ??= new Set<string>([
+    E.paper,
+    E.concept,
+    E.agent,
+    E.fragment,
+    E.table,
+    STRUCT,
+  ]));
+
+/**
+ * Numele unui copil fără `id:`, după titlul lui: `🗂️(table: "Fundamental Laws")` din
+ * `@CONST` e `@CONST::@FUNDAMENTAL_LAWS`. Așa intrările dinăuntru n-au nevoie de id-uri
+ * globale: id-ul îl au doar intrările de sus, restul se ating prin cale.
+ */
+export function childName(cmd: Command): string | undefined {
+  if (cmd.step || getId(cmd) || !TITLED().has(cmd.emoji)) return undefined;
+  const attr = cmd.attrs?.find((a) => typeof a.value === "string");
+  const title = typeof attr?.value === "string" ? memberKey(attr.value) : "";
+  return title || undefined;
+}
 
 /** Cheia după care se compară numele membrilor: fără majuscule, diacritice și cratime. */
 export function memberKey(name: string): string {
@@ -200,8 +225,10 @@ export function membersOf(ws: Workspace, cmd: Command): Member[] {
       const id = getId(child);
       if (id) add({ name: id, kind: "child", cmd: child, ...extra });
       else {
-        const name = facetName(child, ws.language);
-        if (name) add({ name, kind: "facet", cmd: child, ...extra });
+        const titled = childName(child);
+        const name = titled ?? facetName(child, ws.language);
+        if (name)
+          add({ name, kind: titled ? "child" : "facet", cmd: child, ...extra });
       }
     }
   }

@@ -1825,9 +1825,17 @@ export class Runtime {
     const status = (await handler(this.opContext(ctx, cmd), args)) ?? "success";
     // `optional: true`: un pas care n-a găsit nimic nu oprește ramura
     const optional = truthy(args.optional) && status === "failure";
+    // un lanț (`@X::@Y`) se arată ca atare, nu valoarea la care duce
+    const raw = getAttr(cmd, "target");
+    const target =
+      isRef(raw) && raw.ref.length > 1
+        ? ` @${raw.ref.join("::@")}`
+        : args.target
+          ? ` @${args.target}`
+          : "";
     this.log(
       ctx,
-      `🧬 ${name}${args.target ? ` @${args.target}` : ""} ${mark(status)}${optional ? " (opțional, merg mai departe)" : ""}`,
+      `🧬 ${name}${target} ${mark(status)}${optional ? " (opțional, merg mai departe)" : ""}`,
     );
     return optional ? "success" : status;
   }
@@ -1849,6 +1857,25 @@ export class Runtime {
       ? { value: this.lookup(owner, path, ctx) }
       : this.member(owner, path, ctx);
     if (!found || found.value === undefined) return false;
+    const id = ref.join("::");
+    if (ctx.run.context.some((e) => e.id === id)) return true;
+    // un copil fără id (`@CONST::@FUNDAMENTAL_LAWS`): intrarea întreagă, ca una cu id
+    if (found.cmd && found.found?.kind === "child" && !getId(found.cmd)) {
+      const content = this.ws.contentOf(found.cmd);
+      ctx.run.context.push({
+        id,
+        cmd: found.cmd,
+        file: base.file,
+        parent: base,
+        ...(content && {
+          content: content.text,
+          contentFile: content.file,
+          contentLine: content.line,
+          ...(content.section && { contentSection: content.section }),
+        }),
+      });
+      return true;
+    }
     const title = [titleOf(base.cmd), ...path].join(" › ");
     // starea unei fațete (câmpurile din schema ei), după descriere
     const vars =
@@ -1861,8 +1888,6 @@ export class Runtime {
       : Array.isArray(found.value)
         ? found.value.join(", ")
         : String(found.value);
-    const id = ref.join("::");
-    if (ctx.run.context.some((e) => e.id === id)) return true;
     ctx.run.context.push({
       id,
       cmd: {

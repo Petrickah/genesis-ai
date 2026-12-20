@@ -814,6 +814,7 @@ Orice intrare cu `id` e o structură, iar `@ID::@NUME` îi citește un membru. M
 | un câmp din tipul ei `🧱` | valoarea implicită, dacă intrarea nu are una proprie | `@KRK_POARTA::@DESTINATIE` |
 | un atribut al declarației | valoarea lui | `@KRK_AST_CEREBRO::@ASSET` → `"Cerebro"` |
 | un copil cu `id` | copilul (lanțul continuă în el) | `@KRK::@KRK_AST_CEREBRO::@ASSET` |
+| un copil fără `id` (📄 🧠 👤 📑 🗂️ 🧱), după titlu | copilul, ca unul cu id | `@KRK_PAP_GALA::@REGULILE_SERII` |
 | o fațetă fără `id`, numită după primul ei atribut | fațeta: textul ei, iar mai departe atributele ei | `@KRK_AST_CEREBRO::@UTILITY::@STATUS` |
 | `TEXT` | textul `📝`/`📂` sau datele `[ ]` | `@KRK_AST_CEREBRO::@SCAN_MUTANTS::@TEXT` |
 
@@ -839,6 +840,30 @@ intrarea la care duce:
 
 `RECALL` pe o intrare întreagă aduce și datele ei (câmpurile și fațetele). Pe un membru
 (`target: @X::@CÂMP`), aduce doar membrul, cu titlul intrării în față: „Cerebro › SCAN_MUTANTS”.
+
+**Id-uri doar sus, căi înăuntru.** Un id e global: două intrări cu același id sunt o eroare,
+oriunde ar fi. De aceea id-uri dau doar intrările pe care le cauți direct (agenți, papere,
+concepte de sine stătătoare), cu un prefix (`@GEN_CON_…`). Ce e înăuntrul lor nu are nevoie de
+id: se ajunge prin cale, după titlu. `RECALL` pe un copil fără id aduce copilul întreg, cu
+secțiunea `.md` legată de el, ca pe o intrare cu id:
+
+```kn
+📄(paper: "Hellfire Gala", id: @KRK_PAP_GALA) {
+    🗂️(table: "Invitați") { 🔹(key: "STORM", rol: "gazdă") }
+    🧠(concept: "Regulile serii", file: "notes/gala.md#Reguli")
+}
+👤(agent: "Kurt", id: @KRK_AGT_KURT) {
+    🔀(on: "INPUT") { ⚓️ {
+        🧬(op: "RECALL", target: @KRK_PAP_GALA::@REGULILE_SERII)
+        🧬(op: "RECALL", target: @KRK_PAP_GALA::@INVITATI::@STORM::@ROL)
+        💬(to: @USER)
+    } }
+}
+```
+
+`genesis check` și editorul verifică tot lanțul: un membru care nu e în intrare e semnalat, cu
+membrii pe care îi are (afară de variabilele pe care un `📌(set:)` le pune la rulare). După
+`::@`, editorul propune membrii cu felul lor (agent, concept, tabel).
 
 **Tipuri.** Un `🧱` declară câmpuri, ca variabile `📌` cu tip și, opțional, o valoare implicită.
 Un câmp fără valoare e cerut. O intrare devine un obiect al tipului cu `type: @TIP`: primește

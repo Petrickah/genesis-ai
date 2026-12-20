@@ -35,6 +35,7 @@ import {
   FIELD_TYPES,
   fieldsOf,
   type FieldType,
+  memberKey,
   memberOf,
   membersOf,
   STRUCT,
@@ -202,7 +203,9 @@ export function attrText(cmd: Command, key: string): string | undefined {
 /** Numele unei comenzi: prima valoare text din atribute („Krakoa” în `🧠(concept: "Krakoa")`). */
 export function titleOf(cmd: Command): string {
   const attr = cmd.attrs?.find((a) => typeof a.value === "string");
-  return (attr?.value as string | undefined) ?? getId(cmd) ?? cmd.emoji;
+  // un titlu gol (`paper: ""`, cât încă îl scrii) nu e un nume: id-ul, apoi emoji-ul
+  const title = (attr?.value as string | undefined)?.trim();
+  return title || getId(cmd) || cmd.emoji;
 }
 
 /** `@InsulaVie` → „Insula Vie”, `@HOUSE_OF_X` → „HOUSE OF X”. */
@@ -254,6 +257,14 @@ export interface LoadOptions {
    * workspace de încredere.
    */
   code?: boolean;
+  /**
+   * Ultimul text care s-a parsat, al fiecărui fișier din `overlay`. Editorul îl ține între
+   * încărcări: cât timp scrii o comandă neterminată (`🧬(target: @X::@`), fișierul nu se
+   * parsează, iar intrările lui s-ar pierde (completarea n-ar mai găsi `@X`). Cu el, se
+   * folosește ultima variantă bună: eroarea de sintaxă rămâne, restul problemelor din
+   * fișierul acela (cu rânduri vechi) nu se arată.
+   */
+  lastGood?: Map<string, string>;
 }
 
 /**
@@ -288,6 +299,9 @@ export class Workspace {
     return this.issues.filter((i) => i.severity !== "hint").map((i) => i.text);
   }
   private readonly overlay: ReadonlyMap<string, string>;
+  private readonly lastGood?: Map<string, string>;
+  /** Fișierele (relative) încărcate din ultima variantă bună: problemele lor nu se raportează. */
+  private readonly stale = new Set<string>();
   /** Comenzile de top din `index.kn`. */
   body: Node[] = [];
   /** Glosarul întregului workspace (folosit de `has`). */
@@ -316,6 +330,7 @@ export class Workspace {
   private constructor(root: string, options: LoadOptions) {
     this.root = root;
     this.overlay = options.overlay ?? new Map();
+    if (options.lastGood) this.lastGood = options.lastGood;
   }
 
   static async load(
@@ -422,7 +437,8 @@ export class Workspace {
         cmd.emoji === E.table || cmd.emoji === E.row || !!structOf(this, cmd);
       const m = memberOf(this, cmd, name);
       if (!m) {
-        if (!strict) return;
+        // o variabilă pusă la rulare (`📌(set: "X")` oriunde) poate apărea pe orice intrare
+        if (!strict && this.setNames().has(memberKey(name))) return;
         const has = membersOf(this, cmd).map((x) => x.name);
         this.report(
           `${this.rel(this.fileOf(node as Command))}:${node.span?.line ?? "?"}: @${ref.join("::@")}: «${name}» nu e în ${titleOf(cmd)}${has.length ? ` (are: ${has.slice(0, 10).join(", ")}${has.length > 10 ? ", ..." : ""})` : ""}`,
@@ -440,6 +456,27 @@ export class Workspace {
       cmd =
         this.entities.get(v.ref[0]!)?.cmd ?? this.agents.get(v.ref[0]!)?.cmd;
     }
+  }
+
+  private setNamesCache?: Set<string>;
+  /** Numele tuturor variabilelor `📌(set: ...)` din workspace (pentru `checkChain`). */
+  private setNames(): Set<string> {
+    if (this.setNamesCache) return this.setNamesCache;
+    const out = new Set<string>();
+    const seen = new Set<Node>();
+    const visit = (nodes: readonly Node[]) => {
+      for (const n of nodes) {
+        if (seen.has(n) || n.kind !== "command") continue;
+        seen.add(n);
+        if (n.emoji === E.state) {
+          const name = attrText(n, "set");
+          if (name) out.add(memberKey(name));
+        }
+        visit(this.children(n));
+      }
+    };
+    for (const [body] of this.parsed) visit(body);
+    return (this.setNamesCache = out);
   }
 
   /**
@@ -762,6 +799,8 @@ export class Workspace {
     extra: Partial<Omit<Problem, "text" | "severity">> = {},
   ): void {
     const m = /^(.+?\.(?:kn|md)):(\d+)(?::\d+)?: ([\s\S]*)$/.exec(text);
+    const file = extra.file ?? m?.[1];
+    if (file !== undefined && this.stale.has(file)) return;
     this.issues.push({
       severity,
       text,
@@ -1172,20 +1211,30 @@ export class Workspace {
     this.importedFrom.set(file, from);
     this.linked.add(file);
     let body: Node[];
+    const text = await this.read(file);
     try {
-      body = parse(await this.read(file), this.rel(file)).body;
+      body = parse(text, this.rel(file)).body;
+      if (this.lastGood && this.overlay.has(file))
+        this.lastGood.set(file, text);
     } catch (err) {
-      if (err instanceof KnSyntaxError) {
-        this.report(err.format(), "error", {
-          file: this.rel(file),
-          line: err.span.line,
-          col: err.span.col,
-          start: err.span.start,
-          message: err.message,
-        });
+      if (!(err instanceof KnSyntaxError)) throw err;
+      this.report(err.format(), "error", {
+        file: this.rel(file),
+        line: err.span.line,
+        col: err.span.col,
+        start: err.span.start,
+        message: err.message,
+      });
+      const good = this.overlay.has(file)
+        ? this.lastGood?.get(file)
+        : undefined;
+      if (good === undefined || good === text) return [];
+      try {
+        body = parse(good, this.rel(file)).body;
+      } catch {
         return [];
       }
-      throw err;
+      this.stale.add(this.rel(file));
     }
     this.parsed.push([body, file]);
     // Un 📄 fără ➡️ la începutul unui fișier importat e indexul unui habitat.

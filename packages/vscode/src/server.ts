@@ -46,6 +46,11 @@ const documents = new TextDocuments(TextDocument);
 /** Ultimul workspace încărcat, după rădăcină (și ce diagnostice a publicat). */
 const loaded = new Map<string, { ws: Workspace; published: Set<string> }>();
 const timers = new Map<string, NodeJS.Timeout>();
+/**
+ * Ultimul text bun al fiecărui fișier deschis, după rădăcină: cât timp o comandă e
+ * neterminată, workspace-ul folosește varianta asta, ca să nu-și piardă intrările.
+ */
+const lastGood = new Map<string, Map<string, string>>();
 
 const pathOf = (uri: string) => fileURLToPath(uri);
 const uriOf = (file: string) => pathToFileURL(file).href;
@@ -63,9 +68,12 @@ async function reload(root: string): Promise<Workspace> {
   );
   // codul .ts al schemelor (check) rulează doar într-un workspace de încredere și doar
   // dacă Node-ul serverului știe TypeScript; altfel exporturile se verifică doar din text
+  let good = lastGood.get(root);
+  if (!good) lastGood.set(root, (good = new Map()));
   const ws = await loadWorkspace(root, {
     overlay,
     code: trusted && canRunTypeScript(),
+    lastGood: good,
   });
   const previous = loaded.get(root)?.published ?? new Set<string>();
   const byFile = new Map<string, LspDiagnostic[]>();

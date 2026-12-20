@@ -466,6 +466,49 @@ describe("editorul: limbajul KN-DSL", () => {
     assert.deepEqual(r.segments, ["A", "B"]);
     assert.deepEqual(r.full, ["A", "B", "C"]);
   });
+
+  it("::@ arată felul copiilor, și cu fișierul neterminat (ultima variantă bună)", async () => {
+    const { ws, index } = await setup();
+    const text = INDEX.replace(
+      "    📑(fragment:",
+      '    🗂️(table: "Gărzi") { 🔹(key: "KURT", tura: "noapte") }\n    📑(fragment:',
+    );
+    const good = new Map<string, string>();
+    await loadWorkspace(ws.root, {
+      overlay: new Map([[index, text]]),
+      lastGood: good,
+    });
+    // o comandă neterminată: fișierul nu se parsează, dar @KRK rămâne cunoscut
+    const typing = `${text}🧬(op: "RECALL", target: @KRK::@`;
+    const ws2 = await loadWorkspace(ws.root, {
+      overlay: new Map([[index, typing]]),
+      lastGood: good,
+    });
+    const lines = typing.split("\n");
+    const items = complete(
+      ws2,
+      typing,
+      { line: lines.length - 1, character: lines.at(-1)!.length },
+      index,
+    );
+    const by = (label: string) => items.find((i) => i.label === label);
+    assert.equal(by("KRK_POARTA_SAHARA")?.kind, "concept");
+    assert.equal(by("KRK_TAB_TURE")?.kind, "table");
+    assert.equal(by("KRK_FRG_MEMBRU")?.kind, "fragment");
+    assert.equal(by("GARZI")?.kind, "table");
+    assert.match(by("GARZI")!.detail!, /Gărzi · copil, după titlu/);
+  });
+
+  it("Outline: o intrare cu titlul gol are totuși un nume", async () => {
+    const { ws, index } = await setup();
+    const text = `${INDEX}📄(paper: "", id: @KRK_GOL)\n`;
+    const ws2 = await loadWorkspace(ws.root, {
+      overlay: new Map([[index, text]]),
+    });
+    const names = symbols(ws2, index, text).map((s) => s.name);
+    assert.ok(names.includes("KRK_GOL"), JSON.stringify(names));
+    assert.ok(names.every(Boolean));
+  });
 });
 
 function args(a: { text: string; pos: Pos }): [string, Pos] {
