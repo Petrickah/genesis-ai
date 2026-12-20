@@ -354,6 +354,7 @@ export class Workspace {
         );
     }
     ws.checkReferences(ws.body);
+    ws.checkLostRecalls(ws.body, false);
     ws.checkEmptyCalls(ws.body);
     ws.checkTypes();
     for (const entity of ws.habitatEntities)
@@ -539,6 +540,43 @@ export class Workspace {
     }
   }
 
+  /**
+   * Un RECALL aduce intrări în contextul rulării curente: le vede doar un 💬 de după el.
+   * Într-un program (nu într-un agent), fără niciun 💬 după, ce aduce se pierde.
+   */
+  private checkLostRecalls(
+    nodes: readonly Node[],
+    inAgent: boolean,
+    seen = new Set<Node>(),
+  ): void {
+    const hasMessage = (list: readonly Node[]): boolean =>
+      list.some(
+        (n) =>
+          n.kind === "command" &&
+          (n.emoji === E.message || hasMessage(this.children(n))),
+      );
+    nodes.forEach((node, i) => {
+      if (node.kind !== "command" || seen.has(node)) return;
+      seen.add(node);
+      if (
+        !inAgent &&
+        node.emoji === E.op &&
+        attrText(node, "op")?.toUpperCase() === "RECALL" &&
+        !hasMessage(nodes.slice(i + 1))
+      )
+        this.report(
+          `${this.where(node)}: RECALL într-un program, fără niciun 💬 după el: ce aduce nu ajunge la niciun agent (pune RECALL-ul în agent, înaintea răspunsului)`,
+          "warning",
+          { token: "RECALL" },
+        );
+      this.checkLostRecalls(
+        this.children(node),
+        inAgent || !!this.agentOf(node) || getAttr(node, "actor") !== undefined,
+        seen,
+      );
+    });
+  }
+
   private checkReferences(
     nodes: readonly Node[],
     seen = new Set<Node>(),
@@ -573,7 +611,12 @@ export class Workspace {
         report(node, node.target, "apelul");
         continue;
       }
-      if (node.emoji === E.link || node.emoji === E.channel)
+      // lista unei fațete cu schemă `📥(data: "ref")` e făcută din legături, ca la 🔗
+      if (
+        node.emoji === E.link ||
+        node.emoji === E.channel ||
+        this.language.facet(node.emoji)?.data?.type === "ref"
+      )
         for (const v of node.data ?? []) report(node, v, node.emoji);
       for (const a of node.attrs ?? []) {
         const key = canonicalKey(a.key);

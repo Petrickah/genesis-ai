@@ -7,18 +7,28 @@ import {
   expr,
   getAttr,
   getId,
+  isRef,
   type Command,
   type Node,
 } from "@genesis/kn-dsl";
 import { isRule, lineageOf, type Agent } from "./agent.ts";
 import { heirsOf, isTemplate, sourcesOf } from "./inherit.ts";
-import { membersOf, STRUCT, structOf, type Member } from "./members.ts";
+import {
+  memberOf,
+  membersOf,
+  STRUCT,
+  structOf,
+  type Member,
+} from "./members.ts";
+import { entityText, MAX_CONTENT } from "./prompt.ts";
 import {
   attrText,
   commandsOf,
   E,
+  keysOf,
   show,
   titleOf,
+  type Entity,
   type Workspace,
 } from "./workspace.ts";
 
@@ -201,7 +211,207 @@ function explainEntity(ws: Workspace, cmd: Command): string[] {
   if (cmd.step && ws.body.includes(cmd))
     lines.push("", "Are ➡️ în index.kn: rulează și la pornire.");
   if (id) lines.push(...usedFrom(ws, id));
+  const entity = id ? ws.entities.get(id) : undefined;
+  if (entity && !isTemplate(cmd)) lines.push(...received(ws, entity));
   return lines;
+}
+
+// ── Ce ajunge la agent ──────────────────────────────────────────────────
+
+/** Rânduri de cel mult `width` caractere, tăiate între cuvinte. */
+function wrap(text: string, width = 96): string[] {
+  const out: string[] = [];
+  for (const para of text.split("\n")) {
+    if (!para.trim()) continue;
+    let line = "";
+    for (const word of para.split(/\s+/)) {
+      if (line && line.length + word.length + 1 > width) {
+        out.push(line);
+        line = word;
+      } else line = line ? `${line} ${word}` : word;
+    }
+    if (line) out.push(line);
+  }
+  return out;
+}
+
+/** Ce primește un agent când aduce intrarea și pe ce drumuri ajunge ea la un agent. */
+function received(ws: Workspace, entity: Entity): string[] {
+  const text = entityText(entity, ws);
+  const rows = wrap(text);
+  const cut = text.endsWith("…") && text.length > MAX_CONTENT;
+  const lines = [
+    "",
+    `Ce primește un agent când o aduce (${text.length} din ${MAX_CONTENT} caractere${cut ? ", tăiat: finalul se pierde" : ""}):`,
+    ...rows.slice(0, 12).map((r) => `  │ ${r}`),
+    ...(rows.length > 12 ? [`  │ … (încă ${rows.length - 12} rânduri)`] : []),
+  ];
+  const ways = routes(ws, entity);
+  lines.push("", "Cine o poate aduce:");
+  if (!ways.length)
+    lines.push(
+      "  nimeni: niciun agent nu o aduce. Există, dar nu ajunge în niciun prompt",
+      "  (un RECALL într-un agent, o căutare cu from:, sau mut-o în corpul agentului).",
+    );
+  for (const w of ways) lines.push(`  ${w}`);
+  return lines;
+}
+
+interface Recall {
+  /** `target:` (lanțul întreg) sau `query:` cu `from:`. */
+  target?: string[];
+  query?: boolean;
+  scope?: string;
+  semantic?: boolean;
+  /** Agentul în al cărui corp (sau rol) e pasul. */
+  agent?: string;
+  /** Programul sau entitatea din care e chemat. */
+  owner: string;
+  where: string;
+  /** Urmează un 💬 în același corp: contextul ajunge la un mesaj. */
+  reply: boolean;
+}
+
+function hasMessage(nodes: readonly Node[], ws: Workspace): boolean {
+  return nodes.some(
+    (n) =>
+      n.kind === "command" &&
+      (n.emoji === E.message || hasMessage(ws.children(n), ws)),
+  );
+}
+
+/** Toate pașii RECALL din workspace, cu agentul în care stau. */
+function recalls(ws: Workspace): Recall[] {
+  const out: Recall[] = [];
+  const walk = (
+    nodes: readonly Node[],
+    owner: string,
+    agent: string | undefined,
+  ) => {
+    nodes.forEach((node, i) => {
+      if (node.kind !== "command") return;
+      if (
+        node.emoji === E.op &&
+        attrText(node, "op")?.toUpperCase() === "RECALL"
+      ) {
+        const target = getAttr(node, "target");
+        const from = getAttr(node, "from");
+        const semantic = ["semantic", "sens"].some((k) => {
+          const v = getAttr(node, k);
+          return v === true || v === "true";
+        });
+        out.push({
+          ...(isRef(target) && { target: target.ref }),
+          ...(getAttr(node, "query") !== undefined && { query: true }),
+          ...(isRef(from) && { scope: from.ref.at(-1)! }),
+          ...(semantic && { semantic }),
+          ...(agent && { agent }),
+          owner,
+          where: `${ws.rel(ws.fileOf(node))}:${node.span?.line ?? "?"}`,
+          reply: hasMessage(nodes.slice(i + 1), ws),
+        });
+      }
+      const own = ws.agentOf(node);
+      const actor = getAttr(node, "actor");
+      const next = own
+        ? own.name
+        : isRef(actor)
+          ? (ws.agents.get(actor.ref.at(-1)!)?.name ?? agent)
+          : agent;
+      walk(
+        ws.children(node),
+        getId(node) && getAttr(node, "file") === undefined
+          ? titleOf(node)
+          : owner,
+        next,
+      );
+    });
+  };
+  walk(ws.body, "index.kn", undefined);
+  return out;
+}
+
+/** Unde duce un lanț `@X::@Y::@Z`, fără să ruleze nimic (null dacă nu știm). */
+function resolveChain(
+  ws: Workspace,
+  chain: readonly string[],
+  player?: Entity,
+): string | undefined {
+  const [head, ...rest] = chain;
+  let cmd = head === "PLAYER" ? player?.cmd : ws.entities.get(head ?? "")?.cmd;
+  let id = head === "PLAYER" ? player?.id : head;
+  for (const name of rest) {
+    if (!cmd) return undefined;
+    const m = memberOf(ws, cmd, name);
+    if (!m) return undefined;
+    if (m.cmd) {
+      cmd = m.cmd;
+      id = getId(m.cmd);
+      continue;
+    }
+    const v = m.value;
+    if (isRef(v) && v.ref.length === 1) {
+      id = v.ref[0];
+      cmd = ws.entities.get(id!)?.cmd;
+      continue;
+    }
+    return undefined;
+  }
+  return id;
+}
+
+function routes(ws: Workspace, entity: Entity): string[] {
+  const out: string[] = [];
+  // în corpul unui agent: mereu în promptul lui
+  for (let p = entity.parent; p; p = p.parent) {
+    const agent = ws.agentOf(p.cmd);
+    if (agent) {
+      out.push(
+        `${agent.name}: mereu, e în corpul lui (intră în prompt la fiecare mesaj)`,
+      );
+      break;
+    }
+  }
+  const players = [...ws.entities.values()].filter(
+    (e) => attrText(e.cmd, "player") !== undefined,
+  );
+  for (const r of recalls(ws)) {
+    const who = r.agent ?? r.owner;
+    const lost = !r.agent && !r.reply;
+    const note = lost
+      ? " — un program, nu un agent, și nu urmează niciun 💬: ce aduce se pierde"
+      : !r.agent
+        ? " — dintr-un program: ajunge doar la 💬 de după el, în aceeași rulare"
+        : "";
+    if (r.target) {
+      const hits = (r.target[0] === "PLAYER" ? players : [undefined]).some(
+        (p) => resolveChain(ws, r.target!, p) === entity.id,
+      );
+      if (hits)
+        out.push(
+          `${who}: RECALL @${r.target.join("::@")}   (${r.where})${note}`,
+        );
+      continue;
+    }
+    if (!r.query) continue;
+    const inScope =
+      !r.scope ||
+      ws.within(r.scope).some((e) => e === entity && e.id !== r.scope);
+    if (!inScope) continue;
+    if (r.semantic) {
+      if (entity.cmd.emoji !== E.concept && entity.cmd.emoji !== E.fragment)
+        continue;
+      out.push(
+        `${who}: RECALL după sens${r.scope ? ` din @${r.scope}` : ""}, când mesajul e despre „${titleOf(entity.cmd)}”   (${r.where})${note}`,
+      );
+      continue;
+    }
+    const keys = keysOf(entity.cmd);
+    out.push(
+      `${who}: RECALL după cuvinte${r.scope ? ` din @${r.scope}` : ""}, când mesajul pomenește „${titleOf(entity.cmd)}”${keys.length ? ` sau 🔑 ${keys.slice(0, 5).join(", ")}` : ""}   (${r.where})${note}`,
+    );
+  }
+  return out;
 }
 
 // ── Cine folosește ce ───────────────────────────────────────────────────

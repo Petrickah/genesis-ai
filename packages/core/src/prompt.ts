@@ -66,7 +66,7 @@ export interface PromptInput {
 }
 
 /** Cât text dintr-un .md intră în blocul de date. */
-const MAX_CONTENT = 4000;
+export const MAX_CONTENT = 4000;
 
 /**
  * Identitatea unui agent, rând cu rând (fără „Ești X.”). Cu `cast`, la persoana

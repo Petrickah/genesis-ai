@@ -32,7 +32,7 @@ const SCHEMA = `📄(paper: "Reguli", id: @KRK_REGULI) {
         }
         📥(data: "text", label: "Instrucțiune", doc: "ce faci când o folosești")
     }
-    🧱(facet: "Atac", emoji: "⚔️", strict: true) {
+    🧱(facet: "Atac", emoji: "⚔️", name: "attack", strict: true) {
         📥(param: "attack", type: "text", required: true)
         📥(param: "bonus", type: "number")
         📥(param: "kind") { 🔹(key: "melee") 🔹(key: "ranged") }

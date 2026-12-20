@@ -91,7 +91,10 @@ export function memberKey(name: string): string {
  */
 export function facetName(cmd: Command, lang?: Language): string | undefined {
   if (NOT_FACETS().has(cmd.emoji) || cmd.step || getId(cmd)) return undefined;
-  const key = lang?.facet(cmd.emoji)?.nameAttr;
+  const schema = lang?.facet(cmd.emoji);
+  const key = schema?.nameAttr;
+  // o fațetă cu schemă, fără `name:`, se numește după schemă: ⏱️ „Time” → @TIME
+  if (schema && !key) return memberKey(schema.name) || undefined;
   const first = key
     ? cmd.attrs?.find((a) => canonicalKey(a.key) === key)
     : cmd.attrs?.find((a) => typeof a.value === "string");

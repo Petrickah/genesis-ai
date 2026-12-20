@@ -917,6 +917,9 @@ nu se pot redefini.
   `ref` sau `any` (implicit). Valorile permise sunt rândurile `🔹`, fiecare cu sensul ei.
 - `📥(data: "text", label:, doc:)`: ce fel de valori are lista. Fără el, fațeta nu primește listă.
 - `name: "type"`: atributul care dă numele fațetei pentru `::@`, deci `@KRK_AST_GEAR::@UTILITY`.
+  Fără `name:`, fațeta se numește după schemă: un `⏱️` din `🧱(facet: "Time", emoji: "⏱️")` e
+  `@X::@TIME`. Pune `name:` când o intrare are mai multe fațete de același fel (atacuri,
+  abilități), ca fiecare să aibă numele ei.
   Fără el, numele vine din primul atribut-text.
 - `symbol: "vital"`: `\vital` + Tab scrie `🩺`, în editor și în consolă.
 - `strict: true`: o valoare din afara listei e eroare. Altfel e avertisment.
@@ -1785,6 +1788,7 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 | `/dry <mesaj>`  | ce ramură rulează și ce prompt primește fiecare agent, fără replici reale (doar trierea `≈` e reală) |
 | `/explică <nume>` | cum e alcătuit un agent, fără să ruleze: fișa cu sursa fiecărei declarații, pașii ➡️ ignorați la moștenire, ramurile fiecărei reguli, ce face `/run` |
 | `/programe` | tot ce rulează (are pași `➡️`) și de unde e chemat fiecare; `/explică` arată la fel „Folosit din” pentru un id |
+| `/explică @INTRARE` | pentru o intrare de date: **ce primește un agent** când o aduce (textul exact, cu câte caractere din cele 4000) și **cine o poate aduce**: agentul în corpul căruia stă, un `RECALL @ID` (și pe lanțuri ca `@PLAYER::@TRAUMA::@VALUE`), o căutare `query:` cu `from:` care o cuprinde (după cuvinte sau după sens); „nimeni” înseamnă că nu ajunge în niciun prompt |
 | `/trace`        | drumul ultimului mesaj prin arbore, cu scorurile `≈`                 |
 | `/prompt`       | exact ce a primit modelul la ultimul răspuns                         |
 | `/cost`         | cât a consumat sesiunea                                              |
@@ -1806,6 +1810,12 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 
 ### Greșeli frecvente
 
+- **Date pe care nu le vede nimeni.** Un `📄`, un `⚙️` sau un `.md` legat există în workspace,
+  dar ajunge la un agent doar pe trei drumuri: stă în corpul agentului (intră în prompt la
+  fiecare mesaj), un pas `🧬(op: "RECALL")` din agent îl aduce înaintea răspunsului, sau o
+  căutare `RECALL query: @INPUT, from: @COLECȚIE` îl găsește. Un `RECALL` dintr-un program
+  `➡️ 📄`, fără un `💬` după el, nu duce nicăieri: contextul ține doar cât rulează pasul
+  (`genesis check` îl semnalează). `/explică @ID` și hover-ul arată „Cine o poate aduce”.
 - **Un `.md` mare legat întreg.** Prompt-ul primește cel mult 4000 de caractere dintr-o intrare,
   deci finalul unui fișier lung se pierde. Leagă conceptele de secțiuni: `file: "x.md#Titlu"`.
 - **Un pas fără `➡️` în afara unei ancore.** Direct în corpul unui `👤`, `📄` sau `📑`, un `💬`
