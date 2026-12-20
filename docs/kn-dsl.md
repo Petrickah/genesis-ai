@@ -1841,6 +1841,12 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
   căutare `RECALL query: @INPUT, from: @COLECȚIE` îl găsește. Un `RECALL` dintr-un program
   `➡️ 📄`, fără un `💬` după el, nu duce nicăieri: contextul ține doar cât rulează pasul
   (`genesis check` îl semnalează). `/explică @ID` și hover-ul arată „Cine o poate aduce”.
+- **Un RECALL pe părinte crezut întreg.** `RECALL @X` aduce descrierea lui X, legăturile,
+  câmpurile, fațetele și textul lui `.md`, dar nu și intrările dinăuntrul lui (un tabel, un
+  concept, un `📝` cu `file: "#Secțiune"`): fiecare are textul ei și se aduce separat
+  (`@X::@TABEL`) sau printr-o căutare. Secțiunile luate de copii lipsesc și din textul lui X.
+  Hover-ul pe `💬` arată exact ce are agentul în față acolo: fișa lui, fiecare RECALL de
+  dinainte cu câte caractere aduce și ce lasă afară, căutările și jurnalul.
 - **Un `.md` mare legat întreg.** Prompt-ul primește cel mult 4000 de caractere dintr-o intrare,
   deci finalul unui fișier lung se pierde. Leagă conceptele de secțiuni: `file: "x.md#Titlu"`.
 - **Un pas fără `➡️` în afara unei ancore.** Direct în corpul unui `👤`, `📄` sau `📑`, un `💬`

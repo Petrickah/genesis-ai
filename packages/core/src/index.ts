@@ -7,7 +7,13 @@ export {
   parentsOf,
   sourcesOf,
 } from "./inherit.ts";
-export { explain, programs, uses, type Use } from "./explain.ts";
+export {
+  explain,
+  explainMessage,
+  programs,
+  uses,
+  type Use,
+} from "./explain.ts";
 export {
   duplicateFacets,
   facetName,

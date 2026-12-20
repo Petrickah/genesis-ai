@@ -17,7 +17,7 @@ Extensia VS Code pentru programele `.kn` ale GenesisAI (Krakoa Nexus DSL).
 - **Iconițe după fel**: comandă, simbol, agent, concept, program, fragment, tabel, tip 🧱,
   câmp, atribut, fațetă, rând, coloană, cheie de limbaj, parametru, câmp de eveniment.
 - **Hover** pe `@ID` (rezumatul de la `/explică`: pentru date, ce primește agentul și cine o poate aduce; plus primele rânduri din `.md`-ul sau
-  secțiunea legată cu `file:`, cu link spre rând), pe `file: "…"`, pe un emoji sau pe o cheie;
+  secțiunea legată cu `file:`, cu link spre rând), pe `💬` (ce are agentul în față acolo: fișa lui, ce au adus RECALL-urile de dinainte și ce lasă afară), pe `file: "…"`, pe un emoji sau pe o cheie;
   **Ctrl+click** duce la declarație (pe `file:`, la fișier sau la heading-ul secțiunii); **Find All References**; **Outline** ierarhic: entitățile fișierului, fiecare în cea care o conține.
 
 - **Limbajul workspace-ului**: fațetele, operațiile, funcțiile și zarurile declarate cu `🧱`

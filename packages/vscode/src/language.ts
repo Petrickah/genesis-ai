@@ -19,6 +19,7 @@ import {
   commandsOf,
   E,
   explain,
+  explainMessage,
   exportNames,
   FIELD_TYPES,
   isWorkspace,
@@ -980,6 +981,24 @@ export function hover(
     (m) => pos.character >= m.index && pos.character <= m.index + m[0].length,
   );
   if (emoji) {
+    // 💬: ce are agentul în față aici (fișa, ce au adus RECALL-urile de dinainte)
+    if (emoji[0].replace("\uFE0F", "") === E.message) {
+      const message = enclosing(
+        ws,
+        file,
+        pos.line,
+        (c) => c.emoji === E.message && c.span?.line === pos.line + 1,
+      );
+      const lines = message ? explainMessage(ws, message) : [];
+      if (lines.length)
+        return [
+          "**💬 Ce primește agentul aici**",
+          "",
+          "```",
+          ...lines.slice(0, MAX_HOVER),
+          "```",
+        ].join("\n");
+    }
     const spec = ws.language.emojiSpec(emoji[0]);
     const facet = ws.language.facet(emoji[0]);
     if (spec)

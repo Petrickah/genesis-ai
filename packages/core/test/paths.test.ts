@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "@genesis/kn-dsl";
 import {
+  explain,
+  explainMessage,
   loadWorkspace,
   membersOf,
   MockProvider,
@@ -183,5 +185,61 @@ describe("promptul: nume, nu id-uri", () => {
     assert.doesNotMatch(system, /KRK AGT KURT/);
     assert.match(system, /"title":"Reguli"/);
     assert.doesNotMatch(system, /"title":"#Reguli"/);
+  });
+});
+
+describe("💬: ce are agentul în față", () => {
+  it("fișa, RECALL-urile de dinainte cu ce lasă afară, căutarea; textul fix nu primește nimic", async () => {
+    const ws = await loadWorkspace(
+      workspace({
+        "index.kn": `📄(paper: "Plen", id: @KRK_PAP_PLEN) {
+    🧠(concept: "Constituția", id: @KRK_CONST, file: "notes/gala.md") {
+        📝(file: "#Reguli", id: @KRK_DSC_REGULI)
+        🗂️(table: "Legi") { 🔹(key: "LOCAL", value: "Datele rămân locale.") }
+    }
+}
+👤(agent: "Krakoan", id: @KRK_TPL, template: true) {
+    🔀(on: "INPUT") { ⚓️ {
+        🧬(op: "RECALL", target: @KRK_CONST)
+        🧬(op: "RECALL", target: @KRK_CONST::@LEGI)
+        🧬(op: "RECALL", query: @INPUT, from: @KRK_PAP_PLEN)
+        💬(to: @USER)
+    } }
+}
+👤(agent: "Cypher", id: @KRK_AGT_CYPHER) {
+    🔗(type: "Inheritance") [ @KRK_TPL ]
+}
+👤(agent: "Kurt", id: @KRK_AGT_KURT) {
+    🔀(on: "INPUT") {
+        ⚓️(condition: @INPUT ~ "salut") { 💬(to: @USER) { 📂[ "Salut." ] } }
+        ⚓️ { 💬(to: @USER) }
+    }
+}`,
+        "notes/gala.md": MD,
+      }),
+    );
+    assert.deepEqual(ws.problems, []);
+    const messages: Parameters<typeof explainMessage>[1][] = [];
+    const visit = (nodes: readonly unknown[]) => {
+      for (const n of nodes as { kind: string; emoji?: string }[]) {
+        if (n.kind !== "command") continue;
+        if (n.emoji === "💬") messages.push(n as never);
+        visit(ws.children(n as never));
+      }
+    };
+    visit(ws.body);
+    const [model, fixed, bare] = messages.map((m) =>
+      explainMessage(ws, m).join("\n"),
+    );
+    assert.match(model!, /Vorbește: Krakoan \(model; îl moștenesc: Cypher\)/);
+    assert.match(model!, /@KRK_CONST: 🧠 Constituția — \d+ caractere/);
+    assert.match(model!, /fără: 📝 Reguli, 🗂️ Legi/);
+    assert.match(model!, /@KRK_CONST::@LEGI: 🗂️ Legi/);
+    assert.match(model!, /căutare după cuvinte .* în Plen/);
+    assert.match(fixed!, /text fix/);
+    assert.match(bare!, /Vorbește: Kurt[\s\S]*nimic: niciun RECALL/);
+    // și la intrare: ce nu vine odată cu ea
+    const text = (explain(ws, "@KRK_CONST") ?? []).join("\n");
+    assert.match(text, /Nu intră odată cu ea[^\n]*\n {2}📝 Reguli, 🗂️ Legi/);
   });
 });
