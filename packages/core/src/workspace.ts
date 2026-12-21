@@ -760,7 +760,8 @@ export class Workspace {
         // argumentele date, sau parametrii obligatorii ai unui program chemat fără ele
         if (
           node.args?.length ||
-          (entity.cmd.emoji === E.paper && this.paramsOf(entity.cmd).length)
+          ((entity.cmd.emoji === E.paper || this.actorOf(entity.cmd)) &&
+            this.paramsOf(entity.cmd).length)
         )
           this.checkCallArgs(node, entity, file);
         const agent = this.agentOf(entity.cmd);
@@ -782,16 +783,18 @@ export class Workspace {
   }
 
   /**
-   * Argumentele unui `➡️ @X(...)`: le primesc doar fragmentele `📑` (legate la rulare)
-   * și programele `📄` cu parametri `📥` (legate aici, ca greșelile să se vadă la încărcare).
+   * Argumentele unui `➡️ @X(...)`: le primesc doar fragmentele `📑` (legate la rulare),
+   * programele `📄` și rolurile `👤(actor: @AGENT, id: @ROL)` cu parametri `📥` (legate
+   * aici, ca greșelile să se vadă la încărcare).
    */
   private checkCallArgs(node: Call, entity: Entity, file: string): void {
     const where = `${file}:${node.span?.line ?? "?"}`;
     const { emoji } = entity.cmd;
     if (emoji === E.fragment) return;
-    if (emoji !== E.paper || this.agentOf(entity.cmd)) {
+    const role = !!this.actorOf(entity.cmd);
+    if ((emoji !== E.paper && !role) || this.agentOf(entity.cmd)) {
       this.report(
-        `${where}: @${entity.id} nu primește argumente: doar un fragment 📑 sau un program 📄 cu parametri 📥`,
+        `${where}: @${entity.id} nu primește argumente: doar un fragment 📑, un program 📄 sau un rol 👤(actor:) cu parametri 📥`,
         "error",
         { token: `@${entity.id}` },
       );
@@ -803,10 +806,18 @@ export class Workspace {
     );
     if (args.length < given.length)
       this.report(
-        `${where}: each:/for: merg doar la fragmente 📑, nu la un program 📄`,
+        `${where}: each:/for: merg doar la fragmente 📑, nu la un program 📄 sau un rol`,
         "error",
         { token: `@${entity.id}` },
       );
+    if (args.length && !this.paramsOf(entity.cmd).length) {
+      this.report(
+        `${where}: @${entity.id} nu are parametri 📥: declară-i în el, de exemplu 📥(param: "${args[0]!.key}")`,
+        "error",
+        { token: `@${entity.id}` },
+      );
+      return;
+    }
     this.bind(entity.cmd, args, where, true);
   }
 
@@ -1847,6 +1858,11 @@ export class Workspace {
     const clone = (node: Node): Node => {
       if (node.kind === "call") {
         const target = arg(node.target.ref);
+        if (target !== undefined && !isRef(target))
+          this.report(
+            `${where}: ➡️ @${node.target.ref.join("::@")} primește ${JSON.stringify(typeof target === "object" ? "o expresie" : target)}, nu un id: se cheamă doar o intrare (@ID)`,
+            "error",
+          );
         const copy: Call = {
           ...node,
           target: isRef(target) ? target : node.target,

@@ -178,3 +178,71 @@ describe("➡️ @ROL: un rol cu id propriu, 👤(actor: @AGENT, id: @ROL)", () 
     assert.match(r.messages[0]!.text, /drumul spre poartă/);
   });
 });
+
+describe("➡️ @ROL(reply: …): un rol cu parametri 📥", () => {
+  const KEYS = `📄(paper: "Krakoa", id: @KRK_PAP_KRAKOA) {
+    👤(agent: "Xavier", id: @KRK_AGT_XAVIER)
+    👤(agent: "Kurt", id: @KRK_AGT_KURT)
+    📑(fragment: "Tactică", id: @KRK_FRG_TACTICA) {
+        📥(param: "signal")
+        📥(param: "reply")
+        ⚓️(condition: @INPUT ~ @ARGS::@SIGNAL) {
+            ➡️ @ARGS::@KEY(reply: @ARGS::@REPLY)
+        }
+    }
+    🧠(concept: "Protocol", id: @KRK_CON_PROTOCOL) {
+        👤(actor: @KRK_AGT_XAVIER, id: @KRK_ACT_XAVIER) {
+            📥(param: "reply")
+            ➡️ 💬(type: "Reply", to: @USER) { 📝[ @ARGS::@REPLY ] }
+        }
+        ROWS
+        ➡️ 🔀(best: true) {
+            @KRK_FRG_TACTICA(each: @KRK_TAB)
+        }
+    }
+}
+`;
+
+  async function load(rows: string) {
+    const dir = mkdtempSync(join(tmpdir(), "genesis-role-args-"));
+    writeFileSync(
+      join(dir, "index.kn"),
+      KEYS.replace(
+        "ROWS",
+        `🗂️(table: "Atribuții", id: @KRK_TAB) {\n${rows}\n}`,
+      ),
+    );
+    return loadWorkspace(dir);
+  }
+
+  it("replica din tabel ajunge ca instrucțiune, cu vocea agentului", async () => {
+    const ws = await load(
+      `🔹(key: @KRK_ACT_XAVIER, signal: "echilibr", reply: "Vorbește despre echilibru.")`,
+    );
+    assert.deepEqual(ws.problems, []);
+    const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+    await rt.start();
+    const r = await rt.run(
+      ws.entities.get("KRK_CON_PROTOCOL")!,
+      "Vreau echilibru",
+    );
+    assert.equal(r.messages[0]!.from, "Xavier");
+    assert.match(
+      r.messages[0]!.text,
+      /Instrucțiune: Vorbește despre echilibru\./,
+    );
+  });
+
+  it("alte chei: fiecare e semnalată la încărcare", async () => {
+    const ws = await load(`
+        👤(actor: @KRK_AGT_KURT, id: @KRK_ACT_KURT)
+        🧠(concept: "Cerebro", id: @KRK_CON_CEREBRO) { 📝[ "x" ] }
+        🔹(key: @KRK_ACT_KURT, signal: "poart", reply: "Drumul.")
+        🔹(key: @KRK_CON_CEREBRO, signal: "telepat", reply: "Telepatia.")
+        🔹(key: "text", signal: "altceva", reply: "Text.")`);
+    const text = ws.problems.join("\n");
+    assert.match(text, /@KRK_ACT_KURT nu are parametri 📥/);
+    assert.match(text, /@KRK_CON_CEREBRO nu primește argumente/);
+    assert.match(text, /primește "text", nu un id/);
+  });
+});

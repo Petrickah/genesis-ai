@@ -18,6 +18,7 @@ import {
   type Command,
   type Expr,
   type Node,
+  type Value,
 } from "@genesis/kn-dsl";
 import { Agent, isRule } from "./agent.ts";
 import { declarationsOf, isTemplate } from "./inherit.ts";
@@ -567,11 +568,11 @@ export class Runtime {
     ctx: Ctx,
     where: string,
   ): Map<string, StateValue> | "failure" | undefined {
-    if (cmd.emoji !== E.paper) {
+    if (cmd.emoji !== E.paper && !this.ws.actorOf(cmd)) {
       if (!attrs.length) return undefined;
       this.log(
         ctx,
-        `⚠ ${where}: doar un program 📄 sau un fragment 📑 primește argumente`,
+        `⚠ ${where}: doar un program 📄, un rol 👤(actor:) sau un fragment 📑 primește argumente`,
       );
       return "failure";
     }
@@ -891,11 +892,19 @@ export class Runtime {
     }
     // un rol 👤(actor: @AGENT, id: @ROL): agentul joacă aici. Pașii rolului rulează cu vocea
     // lui (logica rolului, nu tot agentul); un rol fără pași aduce în context rolul și fișa lui.
-    const actor = node.args?.length ? undefined : this.ws.actorOf(entity.cmd);
+    const actor = this.ws.actorOf(entity.cmd);
     if (actor) {
       const roleSteps = this.ws
         .children(entity.cmd)
         .filter((n) => n.kind === "call" || n.step);
+      // parametrii 📥 ai rolului: ➡️ @ROL(reply: "...") → @ARGS::@REPLY în pașii lui
+      const bound = this.programArgs(
+        entity.cmd,
+        node.args ?? [],
+        ctx,
+        `@${id}`,
+      );
+      if (bound === "failure") return "failure";
       if (!roleSteps.length) {
         const sheet = this.ws.entities.get(actor.key);
         for (const e of [sheet, entity])
@@ -906,7 +915,12 @@ export class Runtime {
         );
         return "success";
       }
-      const role: Ctx = { ...ctx, self: actor, scope: actor.key };
+      const role: Ctx = {
+        ...ctx,
+        self: actor,
+        scope: actor.key,
+        ...(bound && { args: bound }),
+      };
       this.log(role, `➡️ @${id}: 👤 ${actor.name} (rol)`);
       return this.nested(role, () =>
         this.steps(this.ws.children(entity.cmd), role),
@@ -1395,8 +1409,34 @@ export class Runtime {
 
   // ── Mesaje ────────────────────────────────────────────────────────────
 
+  /**
+   * `@ARGS::@NUME` din textul unui `💬` (📝, 📂), într-un program sau un rol chemat cu
+   * argumente: valoarea lor. (Într-un fragment, argumentele sunt deja puse în text.)
+   */
+  private withArgs(cmd: Command, ctx: Ctx): Command {
+    if (!ctx.args?.size || !cmd.body) return cmd;
+    const bind = (v: Value): Value => {
+      if (!isRef(v) || v.ref[0] !== "ARGS" || v.ref.length < 2) return v;
+      const value = this.resolve(v.ref, ctx);
+      return value === undefined
+        ? v
+        : Array.isArray(value)
+          ? value.join(", ")
+          : typeof value === "string" && this.ws.entities.has(value)
+            ? { ref: [value] }
+            : (value as Value);
+    };
+    return {
+      ...cmd,
+      body: cmd.body.map((n) =>
+        n.kind === "command" && n.data ? { ...n, data: n.data.map(bind) } : n,
+      ),
+    };
+  }
+
   /** `💬`: cu `📂` spune textul exact; fără, generează cu LLM-ul. */
-  private async say(cmd: Command, ctx: Ctx): Promise<Status> {
+  private async say(original: Command, ctx: Ctx): Promise<Status> {
+    const cmd = this.withArgs(original, ctx);
     const agent = ctx.self;
     // o replică a utilizatorului, într-o scenă compilată: `💬(from: @USER, ...)`
     const from =

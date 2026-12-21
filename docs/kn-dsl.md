@@ -686,6 +686,27 @@ Alias-urile contează peste tot unde contează numele: în glosar (`@INPUT has @
   al agentului, deci un tabel poate avea ca chei rolurile (`🔹(key: @NEX_ACT_WUYA, …)`), iar
   un fragment le cheamă cu `➡️ @ARGS::@KEY`. O cheie-**agent** face altceva: rândul devine
   rolul lui (regulile lui), nu o ramură a celui care cheamă.
+- **Un rol cu parametri `📥`** se cheamă ca un program: `➡️ @NEX_ACT_WUYA(reply: "…")`, iar pașii
+  lui citesc `@ARGS::@REPLY` (și în `📝` dintr-un `💬`). Așa replica stă în tabel, vorbirea în
+  rol, iar fragmentul doar alege:
+
+  ```kn
+  📑(fragment: "Tactică", id: @KRK_FRG_TACTICA) {
+      📥(param: "signal")
+      📥(param: "reply")
+      ⚓️(condition: @INPUT ~ @ARGS::@SIGNAL) {
+          ➡️ @ARGS::@KEY(reply: @ARGS::@REPLY)    # cheia rândului: un rol cu 📥 reply
+      }
+  }
+  👤(actor: @KRK_AGT_XAVIER, id: @KRK_ACT_XAVIER) {
+      📥(param: "reply")
+      ➡️ 💬(type: "Reply", to: @USER) { 📝[ @ARGS::@REPLY ] }
+  }
+  ```
+
+  Cheile care nu primesc `reply:` sunt erori la încărcare: un rol fără `📥`, un concept, un
+  agent, o cheie-text (nu se cheamă decât un `@ID`). Un fragment `📑` sau un program `📄` cu
+  `📥(param: "reply")` merg și ele ca chei.
 
 ### Cum arată un „altfel”
 

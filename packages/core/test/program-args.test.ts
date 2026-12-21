@@ -101,7 +101,7 @@ describe("argumentele unui program 📄", () => {
     );
     assert.ok(
       texts.some((t) =>
-        /@KRK_CON_PORTI nu primește argumente: doar un fragment 📑 sau un program 📄/.test(
+        /@KRK_CON_PORTI nu primește argumente: doar un fragment 📑, un program 📄 sau un rol/.test(
           t,
         ),
       ),
