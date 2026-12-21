@@ -248,19 +248,26 @@ export class Session {
     });
   }
 
-  /** Implicit: primul habitat și primul agent care răspunde la mesaje (`INPUT`). */
   /** Schimbă habitatul activ (și `@HABITAT` din runtime). */
   setHabitat(habitat: Habitat | null): void {
     this.habitat = habitat;
     this.runtime.habitat = habitat?.id;
   }
 
+  /**
+   * Implicit: habitatul și agentul marcați `main: true`; altfel primul habitat și primul
+   * agent care răspunde la mesaje (`INPUT`).
+   */
   private selectDefaults(): void {
     this.setHabitat(
-      this.habitat ?? this.ws.habitats.values().next().value ?? null,
+      this.habitat ??
+        this.ws.mainHabitats()[0] ??
+        this.ws.habitats.values().next().value ??
+        null,
     );
     const agents = [...this.ws.agents.values()];
     this.agent ??=
+      this.ws.mainAgents()[0] ??
       agents.find((a) => a.events(this.ws).includes("INPUT")) ??
       agents[0] ??
       null;

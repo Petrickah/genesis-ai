@@ -384,6 +384,7 @@ export class Workspace {
       ws.checkHabitatSteps(entity);
       ws.habitats.set(entity.id, new Habitat(ws, entity));
     }
+    ws.checkMain();
     ws.glossary = new Glossary(
       [...ws.entities.values()]
         .filter((e) => !isTemplate(e.cmd))
@@ -735,6 +736,49 @@ export class Workspace {
     }
   }
 
+  /** `main: true`: cel mult un habitat și un agent principal; pe un 📄, doar la un habitat. */
+  private checkMain(): void {
+    const habitats = this.mainHabitats();
+    const agents = this.mainAgents();
+    for (const [list, what] of [
+      [habitats.map((h) => h.entity.cmd), "habitate"],
+      [agents.map((a) => a.cmd), "agenți"],
+    ] as const)
+      if (list.length > 1)
+        this.report(
+          `${this.where(list[1]!)}: mai mulți ${what} principali (main: true): ${list.map((c) => titleOf(c)).join(", ")}; consola pornește cu primul`,
+          "warning",
+        );
+    const marked = (nodes: readonly Node[]) => {
+      for (const cmd of commandsOf(nodes)) {
+        if (
+          cmd.emoji === E.paper &&
+          getAttr(cmd, "main") === true &&
+          !habitats.some(
+            (h) =>
+              h.entity.cmd === cmd ||
+              commandsOf(this.imports.get(cmd) ?? []).includes(h.entity.cmd),
+          )
+        )
+          this.report(
+            `${this.where(cmd)}: main: true pe „${titleOf(cmd)}”, care nu e un habitat (un 📄 fără ➡️ în capul unui fișier importat, cu id)`,
+            "warning",
+          );
+        if (
+          cmd.emoji === E.agent &&
+          getAttr(cmd, "main") === true &&
+          !this.agentOf(cmd)
+        )
+          this.report(
+            `${this.where(cmd)}: main: true merge doar pe un agent 👤(agent: …)`,
+            "warning",
+          );
+        marked(cmd.body ?? []);
+      }
+    };
+    for (const [body] of this.parsed) marked(body);
+  }
+
   /**
    * `➡️ @X` pe cunoștințe: un `🧠` fără pași, un actor fără `agent:`, o fișă, orice intrare
    * care nu e agent, program `📄`, fragment `📑` sau model. Chemarea o aduce în context,
@@ -858,6 +902,38 @@ export class Workspace {
   }
 
   /** Rolurile unui agent în scene (`👤(actor: @ID) { ... }`), în ordinea din fișiere. */
+  /**
+   * Habitatele marcate `main: true` (pe `📄`-ul habitatului sau pe cel care îl importă cu
+   * `file:`), în ordinea din fișiere. Consola pornește cu primul.
+   */
+  mainHabitats(): Habitat[] {
+    const out: Habitat[] = [];
+    const byCmd = new Map(
+      [...this.habitats.values()].map((h) => [h.entity.cmd, h] as const),
+    );
+    const visit = (nodes: readonly Node[]) => {
+      for (const cmd of commandsOf(nodes)) {
+        if (cmd.emoji === E.paper && getAttr(cmd, "main") === true) {
+          const root = byCmd.has(cmd)
+            ? cmd
+            : commandsOf(this.imports.get(cmd) ?? []).find((c) => byCmd.has(c));
+          const habitat = root && byCmd.get(root);
+          if (habitat && !out.includes(habitat)) out.push(habitat);
+        }
+        visit(cmd.body ?? []);
+      }
+    };
+    for (const [body] of this.parsed) visit(body);
+    return out;
+  }
+
+  /** Agenții marcați `👤(agent: …, main: true)`. Consola pornește cu primul. */
+  mainAgents(): Agent[] {
+    return [...this.agents.values()].filter(
+      (a) => getAttr(a.cmd, "main") === true,
+    );
+  }
+
   rolesOf(agent: Agent): Command[] {
     return this.roles.get(agent.key) ?? [];
   }

@@ -209,6 +209,10 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
     aliases: ["memorie"],
     doc: "foaia e rădăcina memoriei pe termen lung",
   },
+  main: {
+    aliases: ["principal"],
+    doc: "habitatul sau agentul cu care pornește consola (altfel, primul găsit)",
+  },
   prefix: { aliases: [], doc: "prefixul id-urilor din memorie" },
   digests: {
     aliases: ["rezumate"],
@@ -269,6 +273,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
     attrs: [
       a("paper", "text"),
       a("memory", "bool"),
+      a("main", "bool", { doc: "habitatul cu care pornește consola" }),
       a("prefix", "text"),
       a("habitat", "ref"),
       a("chapter", "text"),
@@ -305,6 +310,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
       a("model", "text"),
       a("temperature", "number"),
       a("journal", "bool"),
+      a("main", "bool", { doc: "agentul cu care pornește consola" }),
       a("type", "ref", { doc: "tipul lui 🧱: primește câmpurile lui" }),
     ],
   },

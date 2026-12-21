@@ -275,6 +275,7 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | `status` | `stare` | starea descrisă |
 | `semantic` | `sens`, `dupa_sens` | caută după sens, nu după cuvinte |
 | `memory` | `memorie` | foaia e rădăcina memoriei pe termen lung |
+| `main` | `principal` | habitatul sau agentul cu care pornește consola (altfel, primul găsit) |
 | `digests` | `rezumate` | grupul ține rezumatele conversațiilor |
 | `group` | `grup` | grupul de memorie al amintirii |
 | `tags` | `etichete` | etichetele unei amintiri |
@@ -1909,7 +1910,11 @@ ce îi scrii. După fiecare pas, pornește `genesis` în dosar (sau `/reload`, d
 ```
 
 Ce nu e legat de aici nu există pentru GenesisAI, iar `/index` arată ce ai uitat să legi. La
-pornire, activ e primul agent care răspunde la mesaje.
+pornire, consola alege habitatul și agentul marcate `main: true` (sau `principal: true`); fără
+ele, primul habitat și primul agent care răspunde la mesaje. Habitatul se marchează pe linia
+care îl importă, `📄(paper: "Studiu", file: "…", main: true)`, sau pe `📄`-ul lui; agentul, pe
+fișa lui, `👤(agent: "Cypher", id: @…, main: true)`. Doi principali de același fel sunt un
+avertisment: câștigă primul.
 
 ### Pasul 2. O temă și conceptele ei
 
