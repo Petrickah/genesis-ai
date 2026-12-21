@@ -29,6 +29,7 @@ import {
   type DiceRule,
   type RngState,
 } from "./dice.ts";
+import { camelName } from "./code.ts";
 import { withParams, type FunctionSpec } from "./language.ts";
 import {
   facetName,
@@ -42,6 +43,7 @@ import {
 } from "./members.ts";
 import { write } from "./write.ts";
 import type { ChatMessage, Composer, LlmProvider } from "./llm.ts";
+import type { AnyFacet, FacetHandle, OpContextApi, Status } from "./api.ts";
 import {
   facetText,
   buildPrompt,
@@ -77,7 +79,7 @@ import {
   type Workspace,
 } from "./workspace.ts";
 
-export type Status = "success" | "failure";
+export type { Status } from "./api.ts";
 
 /** Un mesaj `💬` rostit în timpul unei rulări. */
 export interface Message {
@@ -112,89 +114,10 @@ export interface RunResult {
   scene?: string;
 }
 
-/** Ce primește o operație `🧬` scrisă în TypeScript (`ops/<nume>.ts`). */
-export interface OpContext {
-  /** Cheia agentului care rulează operația (sau a 📄-ului, în afara unui agent). */
-  self: string | null;
-  workspace: Workspace;
-  get(key: string, owner?: string): StateValue | undefined;
-  /** Schimbă o variabilă `📌` (implicit a lui `self`). */
-  set(key: string, value: StateValue, owner?: string): Promise<void>;
-  /**
-   * Aduce o intrare în contextul mesajelor următoare. `@SCENE` aduce scena,
-   * `@JOURNAL` ultimele `limit` intrări din jurnalul sesiunii.
-   */
-  recall(id: string, limit?: number): boolean;
-  /** Id-urile intrărilor pe care glosarul le găsește în text (opțional, doar din `scope`). */
-  find(text: string, scope?: string): string[];
-  /**
-   * Judecă după sens, ca `≈`, într-un singur apel la clasificator: cât de mult e
-   * textul despre fiecare descriere. Dacă clasificatorul nu răspunde, toate scorurile sunt 0.
-   */
-  judge(
-    text: string,
-    descriptions: string[],
-    mode?: "route" | "recall",
-  ): Promise<Match[]>;
-  /** `📡`: câmpurile din `payload` devin `@EVENT::@CHEIE` și `Date.event.cheie`. */
-  emit(
-    event: string,
-    listener?: string,
-    payload?: Record<string, StateValue>,
-  ): Promise<void>;
-  /**
-   * Ca `emit`, dar biletele (`💬(type: "Note")`) scrise ca răspuns le primește operația,
-   * nu destinatarul lor: nu se mai afișează și nu intră în `Date.notes`.
-   */
-  ask(
-    event: string,
-    listener?: string,
-    payload?: Record<string, StateValue>,
-  ): Promise<{ from: string; text: string }[]>;
-  /** Un mesaj către utilizator, cu textul exact (fără LLM), din partea operației. */
-  say(text: string): void;
-  /** Mesajul curent (`@INPUT`). */
-  input: string;
-  /** Ultimele `n` intrări din jurnalul capitolului curent, ca text. */
-  recent(n: number): string[];
-  /** Atributul operației, neevaluat (de ex. lanțul `@X::@CÂMP` din `target:`). */
-  expr(key: string): Expr | undefined;
-  /**
-   * Aduce în context doar un membru (`@X::@CÂMP`, vezi members.ts): un câmp, o coloană
-   * sau o fațetă, cu titlul intrării în față. `false` dacă membrul nu există.
-   */
-  recallMember(ref: string[]): boolean;
-  /** LLM-ul runtime-ului și modelul implicit (pentru operațiile care îl cheamă singure). */
-  llm: LlmProvider;
-  model: string;
-  log(text: string): void;
-  /** Tura (`@TURN`). */
-  turn: number;
-  /** Aruncă zaruri (notația generică), ca `roll()`: în trace, în jurnal și în fapte. */
-  roll(notation: string, label?: string): number | undefined;
-  /** O față a unui zar, din generatorul cu seed (fără să apară ca aruncare). */
-  die(sides: number): number;
-  /** O fațetă, după lanț (`@X::@UTILITY`): atributele, datele și starea ei. */
-  facet(ref: string): FacetHandle | undefined;
-  /** Un fapt pentru LLM, în `Date.mechanics` (ca o aruncare sau o schimbare). */
-  mechanic(text: string): void;
-}
+/** Ce primește o operație `🧬` scrisă în TypeScript (`ops/<nume>.ts`); vezi api.ts. */
+export type OpContext = OpContextApi<Workspace, LlmProvider, Expr>;
 
-/** O fațetă, cum o primește codul ei (`run(ctx, facet)`). */
-export interface FacetHandle {
-  /** Numele, ca după `::@` (`UTILITY`). */
-  name: string;
-  emoji: string;
-  /** Atributele, evaluate (după numele canonic). */
-  args: Record<string, StateValue>;
-  /** Lista dintre `[ ]`. */
-  data: StateValue[];
-  /** Cheia stării ei (`X::UTILITY`), dacă e într-o intrare cu id. */
-  owner: string | undefined;
-  /** Un câmp de stare (din schema ei: `📌` în 🧱 facet:). */
-  get(key: string): StateValue | undefined;
-  set(key: string, value: StateValue): Promise<void>;
-}
+export type { FacetHandle } from "./api.ts";
 
 export type OpHandler = (
   ctx: OpContext,
@@ -1923,7 +1846,10 @@ export class Runtime {
       this.log(ctx, `🧬 ${name} (fără handler: pas narativ)`);
       return "success";
     }
-    const status = (await handler(this.opContext(ctx, cmd), args)) ?? "success";
+    // din cod vine orice: doar "failure" și false sunt eșec (api.ts, StepResult)
+    const out: unknown = await handler(this.opContext(ctx, cmd), args);
+    const status: Status =
+      out === false || out === "failure" ? "failure" : "success";
     // `optional: true`: un pas care n-a găsit nimic nu oprește ramura
     const optional = truthy(args.optional) && status === "failure";
     // un lanț (`@X::@Y`) se arată ca atare, nu valoarea la care duce
@@ -2397,11 +2323,25 @@ export class Runtime {
     const field = (key: string) =>
       schema?.fields.find((f) => memberKey(f.name) === memberKey(key))?.name ??
       key;
+    // fațetele cu schemă din corp, după numele schemei (camelCase), cu starea lor
+    const facets: Record<string, FacetHandle> = {};
+    for (const child of commandsOf(cmd.body ?? [])) {
+      const own = this.ws.language.facet(child.emoji);
+      const key = own && camelName(own.name);
+      if (!key || key in facets) continue;
+      const name = facetName(child, this.ws.language);
+      facets[key] = this.facetHandle(
+        child,
+        owner && name ? `${owner}::${name}` : undefined,
+        ctx,
+      );
+    }
     return {
       name: facetName(cmd, this.ws.language) ?? "",
       emoji: cmd.emoji,
-      args,
+      args: args as AnyFacet["args"],
       data: (cmd.data ?? []).map((v) => this.evaluate(v, ctx) ?? ""),
+      facets: facets as AnyFacet["facets"] as FacetHandle["facets"],
       owner,
       get: (key: string): StateValue | undefined =>
         owner ? this.state.get(owner)?.get(field(key)) : undefined,

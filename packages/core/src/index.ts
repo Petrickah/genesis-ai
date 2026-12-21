@@ -59,6 +59,19 @@ export * from "./gather.ts";
 export * from "./llm.ts";
 export * from "./scene.ts";
 export * from "./song.ts";
+export * from "./prelude.ts";
+export type {
+  AnyFacet,
+  DiceCode,
+  DiceResult as CodeDiceResult,
+  FacetCode,
+  FacetRun,
+  FacetShape,
+  FacetView,
+  FunctionCode,
+  OpCode,
+  OpContextApi,
+} from "./api.ts";
 export {
   buildPrompt,
   INTERNAL_NAMES,

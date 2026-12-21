@@ -1226,9 +1226,10 @@ Exportul e o funcție sau un obiect `{ run, check, text }`:
 | `op:` | `(ctx, atribute)`, ca `ops/<nume>.ts` | `"success"` sau `"failure"` |
 | `facet:` | `(ctx, facet)`, la `➡️ @X::@UTILITY` | `"success"` sau `"failure"` |
 
-- **`➡️ @X::@UTILITY`** rulează nodul fațetei, ca pe un fragment. O excepție sau `"failure"`
-  face pasul să eșueze, cu motivul în `/trace`. `facet` are `name`, `emoji`, `args` (atributele
-  evaluate), `data` (lista), `owner` și `get`/`set` pentru starea ei.
+- **`➡️ @X::@UTILITY`** rulează nodul fațetei, ca pe un fragment. O excepție, `"failure"` sau
+  `false` face pasul să eșueze, cu motivul în `/trace`. `facet` are `name`, `emoji`, `args`
+  (atributele evaluate), `data` (lista), `facets` (fațetele cu schemă din corpul ei, după numele
+  schemei în camelCase), `owner` și `get`/`set` pentru starea ei.
 - **`check(facet)`** rulează la `genesis check` pe fiecare fațetă de felul ei. Un text (sau o
   listă de texte) devine eroare la poziția fațetei.
 - **`text(facet)`** schimbă felul în care fațeta apare în prompt.
@@ -1241,6 +1242,65 @@ un `.ts` stă doar pe un `🧱`. `genesis check` și consola încarcă și codul
 sintaxă apare ca `reguli.ts:1: nu se încarcă`. Un fișier schimbat se reîncarcă la `/reload`.
 **Codul rulează cu drepturile tale**, ca orice script. Editorul nu îl rulează, doar îi verifică
 exporturile, deci deschide în consolă doar workspace-uri în care ai încredere.
+
+#### Tipurile: `genesis types` și `genesis.d.ts`
+
+TypeScript te ține de mână doar dacă știe forma lucrurilor. `genesis types` (în consolă,
+`/types`) scrie în rădăcina workspace-ului `genesis.d.ts`, cu două părți:
+
+- **API-ul GenesisAI**, același pe care îl folosește runtime-ul: `OpContext` (ce e în `ctx`),
+  `FacetView` (ce primesc `check` și `text`), `FacetHandle` (ce primește `run`), `StateValue`,
+  `DiceResult`;
+- **forma schemelor tale**: pentru fiecare `🧱(facet:)`, atributele din `📥` (cu `doc:` ca
+  documentație, cu valorile din `🔹` ca variante, obligatorii fără `?`), lista dintre `[ ]` și
+  fațetele declarate în corpul schemei; pentru `🧱(function:)` și `🧱(dice:)`, parametrii în
+  ordine; pentru `🧱(op:)`, atributele.
+
+```kn
+🧱(facet: "Frontmatter", emoji: "⚙️", file: "frontmatter.ts") {
+    📥(param: "title", type: "text", required: true, doc: "Titlul documentului asociat.")
+    🧱(facet: "Security", emoji: "🛡️") {
+        📥(param: "security", type: "text", required: true) {
+            🔹(key: "common", doc: "Comun")
+            🔹(key: "omega", doc: "Omega")
+        }
+        📥(data: "ref", doc: "Cine guvernează fișierul?")
+    }
+}
+```
+
+```ts
+// frontmatter.ts
+import type { Facet } from "./genesis.d.ts";
+
+export const frontmatter: Facet<"Frontmatter"> = {
+  check(f) {
+    const security = f.facets.security; // fațeta 🛡️ din corpul lui ⚙️
+    if (security?.args.security === "omega" && !security.data.length)
+      return "un document omega are nevoie de cine îl guvernează";
+  },
+  text(f) {
+    return `Document „${f.args.title}”, securitate ${f.facets.security?.args.security ?? "—"}.`;
+  },
+};
+```
+
+Editorul știe acum ce e `f.args.title` și ce valori are `security`, iar o greșeală
+(`f.args.titlu`, `=== "secret"`) e subliniată înainte să rulezi ceva. Helperii: `Facet<"Nume">`,
+`Fn<"nume">` (funcții), `Die<"nume">` (zaruri), `Op<"NUME">` (operații cu schemă) și `OpCode`
+(orice operație, de ex. `ops/<nume>.ts`).
+
+- `import type` dispare la rulare: Node nu are nevoie de fișier, doar editorul.
+- Fără `strict: true` pe schemă, valorile din `🔹` sunt sugestii (`"common" | "omega" | (string &
+  {})`): editorul le propune, dar orice text trece; cu `strict`, doar ele.
+- `genesis check` spune când `genesis.d.ts` a rămas în urmă față de schemele tale (sau de o
+  versiune nouă de GenesisAI) și când lipsește, dacă workspace-ul are cod. Fișierul se rescrie
+  mereu întreg: nu-l edita.
+- Cheile se văd în cod cu numele lor canonic, ca în KN: un parametru numit ca un alias al
+  limbajului își schimbă numele (`date` devine `data`, lista dintre `[ ]`). Încărcarea avertizează;
+  alege un nume care nu e cheie de limbaj.
+- Exemple: `docs/ttrpg/reguli.ts` (o funcție și o fațetă cu `run`, `check`, `text`) și
+  `docs/examples/ops/sign_treaty.ts` (o operație).
 
 ## 6. Workspace, habitate și fișiere markdown
 
@@ -1723,11 +1783,15 @@ model de muzică îl cântă:
 
 ```ts
 // workspace/ops/sign_treaty.ts
-export default async function (ctx, args) {
-  await ctx.set("TREATY", args.data);
-  ctx.log(`Tratat semnat cu ${args.target}`);
+import type { OpCode } from "../genesis.d.ts"; // genesis types (§5, „Tipurile”)
+
+const signTreaty: OpCode = async (ctx, args) => {
+  await ctx.set("TREATY", args.data ?? "");
+  ctx.log(`Tratat semnat cu ${String(args.target)}`);
   return "success";
-}
+};
+
+export default signTreaty;
 ```
 
 `ctx` mai are: `get`, `recall`, `find`, `judge` (ca `≈`), `emit(event, listener, câmpuri)`,

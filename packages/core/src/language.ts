@@ -387,6 +387,19 @@ export class Language {
         continue;
       }
       const name = canonicalKey(param);
+      // un nume care e alias al unei chei de limbaj își schimbă numele peste tot
+      // (`date` → `data`, lista dintre [ ]): în KN, în prompt și în codul .ts
+      const plainName = param
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .toLowerCase();
+      if (name !== plainName)
+        this.problem(
+          p,
+          `«${param}» e un alt nume al cheii de limbaj «${name}»: parametrul se va numi «${name}» peste tot (în KN și în cod); alege un nume care nu e cheie de limbaj`,
+          param,
+          "warning",
+        );
       if (attrs.some((x) => x.name === name)) {
         this.problem(
           p,

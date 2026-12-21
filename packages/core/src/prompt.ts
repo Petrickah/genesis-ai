@@ -324,7 +324,7 @@ function schemaText(cmd: Command, f: FacetSchema, ws?: Workspace): string {
   const custom = f.file && ws?.modules.hooks(f.file, f.name)?.text;
   if (custom) {
     try {
-      const out = custom(facetView(cmd));
+      const out = custom(facetView(cmd, ws.language));
       if (typeof out === "string" && out.trim()) return out.trim();
     } catch {
       // un text greșit nu oprește promptul: rămâne forma din schemă

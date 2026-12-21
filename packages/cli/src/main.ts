@@ -22,6 +22,7 @@ import {
   similarPairs,
   isWorkspace,
   loadWorkspace,
+  writeWorkspaceTypes,
   readIgnore,
 } from "@genesis/core";
 import pkg from "../package.json" with { type: "json" };
@@ -54,6 +55,8 @@ const USAGE = `Folosire:
   genesis [-w <dosar>]     consola, în workspace-ul găsit (vezi mai jos)
   genesis init             face un workspace în dosarul curent, din exemple
   genesis home [dosar]     arată sau alege workspace-ul „acasă”
+  genesis types [dosar]    scrie genesis.d.ts: tipurile pentru codul .ts al workspace-ului
+                           (ce primesc fațetele, funcțiile, zarurile și operațiile din 🧱)
   genesis check [cale]     verifică programele, fără LLM (un fișier .kn sau un workspace);
                            --hints arată și sugestiile (aliasuri românești ale cheilor)
   genesis split <cale…>    din notițe .md (fișiere sau dosare) face schelete .kn alături,
@@ -126,6 +129,33 @@ async function main(argv: string[]): Promise<void> {
     }
     console.log(
       `Acasă: ${writeHome(root)} ${chalk.dim(`(în ${configFile()})`)}`,
+    );
+    return;
+  }
+
+  if (command === "types") {
+    const root = locate(arg ? resolve(cwd, arg) : cwd, values.workspace)?.root;
+    if (!root) {
+      console.log(
+        chalk.red("Nu găsesc un workspace (index.kn) aici sau mai sus."),
+      );
+      process.exitCode = 2;
+      return;
+    }
+    const ws = await loadWorkspace(root);
+    const file = await writeWorkspaceTypes(ws);
+    if (!file) {
+      console.log(
+        chalk.red("Tipurile nu se pot genera din această instalare."),
+      );
+      process.exitCode = 1;
+      return;
+    }
+    console.log(
+      `${chalk.green("✓")} ${file} ${chalk.dim(`(${ws.language.facets.size} fațete, ${ws.language.functions.size} funcții și zaruri, ${ws.language.ops.size} operații)`)}`,
+    );
+    console.log(
+      chalk.dim('  În .ts: import type { Facet } from "./genesis.d.ts";'),
     );
     return;
   }

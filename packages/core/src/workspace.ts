@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import {
@@ -19,7 +19,10 @@ import {
 import { Agent } from "./agent.ts";
 import { parseFrontmatter } from "./frontmatter.ts";
 import { findSection, withoutRanges } from "./sections.ts";
+import type { FacetView, StateValue } from "./api.ts";
+import { TYPES_FILE, workspaceTypes } from "./prelude.ts";
 import {
+  camelName,
   canRunTypeScript,
   CodeCache,
   exportNames as exportNameList,
@@ -31,6 +34,7 @@ import { checkNotation } from "./dice.ts";
 import { declarationsOf, isTemplate, parentsOf, sourcesOf } from "./inherit.ts";
 import { fitsAttrType, Language, literalType } from "./language.ts";
 import {
+  facetName,
   duplicateFacets,
   FIELD_TYPES,
   fieldsOf,
@@ -363,6 +367,7 @@ export class Workspace {
     for (const [body, file] of ws.parsed) ws.lintFile(body, file);
     ws.checkExports();
     if (options.code) await ws.runChecks();
+    ws.checkTypesFile();
     for (const [cmd, key] of ws.pendingActors) {
       if (!ws.agents.has(key))
         ws.report(
@@ -1038,6 +1043,35 @@ export class Workspace {
     }
   }
 
+  /**
+   * `genesis.d.ts` (prelude.ts): când a rămas în urmă față de schemele `🧱`, un avertisment;
+   * când lipsește, dar workspace-ul are cod `.ts`, o sugestie.
+   */
+  private checkTypesFile(): void {
+    const file = join(this.root, TYPES_FILE);
+    const exists = existsSync(file);
+    const lang = this.language;
+    const hasCode =
+      [
+        ...lang.facets.values(),
+        ...lang.functions.values(),
+        ...lang.ops.values(),
+      ].some((s) => s.file) || existsSync(join(this.root, "ops"));
+    if (!exists && !hasCode) return;
+    const text = workspaceTypes(lang);
+    if (text === undefined) return;
+    if (!exists)
+      this.report(
+        `${TYPES_FILE}: lipsește; \`genesis types\` (sau /types) scrie tipurile pentru codul .ts: ce primesc fațetele, funcțiile și operațiile`,
+        "hint",
+      );
+    else if (readFileSync(file, "utf8") !== text)
+      this.report(
+        `${TYPES_FILE}:1: a rămas în urmă față de schemele 🧱 sau de GenesisAI; rescrie-l cu \`genesis types\` (sau /types)`,
+        "warning",
+      );
+  }
+
   /** Fișierele `.ts` ale schemelor. */
   codeFiles(): string[] {
     const lang = this.language;
@@ -1107,7 +1141,7 @@ export class Workspace {
         if (check && !cmd.step) {
           let found: unknown;
           try {
-            found = check(facetView(cmd));
+            found = check(facetView(cmd, this.language));
           } catch (err) {
             found = `check a eșuat: ${(err as Error).message}`;
           }
@@ -1890,29 +1924,37 @@ function exportList(name: string): string {
 }
 
 /**
- * O fațetă, cum o vede codul ei: atributele (referințele ca `@ID`), datele și locul.
- * La rulare, `run` primește în plus starea (vezi runtime.ts).
+ * O fațetă, cum o văd `check` și `text` (api.ts, `FacetView`): atributele (referințele ca
+ * `@ID`), datele, locul și fațetele cu schemă din corpul ei. La rulare, `run` primește în
+ * plus starea (vezi runtime.ts).
  */
-export function facetView(cmd: Command): {
-  emoji: string;
-  args: Record<string, Value | undefined>;
-  data: Value[];
-  line: number | undefined;
-} {
-  const args: Record<string, Value | undefined> = {};
-  for (const a of cmd.attrs ?? []) {
-    const v = a.value;
-    args[canonicalKey(a.key)] = isRef(v)
+export function facetView(cmd: Command, lang?: Language): FacetView {
+  const plainValue = (v: Value): StateValue | undefined =>
+    isRef(v)
       ? `@${v.ref.join("::@")}`
-      : typeof v === "object"
-        ? undefined
-        : v;
+      : Array.isArray(v)
+        ? v.map((x) => plainValue(x as Value) ?? "")
+        : typeof v === "object" && v !== null
+          ? undefined
+          : (v as StateValue);
+  const args: Record<string, StateValue | undefined> = {};
+  for (const a of cmd.attrs ?? []) {
+    const v = plainValue(a.value as Value);
+    if (v !== undefined) args[canonicalKey(a.key)] = v;
+  }
+  const facets: Record<string, FacetView> = {};
+  for (const child of commandsOf(cmd.body ?? [])) {
+    const schema = lang?.facet(child.emoji);
+    const key = schema && camelName(schema.name);
+    if (key && !(key in facets)) facets[key] = facetView(child, lang);
   }
   return {
     emoji: cmd.emoji,
+    name: facetName(cmd, lang) ?? "",
     args,
-    data: (cmd.data ?? []).map((v) => (isRef(v) ? `@${v.ref.join("::@")}` : v)),
-    line: cmd.span?.line,
+    data: (cmd.data ?? []).map((v) => plainValue(v as Value) ?? ""),
+    ...(cmd.span?.line !== undefined && { line: cmd.span.line }),
+    facets: facets as FacetView["facets"],
   };
 }
 

@@ -6,20 +6,24 @@
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-/** Numele sub care se caută exportul unei scheme: exact, camelCase, apoi `default`. */
-export function exportNames(name: string): string[] {
-  const words = name
+/** Un nume în camelCase, fără diacritice: „Scut Pragmatic” → `scutPragmatic`. */
+export function camelName(name: string): string {
+  return name
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
-  const camel = words
+    .filter(Boolean)
     .map((w, i) =>
       i === 0
         ? w.toLowerCase()
         : w[0]!.toUpperCase() + w.slice(1).toLowerCase(),
     )
     .join("");
+}
+
+/** Numele sub care se caută exportul unei scheme: exact, camelCase, apoi `default`. */
+export function exportNames(name: string): string[] {
+  const camel = camelName(name);
   const exact = /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(name) ? [name] : [];
   return [...new Set([...exact, camel, "default"])].filter(Boolean);
 }

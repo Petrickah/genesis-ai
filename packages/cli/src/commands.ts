@@ -40,6 +40,7 @@ import {
   triage,
   type PromptRecord,
   type UsageMeter,
+  writeWorkspaceTypes,
 } from "@genesis/core";
 import { listSongs, play, stop } from "./player.ts";
 import { showResult, type Session } from "./repl.ts";
@@ -790,6 +791,22 @@ export const commands: Record<string, Command> = {
       } catch (err) {
         out(chalk.red(errorText(err)));
       }
+    },
+  },
+
+  types: {
+    usage: "/types",
+    description:
+      "Scrie genesis.d.ts în workspace: tipurile pentru codul .ts (ce primesc fațetele, funcțiile, zarurile și operațiile din 🧱)",
+    async run(session) {
+      const file = await writeWorkspaceTypes(session.ws);
+      if (!file)
+        return out(
+          chalk.red("Tipurile nu se pot genera din această instalare."),
+        );
+      out(
+        `  ${chalk.green("✓")} ${session.ws.rel(file)} ${chalk.dim('· în .ts: import type { Facet } from "./genesis.d.ts"')}`,
+      );
     },
   },
 

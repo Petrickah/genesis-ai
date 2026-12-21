@@ -155,6 +155,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `/trace`                                                            | arată drumul prin behavior tree                                                                                                     |
 | `/prompt`                                                           | ce s-a trimis la LLM ultima dată                                                                                                    |
 | `/cost [reset]`                                                     | ce a consumat sesiunea: apeluri, tokeni și cost, pe scop (agent, bilet, triere…) și model                                           |
+| `/types`                                                            | scrie `genesis.d.ts`: tipurile pentru codul `.ts` al workspace-ului (ce primesc fațetele, funcțiile, operațiile)                    |
 | `/music [n \| stop]`                                                | cântecele din `music/`; `/music 1` îl cântă pe cel mai nou, `/music stop` oprește playerul                                          |
 | `/dry <mesaj>`, `/dry run <@id>`                                    | simulează fără LLM: drumul, ce s-ar schimba, promptul fiecărui agent                                                                |
 | `/explică <nume\|@id>`                                              | cum e alcătuit un agent, fără să ruleze: fișa (proprie sau din template), ce ignoră moștenirea, ramurile, /run                      |
