@@ -112,7 +112,7 @@ describe("un concept își aduce tabelele", () => {
 
   it("RECALL pe un concept aduce și tabelul din el", async () => {
     const { system } = await prompt();
-    const data = system.slice(system.indexOf("Date:"));
+    const data = system.slice(system.indexOf("Ce știi pentru mesajul acesta"));
     assert.match(
       data,
       /Porțile Krakoa\.[\s\S]*Destinații: Arakko: Prin poarta roșie\./,
@@ -132,9 +132,9 @@ describe("biblioteca agentului: un ➡️ 📄 cu un singur agent", () => {
       system,
       /Biblioteca ta \(Cerebro\):\nȘtii despre „Limite”: Nu citește mințile fără acord\.\nȘtii tabelul „Frecvențe”: Alpha: Prima bandă\./,
     );
-    const data = system.slice(system.indexOf("Date:"));
-    assert.match(data, /KRK_CON_PORTI/);
-    assert.doesNotMatch(data, /KRK_CON_LIMITE/);
+    const data = system.slice(system.indexOf("Ce știi pentru mesajul acesta"));
+    assert.match(data, /\n## Porțile\n/);
+    assert.doesNotMatch(data, /## Limite/);
   });
 
   it("cu semantic: true, intră doar ce e despre mesaj", async () => {
@@ -143,7 +143,7 @@ describe("biblioteca agentului: un ➡️ 📄 cu un singur agent", () => {
       r.trace.some((t) => /📚 biblioteca lui Cerebro, după sens/.test(t)),
     );
     assert.doesNotMatch(system, /Biblioteca ta/);
-    assert.match(system, /KRK_TAB_FRECVENTE/);
+    assert.match(system, /\n## Frecvențe\nAlpha: Prima bandă\./);
   });
 
   it("un program cu doi agenți (o scenă) nu e biblioteca nimănui", async () => {
@@ -162,5 +162,71 @@ describe("biblioteca agentului: un ➡️ 📄 cu un singur agent", () => {
       state: {},
     });
     assert.doesNotMatch(prompt, /Biblioteca ta/);
+  });
+});
+
+describe("prompt: false — date de execuție, nu cunoaștere", () => {
+  const ROUTING = `🗂️(table: "Rutare", id: @KRK_TAB_RUTARE, prompt: false) {
+                🔹(key: @KRK_AGT_CEREBRO, signal: "minte|semnal", reply: "Caută mutantul.")
+            }`;
+
+  async function run(recall: string) {
+    const agent = AGENT.replace(
+      /🗂️\(table: "Abilități"/,
+      `🧠(concept: "Protocol", id: @KRK_CON_PROTOCOL) {
+                📝[ "Cum lucrează Cerebro." ]
+                ${ROUTING}
+                🗂️(table: "Abilități"`,
+    )
+      .replace(/(Scanează planeta\."\)\n\s*\})/, "$1\n            }")
+      .replace(
+        '🧬(op: "RECALL", target: @KRK_CON_LIMITE)',
+        `🧬(op: "RECALL", target: ${recall})`,
+      );
+    const { ws, system } = await prompt(false, "salut", agent);
+    return { ws, system };
+  }
+
+  it("nu intră în fișă și nici cu conceptul care îl conține", async () => {
+    const { system } = await run("@KRK_CON_PROTOCOL");
+    assert.match(system, /Știi despre „Protocol”/);
+    assert.doesNotMatch(system, /Rutare|minte\|semnal/);
+  });
+
+  it("un RECALL pe el îl aduce; mai multe coloane: o listă, cu numele agentului", async () => {
+    const { system } = await run("@KRK_TAB_RUTARE");
+    assert.match(
+      system,
+      /\n## Rutare\n- Cerebro: signal: minte\|semnal; reply: Caută mutantul\./,
+    );
+    assert.doesNotMatch(system, /KRK_AGT_CEREBRO/);
+  });
+
+  it("nu e în biblioteca agentului", async () => {
+    const ws = await loadWorkspace(
+      workspace(
+        `${AGENT}\n${LIBRARY}\n    🧠(concept: "Intern", id: @KRK_CON_INTERN, prompt: false) { 📝[ "Doar pentru rutare." ] }`,
+      ),
+    );
+    assert.deepEqual(
+      ws.libraryOf(ws.findAgent("Cerebro")!)!.entries.map((e) => e.id),
+      ["KRK_CON_LIMITE", "KRK_TAB_FRECVENTE"],
+    );
+  });
+});
+
+describe("➡️ în fața unei reguli", () => {
+  it("➡️ 🔀(on: …) în corpul agentului: avertisment, fiindcă e un pas", async () => {
+    const ws = await loadWorkspace(
+      workspace(
+        `${AGENT.replace('🔀(on: "INPUT")', '➡️ 🔀(on: "INPUT")')}\n${LIBRARY}`,
+      ),
+    );
+    assert.deepEqual(
+      ws.problems.map((p) => p.replace(/^[^:]+:\d+: /, "")),
+      [
+        '➡️ 🔀(on: "INPUT") e un pas, nu o regulă: fără ➡️, Cerebro reacționează la INPUT',
+      ],
+    );
   });
 });

@@ -31,7 +31,13 @@ import {
   scanExports,
 } from "./code.ts";
 import { checkNotation } from "./dice.ts";
-import { declarationsOf, isTemplate, parentsOf, sourcesOf } from "./inherit.ts";
+import {
+  declarationsOf,
+  isHidden,
+  isTemplate,
+  parentsOf,
+  sourcesOf,
+} from "./inherit.ts";
 import { fitsAttrType, Language, literalType } from "./language.ts";
 import {
   facetName,
@@ -822,6 +828,18 @@ export class Workspace {
           );
         continue;
       }
+      // în corpul unui agent, ➡️ 🔀(on: "INPUT") e un pas, nu o regulă: agentul n-ar
+      // mai reacționa la mesaje (într-un program chemat, e doar un pas)
+      if (node.kind === "command" && this.agentOf(node))
+        for (const rule of commandsOf(this.children(node))) {
+          const on = rule.emoji === E.select && getAttr(rule, "on");
+          if (rule.step && on !== undefined && on !== false)
+            this.report(
+              `${this.rel(this.fileOf(rule))}:${rule.span?.line ?? "?"}: ➡️ 🔀(on: ${JSON.stringify(on)}) e un pas, nu o regulă: fără ➡️, ${this.agentOf(node)!.name} reacționează la ${String(on)}`,
+              "warning",
+              { token: "🔀" },
+            );
+        }
       this.checkEmptyCalls(this.children(node), this.rel(this.fileOf(node)));
     }
   }
@@ -946,7 +964,8 @@ export class Workspace {
         e.parent === paper &&
         e.cmd.emoji !== E.agent &&
         e.cmd.emoji !== E.paper &&
-        !isTemplate(e.cmd),
+        !isTemplate(e.cmd) &&
+        !isHidden(e.cmd),
     );
     return {
       paper,

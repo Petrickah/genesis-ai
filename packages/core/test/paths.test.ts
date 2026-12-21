@@ -183,8 +183,8 @@ describe("promptul: nume, nu id-uri", () => {
     const system = requests.at(-1)!.messages[0]!.content;
     assert.match(system, /Date: Kurt\./);
     assert.doesNotMatch(system, /KRK AGT KURT/);
-    assert.match(system, /"title":"Reguli"/);
-    assert.doesNotMatch(system, /"title":"#Reguli"/);
+    assert.match(system, /\n## Reguli\nNicio telepatie/);
+    assert.doesNotMatch(system, /## #Reguli/);
   });
 });
 

@@ -174,15 +174,15 @@ describe("runtime: Cypher în consolă", () => {
         t.includes("în context: @KRK_CON_KRAKOA, @KRK_FRG_HOX01"),
       ),
     );
-    const data = r.prompts[0]!.messages[0]!.content.split("Date:\n")[1]!;
-    const context = (
-      JSON.parse(data) as { context: { id: string; text: string }[] }
-    ).context;
+    const system = r.prompts[0]!.messages[0]!.content;
+    const known = system.slice(system.indexOf("Ce știi pentru mesajul acesta"));
+    // o secțiune pe intrare, cu titlul ei (nu id-ul), apoi textul: întâi KN, apoi .md
     assert.deepEqual(
-      context.map((c) => c.id),
-      ["KRK_CON_KRAKOA", "KRK_FRG_HOX01"],
+      [...known.matchAll(/^## (.+)$/gm)].map((m) => m[1]),
+      ["Krakoa", "House of X #1 — conspect"],
     );
-    assert.match(context[0]!.text, /insulă-mutant vie/); // conținutul .md
+    assert.match(known, /## Krakoa\n[^#]*insulă-mutant vie/); // conținutul .md
+    assert.doesNotMatch(known, /KRK_CON_KRAKOA/);
   });
 
   it("fără habitat activ, @HABITAT nu se potrivește", async () => {
@@ -1546,7 +1546,7 @@ describe("constructorul de prompt", () => {
       context: [ws.entities.get("KRK_FRG_DRUG")!],
       state: rt.stateOf(magneto.key),
     });
-    const [identity, msg, data] = prompt.split("\n\n");
+    const [identity, msg, known, drug] = prompt.split("\n\n");
     assert.equal(
       identity,
       [
@@ -1568,8 +1568,10 @@ describe("constructorul de prompt", () => {
         "Instrucțiune: Deschide negocierea.",
       ].join("\n"),
     );
-    assert.match(data!, /^Date:\n\{"context":\[\{"id":"KRK_FRG_DRUG"/);
-    assert.doesNotMatch(prompt, /[➡📌🔀⚓]|@KRK|#/u);
+    assert.match(known!, /^Ce știi pentru mesajul acesta/);
+    assert.match(drug!, /^## The Flower Drugs Offer\n1\. Prelungirea/);
+    // secțiunile de cunoștințe sunt titluri markdown, nu sintaxă KN
+    assert.doesNotMatch(prompt.replace(/^## /gm, ""), /[➡📌🔀⚓]|@KRK|#/u);
   });
 
   it("moștenirea 🔗 aduce identitatea template-ului", async () => {

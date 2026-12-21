@@ -25,6 +25,11 @@ export function isTemplate(cmd: Command): boolean {
   return t !== undefined && t !== false;
 }
 
+/** `prompt: false`: date de execuție, care nu intră singure în prompt. */
+export function isHidden(cmd: Command): boolean {
+  return getAttr(cmd, "prompt") === false;
+}
+
 /** O regulă: `⚓️` cu `event:` sau `condition:` și `🔀` cu `on:`. */
 export function isRule(cmd: Command): boolean {
   if (cmd.emoji === E.anchor)

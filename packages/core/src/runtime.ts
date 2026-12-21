@@ -21,7 +21,7 @@ import {
   type Value,
 } from "@genesis/kn-dsl";
 import { Agent, isRule } from "./agent.ts";
-import { declarationsOf, isTemplate } from "./inherit.ts";
+import { declarationsOf, isHidden, isTemplate } from "./inherit.ts";
 import { carve } from "./carve.ts";
 import {
   Rng,
@@ -170,6 +170,13 @@ export const ops = new Map<string, OpHandler>([
   ["WRITE", write],
 ]);
 
+/** O intrare `prompt: false`, sau dinăuntrul uneia: căutarea după sens n-o aduce. */
+function hiddenWithin(e: Entity): boolean {
+  for (let x: Entity | null = e; x; x = x.parent)
+    if (isHidden(x.cmd)) return true;
+  return false;
+}
+
 /**
  * `RECALL` după sens: clasificatorul `≈` primește titlurile intrărilor din `from` (cu
  * cheile lor, dacă au) și spune care sunt despre text. Intră cele mai potrivite, cel
@@ -191,7 +198,8 @@ async function recallByMeaning(
         e.cmd.emoji === E.fragment ||
         e.cmd.emoji === E.table) &&
       !ws.agentOf(e.cmd) &&
-      !isTemplate(e.cmd),
+      !isTemplate(e.cmd) &&
+      !hiddenWithin(e),
   );
   if (!candidates.length) return "failure";
   const describe = (e: (typeof candidates)[number]) => {

@@ -585,7 +585,6 @@ export function createComposer(
  * când lipsește OPENROUTER_API_KEY și în teste.
  */
 interface MockData {
-  context?: unknown[];
   scene?: {
     beats: { n: number; kind: string; from?: string; text?: string }[];
   };
@@ -767,7 +766,10 @@ export class MockProvider implements LlmProvider {
         }));
       return JSON.stringify(verses);
     }
-    const context = parsed.context?.length ?? 0;
+    // cunoștințele: o secțiune „## Titlu” pe intrare (prompt.ts)
+    const start = system.indexOf("\nCe știi pentru mesajul acesta");
+    const known = start < 0 ? "" : system.slice(start).split("\n\nDate:\n")[0]!;
+    const context = known.match(/^## /gm)?.length ?? 0;
     return [
       `[mock · ${model}] ${lines[0] ?? ""}`,
       ...lines

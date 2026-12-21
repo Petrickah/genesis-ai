@@ -81,6 +81,10 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
     aliases: ["sablon"],
     doc: "un model: se moștenește (🔗 Inheritance), nu rulează și nu apare în căutări",
   },
+  prompt: {
+    aliases: [],
+    doc: "prompt: false: structura e pentru execuție, nu intră singură în prompt (doar printr-un RECALL pe ea)",
+  },
   player: {
     aliases: ["jucator"],
     doc: "un jucător: personajul unui om (fără LLM); @PLAYER e cel care scrie acum",
@@ -262,6 +266,9 @@ export const COMMON_ATTRS: readonly AttrSpec[] = [
   a("file", "text"),
   a("template", "bool", {
     doc: "un model: se moștenește, nu rulează și nu apare în căutări",
+  }),
+  a("prompt", "bool", {
+    doc: "false: date de execuție (rutare, reguli), nu intră în prompt decât printr-un RECALL explicit",
   }),
 ];
 
