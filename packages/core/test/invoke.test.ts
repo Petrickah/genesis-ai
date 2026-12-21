@@ -1,0 +1,116 @@
+// ➡️ @X face ce e X: un agent vorbește, un protocol sau un fragment rulează, iar o
+// cunoaștere (un 🧠 fără pași, un actor, o fișă) intră în context, ca un RECALL.
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { loadWorkspace, MockProvider, Runtime } from "../src/index.ts";
+
+const SOURCE = `📄(paper: "Krakoa", id: @KRK_PAP_KRAKOA) {
+    👤(actor: "Kurt", id: @KRK_ACT_KURT) {
+        📝[ "Se teleportează între porțile Krakoa." ]
+    }
+    🧠(concept: "Cerebro", id: @KRK_CON_CEREBRO) {
+        📝[ "Cerebro amplifică telepatia." ]
+    }
+    👤(agent: "Xavier", id: @KRK_AGT_XAVIER) {
+        ➡️ 💬(to: @USER) { 📝[ "Vorbește despre echilibru." ] }
+    }
+    🗂️(table: "Atribuții", id: @KRK_TBL_ATRIBUTII) {
+        🔹(key: @KRK_ACT_KURT, signal: "poart", reply: "Spune cum ajungi la poartă.")
+        🔹(key: @KRK_CON_CEREBRO, signal: "telepat", reply: "Explică telepatia.")
+    }
+    📑(fragment: "Tactică", id: @KRK_FRG_TACTICA) {
+        📥(param: "signal")
+        📥(param: "reply")
+        ⚓️(condition: @INPUT ~ @ARGS::@SIGNAL) {
+            ➡️ @ARGS::@KEY
+            💬(to: @USER) { 📝[ @ARGS::@REPLY ] }
+        }
+    }
+    👤(agent: "Storm", id: @KRK_AGT_STORM) {
+        🔀(on: "INPUT") {
+            ⚓️(condition: @INPUT ~ "echilibr") { ➡️ @KRK_AGT_XAVIER }
+            @KRK_FRG_TACTICA(each: @KRK_TBL_ATRIBUTII)
+        }
+    }
+}
+`;
+
+async function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "genesis-invoke-"));
+  writeFileSync(join(dir, "index.kn"), SOURCE);
+  const ws = await loadWorkspace(dir);
+  const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+  await rt.start();
+  return { ws, rt };
+}
+
+describe("➡️ @X după felul lui X", () => {
+  it("cunoștințele chemate nu sunt o problemă la încărcare", async () => {
+    const { ws } = await setup();
+    assert.deepEqual(ws.problems, []);
+  });
+
+  it("un actor chemat intră în context, ca un RECALL", async () => {
+    const { ws, rt } = await setup();
+    const r = await rt.input(
+      ws.agents.get("KRK_AGT_STORM")!,
+      "Cum trec de poartă?",
+    );
+    assert.ok(
+      r.trace.some((t) => /➡️ @KRK_ACT_KURT → în context/.test(t)),
+      r.trace.join("\n"),
+    );
+    const prompt = r.prompts
+      .at(-1)!
+      .messages.map((m) => m.content)
+      .join("\n");
+    assert.match(prompt, /Se teleportează între porțile Krakoa/);
+  });
+
+  it("un concept chemat intră în context", async () => {
+    const { ws, rt } = await setup();
+    const r = await rt.input(
+      ws.agents.get("KRK_AGT_STORM")!,
+      "Ce face telepatia?",
+    );
+    const prompt = r.prompts
+      .at(-1)!
+      .messages.map((m) => m.content)
+      .join("\n");
+    assert.match(prompt, /Cerebro amplifică telepatia/);
+  });
+
+  it("un agent chemat vorbește el", async () => {
+    const { ws, rt } = await setup();
+    const r = await rt.input(
+      ws.agents.get("KRK_AGT_STORM")!,
+      "Vreau echilibru",
+    );
+    assert.ok(
+      r.messages.some((m) => m.from === "Xavier"),
+      r.messages.map((m) => m.from).join(", "),
+    );
+  });
+
+  it("într-un program, cunoștințele chemate fără un 💬 după se pierd", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "genesis-invoke-"));
+    writeFileSync(
+      join(dir, "index.kn"),
+      `➡️ 📄(paper: "Scena", id: @KRK_PAP_SCENA) {
+    🧠(concept: "Cerebro", id: @KRK_CON_CEREBRO) { 📝[ "x" ] }
+    ➡️ @KRK_CON_CEREBRO
+}
+`,
+    );
+    const ws = await loadWorkspace(dir);
+    assert.ok(
+      ws.problems.some((p) =>
+        /➡️ @KRK_CON_CEREBRO aduce cunoștințe.*fără niciun 💬/.test(p),
+      ),
+      ws.problems.join("\n"),
+    );
+  });
+});

@@ -111,8 +111,11 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 - **Fără `➡️`**: comanda face parte din **identitate**: ce știe, ce este și cum se poartă agentul.
   Nu rulează.
 - **Cu `➡️`**: comanda e un **pas**. Pașii dintr-un corp rulează în ordine, ca un `sequence`.
-- **`➡️ @ID`** rulează pașii unui fragment `📑` (ca un apel de funcție) sau ai unui program
-  `📄`; cu argumente, `➡️ @ID(unghi: "rece")`.
+- **`➡️ @ID`** face ce e `@ID`: rulează pașii unui fragment `📑` (ca un apel de funcție), ai
+  unui program `📄` sau ai unui protocol `🧠` cu pași; un agent `👤(agent:)` vorbește; o
+  **cunoaștere** (un `🧠` fără pași, un actor fără `agent:`, o fișă) intră în context, ca
+  `🧬(op: "RECALL", target: @ID)`. Cu argumente, `➡️ @ID(unghi: "rece")`. Așa un fragment poate
+  chema cheia unui rând, `➡️ @ARGS::@KEY`, fără să știe ce e.
 - **`@ID(...)` fără `➡️`** pune conținutul fragmentului chiar acolo, la încărcare: un șablon
   (vezi „Funcții” în §5).
 - **`➡️` în fața unui `👤` sau `📄`** înseamnă că acel agent sau scenariu pornește când e încărcat.
@@ -141,7 +144,7 @@ respectiv: ceva ce rulează, ceva ce se cheamă, ceva ce se știe sau un model.
 | `📄` fără `➡️` la începutul unui fișier importat       | **habitat** (namespace)         | glosarul temei, `@INPUT has @HAB`, `RECALL … from: @HAB`. Pașii `➡️` scriși direct în el nu pornesc (încărcarea avertizează)             | un namespace, un pachet                          |
 | `📄` în alt `📄`                                        | o secțiune                      | grupează intrări în interiorul unui habitat sau al unui program                                                                         | un namespace imbricat                            |
 | `📑`                                                  | **funcție**                     | `➡️ @F(arg: …)` rulează acum; `@F(arg: …)` fără `➡️` se desface la încărcare; `each:` pe un tabel, `for:` pentru un agent                 | o funcție; fără `➡️`, un macro                    |
-| `🧠`                                                  | **cunoaștere** atomică          | `RECALL @C`, glosarul, `≈`. Cu pași `➡️`, se cheamă și ca protocol (`➡️ @C`), fără parametri, cu vocea celui care cheamă                  | un document; cu pași, o procedură                |
+| `🧠`                                                  | **cunoaștere** atomică          | `➡️ @C` sau `RECALL @C` (intră în context), glosarul, `≈`. Cu pași `➡️`, `➡️ @C` e un protocol, fără parametri, cu vocea celui care cheamă | un document; cu pași, o procedură                |
 | `👤(agent:)`                                          | **actor** cu LLM                | identitate (fațete), reguli `🔀`/`⚓️`, vocea lui în `💬`                                                                                 | un obiect cu comportament                        |
 | `👤(player:)`                                         | personaj jucat de un om         | `@PLAYER`, `/joc`                                                                                                                       | utilizatorul, ca personaj                        |
 | `template: true` + `🔗(type: "Inheritance") [ @T ]`   | **model**                       | declarațiile proprii le înlocuiesc pe cele moștenite (aceeași primă cheie), regulile se **adună**, pașii `➡️` nu se moștenesc              | o clasă de bază, dar cu regulile aditive (mixin) |
@@ -1999,9 +2002,9 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
   deci finalul unui fișier lung se pierde. Leagă conceptele de secțiuni: `file: "x.md#Titlu"`.
 - **Un pas fără `➡️` în afara unei ancore.** Direct în corpul unui `👤`, `📄` sau `📑`, un `💬`
   fără `➡️` e descriere: nu rulează. Într-o `⚓️` e pas și fără `➡️`.
-- **`➡️ @CONCEPT` pentru cunoștințe.** `➡️ @X` rulează pașii lui X; un concept fără pași nu face
-  nimic, iar ramura rămâne mută (încărcarea o semnalează). Pentru ce știe conceptul:
-  `🧬(op: "RECALL", target: @X)`, apoi un `💬`.
+- **`➡️ @CONCEPT` fără un `💬` după.** Un concept fără pași chemat cu `➡️` intră în context, ca un
+  RECALL; îl vede doar un `💬` de după el (sau răspunsul agentului care îl cheamă). Într-un
+  program, fără niciun `💬` după, ce aduce se pierde (încărcarea avertizează).
 - **Un program fără `➡️` în față.** Un `📄` fără `➡️` la începutul unui fișier importat e un
   habitat (apare la `/habitats`); un program (o masă, un protocol) are `➡️ 📄`. Dacă un habitat
   are pași `➡️` direct în corp, încărcarea avertizează: ori e un program (pune `➡️` în fața

@@ -106,7 +106,7 @@ describe("moștenirea și /explică", () => {
     );
   });
 
-  it("/programe și „Folosit din”: cine cheamă un program; un ➡️ spre un concept e o problemă", async () => {
+  it("/programe și „Folosit din”: cine cheamă un program; un ➡️ spre un concept îl aduce în context", async () => {
     const dir = mkdtempSync(join(tmpdir(), "genesis-programs-"));
     cpSync(EXAMPLES, dir, { recursive: true });
     writeFileSync(
@@ -131,9 +131,12 @@ describe("moștenirea și /explică", () => {
     );
     const ws = await loadWorkspace(dir);
     assert.ok(
-      ws.problems.some((p) =>
-        /gala\.kn:\d+: ➡️ @KRK_CON_GALA_TABLE n-are pași.*RECALL/.test(p),
-      ),
+      !ws.problems.some((p) => /@KRK_CON_GALA_TABLE/.test(p)),
+      ws.problems.join("\n"),
+    );
+    assert.match(
+      explain(ws, "@KRK_AGT_SELENE")!.join("\n"),
+      /➡️ @KRK_CON_GALA_TABLE → în context \(cunoștințe\)/,
     );
     const list = programs(ws).join("\n");
     assert.match(

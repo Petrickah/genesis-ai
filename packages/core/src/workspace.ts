@@ -595,6 +595,7 @@ export class Workspace {
     nodes: readonly Node[],
     inAgent: boolean,
     seen = new Set<Node>(),
+    parent?: Command,
   ): void {
     // un 💬 după RECALL: scris acolo sau în ce cheamă un pas `➡️ @X` (un protocol, un fragment)
     const visited = new Set<Node>();
@@ -614,6 +615,26 @@ export class Workspace {
         );
       });
     nodes.forEach((node, i) => {
+      // ➡️ @CUNOAȘTERE e tot un RECALL
+      if (node.kind === "call") {
+        const called = this.entities.get(node.target.ref.at(-1)!);
+        visited.clear();
+        if (
+          !inAgent &&
+          node.step &&
+          !node.args?.length &&
+          node.target.ref.length === 1 &&
+          called &&
+          this.recallsOnCall(called.cmd) &&
+          !hasMessage(nodes.slice(i + 1))
+        )
+          this.report(
+            `${this.rel(parent ? this.fileOf(parent) : join(this.root, INDEX_FILE))}:${node.span?.line ?? "?"}: ➡️ @${called.id} aduce cunoștințe în context, dar într-un program, fără niciun 💬 după: nu ajung la niciun agent`,
+            "warning",
+            { token: `@${called.id}` },
+          );
+        return;
+      }
       if (node.kind !== "command" || seen.has(node)) return;
       seen.add(node);
       visited.clear();
@@ -638,6 +659,7 @@ export class Workspace {
           node.emoji === E.fragment ||
           node.emoji === E.concept,
         seen,
+        node,
       );
     });
   }
@@ -714,8 +736,19 @@ export class Workspace {
   }
 
   /**
-   * `➡️ @X` spre ceva fără pași (de ex. un concept) nu face nimic: pentru cunoștințe
-   * e nevoie de `🧬(op: "RECALL", target: @X)`, apoi de un `💬`.
+   * `➡️ @X` pe cunoștințe: un `🧠` fără pași, un actor fără `agent:`, o fișă, orice intrare
+   * care nu e agent, program `📄`, fragment `📑` sau model. Chemarea o aduce în context,
+   * ca `🧬(op: "RECALL", target: @X)`; un agent vorbește, un protocol sau un fragment rulează.
+   */
+  recallsOnCall(cmd: Command): boolean {
+    if (this.agentOf(cmd) || isTemplate(cmd)) return false;
+    if (cmd.emoji === E.paper || cmd.emoji === E.fragment) return false;
+    return !this.children(cmd).some((n) => n.kind === "call" || n.step);
+  }
+
+  /**
+   * `➡️ @X` spre ceva care nu face nimic: un fragment sau un program fără pași, un agent
+   * fără pași `➡️`. (Cunoștințele chemate intră în context: `recallsOnCall`.)
    */
   private checkEmptyCalls(nodes: Node[], file = INDEX_FILE): void {
     for (const node of nodes) {
@@ -736,9 +769,9 @@ export class Workspace {
           : this.children(entity.cmd).filter(
               (n) => n.kind === "call" || n.step,
             );
-        if (!steps.length)
+        if (!steps.length && !this.recallsOnCall(entity.cmd))
           this.report(
-            `${file}:${node.span?.line ?? "?"}: ➡️ @${id} n-are pași, deci nu face nimic; pentru cunoștințe folosește 🧬(op: "RECALL", target: @${id}), apoi un 💬`,
+            `${file}:${node.span?.line ?? "?"}: ➡️ @${id} n-are pași, deci nu face nimic`,
             "warning",
             { token: `@${id}` },
           );

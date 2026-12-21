@@ -889,6 +889,13 @@ export class Runtime {
         ctx.run.where = where;
       }
     }
+    // cunoștințe chemate (un 🧠 fără pași, un actor, o fișă): chemarea le aduce în context,
+    // ca un RECALL. Un agent vorbește, un protocol sau un fragment rulează, o cunoaștere se știe.
+    if (!node.args?.length && this.ws.recallsOnCall(entity.cmd)) {
+      if (!ctx.run.context.includes(entity)) ctx.run.context.push(entity);
+      this.log(ctx, `➡️ @${id} → în context (cunoștințe, fără pași)`);
+      return "success";
+    }
     // cu argumente: o copie a fragmentului, cu @ARGS::@NUME înlocuit
     let body = this.ws.children(entity.cmd);
     if (node.args) {

@@ -947,8 +947,10 @@ function label(node: Node): string {
 /** Un pas pe scurt: `🧬 RECALL @X`, `💬 Reply`, `➡️ @X`. */
 function stepLabel(node: Node, ws?: Workspace): string {
   if (node.kind === "call") {
-    // un apel spre ceva fără pași (de ex. un concept) nu face nimic
+    // cunoștințe chemate: intră în context; un fragment, un program sau un agent fără pași: nimic
     const entity = ws?.entities.get(node.target.ref.at(-1)!);
+    if (entity && !node.args?.length && ws!.recallsOnCall(entity.cmd))
+      return `${label(node)} → în context (cunoștințe)`;
     const agent = entity && ws!.agentOf(entity.cmd);
     const steps = agent
       ? agent.steps(ws!)
