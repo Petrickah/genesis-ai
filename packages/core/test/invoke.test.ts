@@ -114,3 +114,67 @@ describe("➡️ @X după felul lui X", () => {
     );
   });
 });
+
+describe("➡️ @ROL: un rol cu id propriu, 👤(actor: @AGENT, id: @ROL)", () => {
+  const ROLES = `📄(paper: "Krakoa", id: @KRK_PAP_KRAKOA) {
+    👤(agent: "Xavier", id: @KRK_AGT_XAVIER) {
+        📝[ "Telepat, fondatorul școlii." ]
+    }
+    👤(agent: "Kurt", id: @KRK_AGT_KURT)
+    🧠(concept: "Protocol", id: @KRK_CON_PROTOCOL) {
+        👤(actor: @KRK_AGT_XAVIER, id: @KRK_ACT_XAVIER)
+        👤(actor: @KRK_AGT_KURT, id: @KRK_ACT_KURT) {
+            ➡️ 💬(to: @USER) { 📝[ "Spune drumul spre poartă." ] }
+        }
+        ➡️ 🔀 {
+            ⚓️(condition: @INPUT ~ "echilibr") { ➡️ @KRK_ACT_XAVIER }
+            ⚓️(condition: @INPUT ~ "poart") { ➡️ @KRK_ACT_KURT }
+        }
+    }
+}
+`;
+
+  async function roles() {
+    const dir = mkdtempSync(join(tmpdir(), "genesis-roles-"));
+    writeFileSync(join(dir, "index.kn"), ROLES);
+    const ws = await loadWorkspace(dir);
+    const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+    await rt.start();
+    return { ws, rt };
+  }
+
+  it("un rol cu id nu se ciocnește cu agentul", async () => {
+    const { ws } = await roles();
+    assert.ok(
+      !ws.problems.some((p) => /declarat de două ori/.test(p)),
+      ws.problems.join("\n"),
+    );
+  });
+
+  it("un rol fără pași aduce în context rolul și fișa agentului", async () => {
+    const { ws, rt } = await roles();
+    const r = await rt.run(
+      ws.entities.get("KRK_CON_PROTOCOL")!,
+      "Vreau echilibru",
+    );
+    assert.ok(
+      r.trace.some((t) =>
+        /➡️ @KRK_ACT_XAVIER → în context \(rolul lui Xavier/.test(t),
+      ),
+      r.trace.join("\n"),
+    );
+  });
+
+  it("un rol cu pași rulează logica lui, cu vocea agentului", async () => {
+    const { ws, rt } = await roles();
+    const r = await rt.run(
+      ws.entities.get("KRK_CON_PROTOCOL")!,
+      "Unde e poarta?",
+    );
+    assert.ok(
+      r.messages.some((m) => m.from === "Kurt"),
+      r.trace.join("\n"),
+    );
+    assert.match(r.messages[0]!.text, /drumul spre poartă/);
+  });
+});

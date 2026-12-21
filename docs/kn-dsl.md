@@ -112,8 +112,9 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
   Nu rulează.
 - **Cu `➡️`**: comanda e un **pas**. Pașii dintr-un corp rulează în ordine, ca un `sequence`.
 - **`➡️ @ID`** face ce e `@ID`: rulează pașii unui fragment `📑` (ca un apel de funcție), ai
-  unui program `📄` sau ai unui protocol `🧠` cu pași; un agent `👤(agent:)` vorbește; o
-  **cunoaștere** (un `🧠` fără pași, un actor fără `agent:`, o fișă) intră în context, ca
+  unui program `📄` sau ai unui protocol `🧠` cu pași; un agent `👤(agent:)` vorbește; un rol
+  cu id (`👤(actor: @AGENT, id: @ROL)`) rulează pașii lui cu vocea agentului; o **cunoaștere**
+  (un `🧠` fără pași, o fișă, un rol fără pași) intră în context, ca
   `🧬(op: "RECALL", target: @ID)`. Cu argumente, `➡️ @ID(unghi: "rece")`. Așa un fragment poate
   chema cheia unui rând, `➡️ @ARGS::@KEY`, fără să știe ce e.
 - **`@ID(...)` fără `➡️`** pune conținutul fragmentului chiar acolo, la încărcare: un șablon
@@ -679,6 +680,12 @@ Alias-urile contează peste tot unde contează numele: în glosar (`@INPUT has @
 - Un fragment din corpul sau din rolul unui agent vorbește cu vocea lui, oricine l-ar chema
   (de exemplu, o regulă a scenei care cheamă apartéul lui Deadpool).
 - Un `actor:` care nu numește un agent apare la încărcare ca problemă.
+- **Un rol cu id propriu**, `👤(actor: @NEX_AGT_WUYA, id: @NEX_ACT_WUYA)`, se cheamă singur:
+  `➡️ @NEX_ACT_WUYA` rulează pașii rolului cu vocea agentului (logica rolului, nu tot agentul);
+  un rol fără pași aduce în context rolul și fișa agentului. Id-ul rolului nu se ciocnește cu
+  al agentului, deci un tabel poate avea ca chei rolurile (`🔹(key: @NEX_ACT_WUYA, …)`), iar
+  un fragment le cheamă cu `➡️ @ARGS::@KEY`. O cheie-**agent** face altceva: rândul devine
+  rolul lui (regulile lui), nu o ramură a celui care cheamă.
 
 ### Cum arată un „altfel”
 

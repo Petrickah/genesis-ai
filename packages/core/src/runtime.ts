@@ -889,8 +889,31 @@ export class Runtime {
         ctx.run.where = where;
       }
     }
-    // cunoștințe chemate (un 🧠 fără pași, un actor, o fișă): chemarea le aduce în context,
-    // ca un RECALL. Un agent vorbește, un protocol sau un fragment rulează, o cunoaștere se știe.
+    // un rol 👤(actor: @AGENT, id: @ROL): agentul joacă aici. Pașii rolului rulează cu vocea
+    // lui (logica rolului, nu tot agentul); un rol fără pași aduce în context rolul și fișa lui.
+    const actor = node.args?.length ? undefined : this.ws.actorOf(entity.cmd);
+    if (actor) {
+      const roleSteps = this.ws
+        .children(entity.cmd)
+        .filter((n) => n.kind === "call" || n.step);
+      if (!roleSteps.length) {
+        const sheet = this.ws.entities.get(actor.key);
+        for (const e of [sheet, entity])
+          if (e && !ctx.run.context.includes(e)) ctx.run.context.push(e);
+        this.log(
+          ctx,
+          `➡️ @${id} → în context (rolul lui ${actor.name}, fără pași)`,
+        );
+        return "success";
+      }
+      const role: Ctx = { ...ctx, self: actor, scope: actor.key };
+      this.log(role, `➡️ @${id}: 👤 ${actor.name} (rol)`);
+      return this.nested(role, () =>
+        this.steps(this.ws.children(entity.cmd), role),
+      );
+    }
+    // cunoștințe chemate (un 🧠 fără pași, o fișă): chemarea le aduce în context, ca un
+    // RECALL. Un agent vorbește, un protocol sau un fragment rulează, o cunoaștere se știe.
     if (!node.args?.length && this.ws.recallsOnCall(entity.cmd)) {
       if (!ctx.run.context.includes(entity)) ctx.run.context.push(entity);
       this.log(ctx, `➡️ @${id} → în context (cunoștințe, fără pași)`);
