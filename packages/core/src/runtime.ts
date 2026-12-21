@@ -187,7 +187,9 @@ async function recallByMeaning(
   ).filter(
     (e) =>
       e.id !== scope &&
-      (e.cmd.emoji === E.concept || e.cmd.emoji === E.fragment) &&
+      (e.cmd.emoji === E.concept ||
+        e.cmd.emoji === E.fragment ||
+        e.cmd.emoji === E.table) &&
       !ws.agentOf(e.cmd) &&
       !isTemplate(e.cmd),
   );
@@ -270,6 +272,8 @@ interface Run {
   written: Set<JournalEntry>;
   /** `RECALL @JOURNAL`: câte intrări din jurnal intră în prompt. */
   journalRecalled?: number;
+  /** Agenții a căror bibliotecă s-a căutat deja după sens în rularea asta. */
+  libraries?: Set<string>;
   /** Agentul căruia i-a scris utilizatorul (la `INPUT`). */
   addressee?: Agent;
   context: Entity[];
@@ -1496,6 +1500,20 @@ export class Runtime {
           (recipient.kind === "user" && journalWanted(cmd, agent)
             ? JOURNAL_RECALL
             : 0);
+        // biblioteca după sens (📄(semantic: true)): o dată pe rulare, după mesaj
+        const library = this.ws.libraryOf(agent);
+        if (library?.semantic && ctx.run.input) {
+          ctx.run.libraries ??= new Set();
+          if (!ctx.run.libraries.has(agent.key)) {
+            ctx.run.libraries.add(agent.key);
+            this.log(ctx, `  📚 biblioteca lui ${agent.name}, după sens`);
+            await recallByMeaning(this.opContext(ctx), {
+              query: ctx.run.input,
+              from: library.paper.id,
+              semantic: true,
+            });
+          }
+        }
         // rolul, doar dacă e chiar al agentului care vorbește (un alt agent chemat din rol nu-l ia)
         const role =
           ctx.role && this.ws.actorOf(ctx.role.cmd)?.key === agent.key

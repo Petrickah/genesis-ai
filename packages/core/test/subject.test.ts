@@ -130,12 +130,26 @@ describe("fișe „Subject Report” → agenți, fără LLM", () => {
     );
     assert.match(text, /🧩\(stance: "Rece și Calculată"\)/);
     assert.match(text, /"Statut: Membru al galei \(HG\) \/ strateg\."/);
-    assert.match(text, /📝\(type: "Abilități"\)/);
+    // un program pe agent: agentul, apoi biblioteca lui (abilități, constrângeri)
     assert.match(
       text,
-      /🧠\(concept: "Black Queen: Execution Constraints", id: @GEN_CON_SELENE_EXECUTION\)/,
+      /^➡️ 📄\(paper: "Black Queen", id: @KRK_PAP_SELENE\) \{\n {4}➡️ 👤\(agent:/m,
+    );
+    assert.match(
+      text,
+      /🗂️\(table: "Abilități", id: @KRK_TAB_SELENE_ABILITATI\) \{\n {8}🔹\(key: @GuestList, value: "Știe cine e invitat\."\)/,
+    );
+    assert.match(
+      text,
+      /\n {4}🧠\(concept: "Black Queen: Execution Constraints", id: @KRK_CON_SELENE_EXECUTION\)/,
     );
     assert.match(text, /🧬\(op: "RECALL", target: @KRK_CON_PORTI\)/);
+    // biblioteca intră cu agentul: fără RECALL pe ea; atitudinea nu se repetă
+    assert.doesNotMatch(text, /target: @KRK_CON_SELENE_EXECUTION/);
+    assert.match(
+      text,
+      /🧩\(stance: "Rece și Calculată"\) \[\n {12}"Nu face favoruri gratuite\.",/,
+    );
     assert.match(text, /# Rolul în CONSILIU \(MASA DE NOAPTE\): „Gazda galei;/);
     assert.match(text, /# Fișa pomenește: Storm \(@KRK_AGT_STORM\)/);
     assert.match(text, /# {3}Cod de Referință Cerebro: T-GALA-001/);
@@ -163,6 +177,12 @@ describe("fișe „Subject Report” → agenți, fără LLM", () => {
     const card = explain(ws, "@KRK_AGT_SELENE")!.join("\n");
     assert.match(card, /⚖️ intent: "Prima lege".*← din Krakoan/);
     assert.match(card, /⚖️ intent: "Rol"/);
+    assert.match(
+      card,
+      /Biblioteca \(📄 Black Queen\): intră în prompt cu agentul\n {2}🗂️ table: "Abilități"\n {2}🧠 concept/,
+    );
+    const agent = ws.findAgent("Black Queen")!;
+    assert.equal(ws.libraryOf(agent)?.entries.length, 2);
     const again = await writeSubject(
       ws,
       report,

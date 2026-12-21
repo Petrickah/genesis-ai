@@ -74,6 +74,8 @@ export interface FacetSchema {
   cmd: Command;
   /** Codul fațetei (`file: "reguli.ts"`): ce face când e chemată cu `➡️`. */
   file?: string;
+  /** Cum apare în prompt: șablonul `text: "{role} … {data}"`. */
+  text?: string;
 }
 
 /** Un câmp de stare al unei fațete: `📌(set: "READY_AT", value: 0)` în schemă. */
@@ -506,6 +508,7 @@ export class Language {
       strict,
       cmd,
       ...(this.codeOf(cmd) && { file: this.codeOf(cmd) }),
+      ...(attrText(cmd, "text") && { text: attrText(cmd, "text") }),
     });
   }
 

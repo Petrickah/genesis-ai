@@ -379,7 +379,10 @@ export function subjectAgent(
       cmd(
         "🧩",
         [["stance", report.profile[0]!.name]],
-        report.profile.map((t) => `${t.name}: ${sentence(t.text)}`),
+        // prima trăsătură e chiar atitudinea: fără numele ei încă o dată
+        report.profile.map((t, i) =>
+          i === 0 ? sentence(t.text) : `${t.name}: ${sentence(t.text)}`,
+        ),
       ),
       "Profilul psihologic",
     );
@@ -393,38 +396,49 @@ export function subjectAgent(
     ...report.lore,
   ];
   if (facts.length) add(cmd("📝", [], facts), "Arhiva narativă (lore)");
-  if (report.engine.length)
-    add(
-      cmd(
-        "📝",
-        [["type", "Abilități"]],
-        report.engine.map((t) => `${t.name}: ${sentence(t.text)}`),
+  // biblioteca agentului (alături de el, în programul lui): abilitățile și constrângerile
+  const base = house.prefix.replace(/AGT_$/, "");
+  const library: Command[] = [];
+  if (report.engine.length) {
+    const table = cmd(
+      "🗂️",
+      [
+        ["table", "Abilități"],
+        ["id", ref(`${base}TAB_${idPart(short)}_ABILITATI`)],
+      ],
+      undefined,
+      report.engine.map((t) =>
+        cmd("🔹", [
+          ["key", { ref: [keyName(t.name)] }],
+          ["value", sentence(t.text)],
+        ]),
       ),
-      "Specificațiile tehnice (motorul)",
     );
-
-  // constrângerile de execuție: un concept al agentului, adus în context la fiecare mesaj
+    table.comments = { before: ["Specificațiile tehnice (motorul)"] };
+    library.push(table);
+  }
   const constraints = report.fields.filter((f) => f.section === "constraints");
-  const conceptId = `GEN_CON_${idPart(short)}_EXECUTION`;
-  if (constraints.length)
-    add(
-      cmd(
-        "🧠",
-        [
-          ["concept", `${name}: Execution Constraints`],
-          ["id", ref(conceptId)],
-        ],
-        undefined,
-        [
-          cmd(
-            "📝",
-            [],
-            constraints.map((c) => `${c.key}: ${sentence(c.value)}`),
-          ),
-        ],
-      ),
-      "Când intră în joc (EXECUTION CONSTRAINTS)",
+  if (constraints.length) {
+    const concept = cmd(
+      "🧠",
+      [
+        ["concept", `${name}: Execution Constraints`],
+        ["id", ref(`${base}CON_${idPart(short)}_EXECUTION`)],
+      ],
+      undefined,
+      [
+        cmd(
+          "📝",
+          [],
+          constraints.map((c) => `${c.key}: ${sentence(c.value)}`),
+        ),
+      ],
     );
+    concept.comments = {
+      before: ["Când intră în joc (EXECUTION CONSTRAINTS)"],
+    };
+    library.push(concept);
+  }
 
   const recalls: Node[] = [
     cmd("🧬", [
@@ -432,14 +446,6 @@ export function subjectAgent(
       ["target", { ref: ["JOURNAL"] }],
       ["limit", 5],
     ]),
-    ...(constraints.length
-      ? [
-          cmd("🧬", [
-            ["op", "RECALL"],
-            ["target", { ref: [conceptId] }],
-          ]),
-        ]
-      : []),
     ...house.recalls.map((r) =>
       cmd("🧬", [
         ["op", "RECALL"],
@@ -526,12 +532,25 @@ export function subjectAgent(
     program: {
       file: "",
       header: [
-        `${name} — fișă de agent din ${from}`,
+        `${name} — programul agentului, din ${from}`,
         "",
-        "Scrisă de /card fără LLM: fiecare secțiune a fișei are locul ei în agent.",
-        "La final, ce n-a avut loc. Verific-o cu /explică și /dry.",
+        "Scris de /card fără LLM: fiecare secțiune a fișei are locul ei. Agentul (👤) e",
+        "identitatea și regulile lui; restul programului e biblioteca lui, care intră în",
+        "prompt cu el (cu semantic: true pe 📄, doar ce e despre mesaj). La final, ce n-a",
+        "avut loc. Verifică-l cu /explică și /dry.",
       ],
-      body: [agent],
+      body: [
+        cmd(
+          "📄",
+          [
+            ["paper", name],
+            ["id", ref(`${base}PAP_${idPart(short)}`)],
+          ],
+          undefined,
+          [agent, ...library],
+          true,
+        ),
+      ],
       footer,
     },
   };

@@ -7,6 +7,7 @@ import {
   getId,
   isRef,
   type Command,
+  type Expr,
   type Node,
   type Value,
 } from "@genesis/kn-dsl";
@@ -165,6 +166,16 @@ export const INTERNAL_NAMES =
 
 export function buildPrompt(p: PromptInput): string {
   const identity = identityLines(p.ws, p.agent);
+  // biblioteca agentului (programul lui): intră cu el, dacă nu se caută după sens
+  const library = p.ws.libraryOf(p.agent);
+  const shelf =
+    library && !library.semantic
+      ? library.entries
+          .map((e) => identityLine(e.cmd, p.ws))
+          .filter((l): l is string => !!l)
+      : [];
+  if (shelf.length)
+    identity.push(`Biblioteca ta (${titleOf(library!.paper.cmd)}):`, ...shelf);
   const role = p.role ? roleLines(p.ws, p.role.cmd) : [];
   if (role.length)
     identity.push(
@@ -235,8 +246,15 @@ export function buildPrompt(p: PromptInput): string {
   ];
 
   const data: Record<string, unknown> = {};
-  if (p.context.length)
-    data.context = p.context.map((e) => ({
+  // ce e deja în fișă sau în bibliotecă nu se repetă în Date.context
+  const known = new Set<Command>([
+    p.agent.cmd,
+    ...p.agent.declarations(p.ws),
+    ...(library && !library.semantic ? library.entries.map((e) => e.cmd) : []),
+  ]);
+  const context = p.context.filter((e) => !known.has(e.cmd));
+  if (context.length)
+    data.context = context.map((e) => ({
       id: e.id,
       // fără titlu propriu (doar id), o secțiune .md își dă titlul: „I. Scopul Suprem”
       title:
@@ -345,7 +363,8 @@ const IDENTITY: Record<string, Template> = {
 function identityLine(cmd: Command, ws: Workspace): string | null {
   if (isRule(cmd)) return null;
   const schema = ws.language.facet(cmd.emoji);
-  if (schema) return schemaText(cmd, schema, ws);
+  if (schema)
+    return [schemaText(cmd, schema, ws), ...facetBody(cmd, ws)].join("\n");
   const template = IDENTITY[cmd.emoji];
   return template ? template(cmd, ws) : generic(cmd);
 }
@@ -371,6 +390,9 @@ function schemaText(cmd: Command, f: FacetSchema, ws?: Workspace): string {
       // un text greșit nu oprește promptul: rămâne forma din schemă
     }
   }
+  // șablonul din schemă: text: "{role} Motorul: {engine}. {data}"; ce nu folosește
+  // șablonul ({data}, {note}) vine după el, ca să nu se piardă nimic
+  if (f.text) return templateText(cmd, f.text, ws);
   const meaning = (key: string, v: Value) =>
     f.attrs.find((x) => x.name === key)?.docs?.[plain(v)];
   const named = f.nameAttr ? getAttr(cmd, f.nameAttr) : undefined;
@@ -393,6 +415,52 @@ function schemaText(cmd: Command, f: FacetSchema, ws?: Workspace): string {
   return [sentence(head), data, describe(cmd) && sentence(describe(cmd))]
     .filter(Boolean)
     .join(" ");
+}
+
+/** `text: "{role} Motorul: {engine}. {data}"` completat cu valorile fațetei. */
+function templateText(cmd: Command, template: string, ws?: Workspace): string {
+  const used = new Set<string>();
+  const filled = template.replace(/\{([^{}]+)\}/g, (_, raw: string) => {
+    const key = canonicalKey(raw.trim());
+    used.add(key);
+    if (key === "data") return cmd.data?.length ? phrases(cmd.data, ws) : "";
+    if (key === "note") return describe(cmd);
+    const attr = cmd.attrs?.find((a) => canonicalKey(a.key) === key);
+    return attr ? plain(attr.value as Value, ws) : "";
+  });
+  const rest = [
+    !used.has("data") && cmd.data?.length ? phrases(cmd.data, ws) : "",
+    !used.has("note") ? describe(cmd) : "",
+  ].filter(Boolean);
+  // un loc gol lasă în urmă spații și semne de punctuație dublate
+  const tidy = filled
+    .replace(/\s+/g, " ")
+    .replace(/\s+([.,;:!?])/g, "$1")
+    .replace(/([.,;:])(?:\s*[.,;:])+/g, "$1")
+    .replace(/^[\s.,;:]+/, "")
+    .trim();
+  return [tidy && sentence(tidy), ...rest.map(sentence)]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * Corpul unei fațete cu schemă, sub ea: tabele, concepte, alte fațete (📝 e deja în textul
+ * fațetei). Așa nu dispare din prompt nimic din ce scrii într-o fațetă.
+ */
+function facetBody(cmd: Command, ws: Workspace): string[] {
+  return commandsOf(ws.children(cmd))
+    .filter(
+      (c) =>
+        !c.step &&
+        !isRule(c) &&
+        c.emoji !== E.note &&
+        c.emoji !== E.content &&
+        c.emoji !== E.param,
+    )
+    .map((c) => identityLine(c, ws))
+    .filter((l): l is string => !!l)
+    .map((l) => l.replace(/^/gm, "  "));
 }
 
 /** Ce înseamnă o fațetă cu schemă: legenda de la începutul blocului de date. */
@@ -424,7 +492,8 @@ function schemasUsed(p: PromptInput): FacetSchema[] {
   visit(p.agent.declarations(p.ws));
   for (const e of p.context) visit([e.cmd]);
   visit(p.message.body ?? []);
-  return [...found];
+  // o fațetă cu text propriu (șablon sau cod) se explică singură
+  return [...found].filter((f) => !f.text);
 }
 
 /** Forma generică: „emoji cheie: valoare — date”. */
@@ -564,28 +633,42 @@ function firstParagraph(md: string): string {
  * sau intrări apar cu numele lor (cu `ws`).
  */
 export function tableText(cmd: Command, ws?: Workspace): string {
+  // o cheie-termen (@LanguageMastery, nu o intrare) se citește „Language Mastery”
   const name = (v: Value): string => {
     if (!isRef(v)) return String(v);
     const id = v.ref.at(-1)!;
     const entity = ws?.entities.get(id);
-    return ws?.agents.get(id)?.name ?? (entity ? titleOf(entity.cmd) : show(v));
+    return (
+      ws?.agents.get(id)?.name ?? (entity ? titleOf(entity.cmd) : humanize(id))
+    );
   };
-  return commandsOf(cmd.body ?? [])
-    .filter((c) => c.emoji === E.row)
-    .map((row) => {
-      const key = getAttr(row, "key");
-      const cols = (row.attrs ?? [])
-        .filter((a) => canonicalKey(a.key) !== "key")
-        .map(
-          (a) =>
-            `${a.key}: ${typeof a.value === "object" && !isRef(a.value) ? "…" : name(a.value)}`,
+  const value = (v: Expr) =>
+    typeof v === "object" && !isRef(v) ? "…" : name(v as Value);
+  return (
+    commandsOf(cmd.body ?? [])
+      .filter((c) => c.emoji === E.row)
+      .map((row) => {
+        const key = getAttr(row, "key");
+        const other = (row.attrs ?? []).filter(
+          (a) => canonicalKey(a.key) !== "key",
         );
-      const data = row.data?.length
-        ? ` [${row.data.map(name).join(", ")}]`
-        : "";
-      return `${key === undefined ? "—" : typeof key === "object" && !isRef(key) ? "…" : name(key)}: ${cols.join("; ")}${data}`;
-    })
-    .join(" | ");
+        // o singură coloană: „Cheie: valoare”, fără numele coloanei
+        const cols =
+          other.length === 1
+            ? [value(other[0]!.value)]
+            : other.map((a) => `${a.key}: ${value(a.value)}`);
+        const data = row.data?.length
+          ? ` [${row.data.map(name).join(", ")}]`
+          : "";
+        return `${key === undefined ? "—" : typeof key === "object" && !isRef(key) ? "…" : name(key)}: ${cols.join("; ")}${data}`;
+      })
+      // un rând care se termină în punct nu mai primește „;” după el
+      .reduce(
+        (out, row) =>
+          out ? `${out}${/[.!?…]$/.test(out) ? " " : "; "}${row}` : row,
+        "",
+      )
+  );
 }
 
 /** Textul unei intrări, ca în `Date.context`. */

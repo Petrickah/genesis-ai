@@ -684,6 +684,20 @@ Alias-urile contează peste tot unde contează numele: în glosar (`@INPUT has @
 - Un fragment din corpul sau din rolul unui agent vorbește cu vocea lui, oricine l-ar chema
   (de exemplu, o regulă a scenei care cheamă apartéul lui Deadpool).
 - Un `actor:` care nu numește un agent apare la încărcare ca problemă.
+- **Programul unui agent.** Un `➡️ 📄` (cu id) care conține un singur agent e programul lui:
+  agentul (`👤`) e identitatea și regulile, iar restul programului e **biblioteca** lui
+  (concepte, tabele, fragmente). Biblioteca intră în prompt cu agentul, ca „Biblioteca ta (…)”;
+  cu `semantic: true` pe `📄`, la fiecare mesaj intră doar ce e despre el, după sens. Ce e deja
+  în fișă sau în bibliotecă nu se mai repetă în `Date.context`, chiar dacă îl aduce un `RECALL`.
+  `/explică <agent>` arată biblioteca. Un program cu mai mulți agenți e o scenă, nu o bibliotecă.
+
+  ```kn
+  ➡️ 📄(paper: "Cypher", id: @KRK_PAP_CYPHER) {
+      ➡️ 👤(agent: "Cypher", id: @KRK_AGT_CYPHER) { … }
+      🗂️(table: "Abilități", id: @KRK_TAB_CYPHER_ABILITATI) { … }
+      🧠(concept: "Cypher: Execution Constraints", id: @KRK_CON_CYPHER_EXECUTION) { … }
+  }
+  ```
 - **Un rol cu id propriu**, `👤(actor: @NEX_AGT_WUYA, id: @NEX_ACT_WUYA)`, se cheamă singur:
   `➡️ @NEX_ACT_WUYA` rulează pașii rolului cu vocea agentului (logica rolului, nu tot agentul);
   un rol fără pași aduce în context rolul și fișa agentului. Id-ul rolului nu se ciocnește cu
@@ -1053,6 +1067,22 @@ de chei: „Abilitate „Utility” (folositoare în afara luptei; status: READY
 Instrucțiune: Combaterea plictiselii prin glume bune.” Sub instrucțiuni intră o legendă cu
 fațetele folosite: ce sunt, ce înseamnă fiecare atribut și lista. `RECALL` pe
 `@KRK_AST_GEAR::@UTILITY` aduce doar abilitatea, cu același sens.
+
+**Textul tău.** `text:` pe schemă spune cum apare fațeta în prompt, cu `{parametru}`, `{data}`
+(lista) și `{note}` (`📝` din corpul ei). Ce nu folosește șablonul (lista, notele) vine după
+el, ca să nu se piardă nimic; o fațetă cu text nu mai apare în legendă.
+
+```kn
+🧱(facet: "Atribuție", emoji: "🗡️", text: "{role} Motorul tău: {engine}. {data}") { … }
+🗡️(engine: "Traducător Universal", role: "Comunică direct cu Krakoa.") [ "Validează notele." ]
+# în prompt: „Comunică direct cu Krakoa. Motorul tău: Traducător Universal. Validează notele.”
+```
+
+Pentru un text calculat rămâne `text(facet)` în codul fațetei (mai jos).
+
+**Corpul unei fațete.** Ce scrii în corpul unei fațete cu schemă (un tabel, un concept, alte
+fațete) intră în prompt sub ea. Un tabel apare ca listă: un rând cu o singură coloană devine
+„Language Mastery: Înțelegerea oricărui cod.”, fără numele coloanei.
 
 **Operații.** `🧱(op: "SIGN_TREATY") { 📥(param: "with", type: "ref", required: true) }`
 spune ce atribute primește `🧬(op: "SIGN_TREATY", ...)`: editorul le propune, iar unul

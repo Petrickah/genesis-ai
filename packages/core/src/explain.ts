@@ -100,6 +100,18 @@ function explainAgent(ws: Workspace, agent: Agent): string[] {
       `  ⚠ ${inputs} arbori pentru INPUT: rulează toți, deci la un mesaj răspunde de ${inputs} ori`,
     );
 
+  const library = ws.libraryOf(agent);
+  if (library) {
+    lines.push(
+      "",
+      library.semantic
+        ? `Biblioteca (📄 ${titleOf(library.paper.cmd)}, semantic: true): la fiecare mesaj intră doar ce e despre el, după sens`
+        : `Biblioteca (📄 ${titleOf(library.paper.cmd)}): intră în prompt cu agentul`,
+    );
+    for (const e of library.entries) lines.push(`  ${label(e.cmd)}`);
+    if (!library.entries.length) lines.push("  (goală)");
+  }
+
   lines.push("", `La /run @${agent.key}:`, ...steps(agent.steps(ws)));
   lines.push(...usedFrom(ws, agent.key));
   return lines;

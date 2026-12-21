@@ -1,0 +1,136 @@
+// Ce intră în prompt din fișa unui agent: fațete cu text propriu (șablon), corpul unei
+// fațete, tabele ca liste și biblioteca agentului (programul lui).
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import {
+  buildPrompt,
+  loadWorkspace,
+  MockProvider,
+  Runtime,
+} from "../src/index.ts";
+
+const SCHEMA = `🧱(facet: "Atribuție", emoji: "🗡️", text: "{role} Motorul tău: {engine}. {data}") {
+        📥(param: "engine", type: "text")
+        📥(param: "role", type: "text")
+        📥(data: "text")
+    }`;
+
+function workspace(cerebro: string, semantic = false): string {
+  const dir = mkdtempSync(join(tmpdir(), "genesis-library-"));
+  mkdirSync(join(dir, "agents"));
+  writeFileSync(
+    join(dir, "index.kn"),
+    `📄(paper: "W", id: @W) {
+    ${SCHEMA}
+    🧠(concept: "Porțile", id: @KRK_CON_PORTI) { 📝[ "Porțile Krakoa." ] }
+    📄(paper: "Agenți", file: "agents/")
+}
+`,
+  );
+  writeFileSync(
+    join(dir, "agents", "cerebro.kn"),
+    `➡️ 📄(paper: "Cerebro", id: @KRK_PAP_CEREBRO${semantic ? ", semantic: true" : ""}) {
+${cerebro}
+}
+`,
+  );
+  return dir;
+}
+
+const AGENT = `    ➡️ 👤(agent: "Cerebro", id: @KRK_AGT_CEREBRO) {
+        🗡️(engine: "Amplificator", role: "Leagă mințile mutanților.") [ "Caută semnale." ] {
+            🗂️(table: "Abilități", id: @KRK_TAB_ABILITATI) {
+                🔹(key: @MindLink, value: "Leagă două minți.")
+                🔹(key: @Scan, value: "Scanează planeta.")
+            }
+        }
+        🔀(on: "INPUT") {
+            ⚓️ {
+                🧬(op: "RECALL", target: @KRK_CON_PORTI)
+                🧬(op: "RECALL", target: @KRK_CON_LIMITE)
+                💬(type: "Reply", to: @USER)
+            }
+        }
+    }`;
+
+const LIBRARY = `    🧠(concept: "Limite", id: @KRK_CON_LIMITE) { 📝[ "Nu citește mințile fără acord." ] }
+    🗂️(table: "Frecvențe", id: @KRK_TAB_FRECVENTE) {
+        🔹(key: @Alpha, value: "Prima bandă.")
+    }`;
+
+async function prompt(semantic = false, input = "salut") {
+  const ws = await loadWorkspace(workspace(`${AGENT}\n${LIBRARY}`, semantic));
+  assert.deepEqual(ws.problems, []);
+  const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+  await rt.start();
+  const r = await rt.input(ws.findAgent("Cerebro")!, input);
+  const [system] = r.prompts[0]!.messages;
+  return { ws, r, system: system!.content };
+}
+
+describe("fișa agentului în prompt", () => {
+  it("o fațetă cu text: „{role} … {engine}. {data}”, fără legendă", async () => {
+    const { system } = await prompt();
+    assert.match(
+      system,
+      /\nLeagă mințile mutanților\. Motorul tău: Amplificator\. Caută semnale\.\n/,
+    );
+    assert.doesNotMatch(system, /Ce înseamnă fațetele/);
+  });
+
+  it("corpul fațetei intră sub ea; un tabel e o listă „Cheie: valoare”", async () => {
+    const { system } = await prompt();
+    assert.match(
+      system,
+      /\n {2}Știi tabelul „Abilități”: Mind Link: Leagă două minți\. Scan: Scanează planeta\.\n/,
+    );
+  });
+});
+
+describe("biblioteca agentului: un ➡️ 📄 cu un singur agent", () => {
+  it("implicit intră în prompt cu agentul, iar RECALL-ul pe ea nu o mai repetă", async () => {
+    const { ws, system } = await prompt();
+    const lib = ws.libraryOf(ws.findAgent("Cerebro")!)!;
+    assert.deepEqual(
+      lib.entries.map((e) => e.id),
+      ["KRK_CON_LIMITE", "KRK_TAB_FRECVENTE"],
+    );
+    assert.match(
+      system,
+      /Biblioteca ta \(Cerebro\):\nȘtii despre „Limite”: Nu citește mințile fără acord\.\nȘtii tabelul „Frecvențe”: Alpha: Prima bandă\./,
+    );
+    const data = system.slice(system.indexOf("Date:"));
+    assert.match(data, /KRK_CON_PORTI/);
+    assert.doesNotMatch(data, /KRK_CON_LIMITE/);
+  });
+
+  it("cu semantic: true, intră doar ce e despre mesaj", async () => {
+    const { r, system } = await prompt(true, "Ce frecvențe ai?");
+    assert.ok(
+      r.trace.some((t) => /📚 biblioteca lui Cerebro, după sens/.test(t)),
+    );
+    assert.doesNotMatch(system, /Biblioteca ta/);
+    assert.match(system, /KRK_TAB_FRECVENTE/);
+  });
+
+  it("un program cu doi agenți (o scenă) nu e biblioteca nimănui", async () => {
+    const ws = await loadWorkspace(
+      workspace(
+        `${AGENT}\n    ➡️ 👤(agent: "Kurt", id: @KRK_AGT_KURT)\n${LIBRARY}`,
+      ),
+    );
+    assert.equal(ws.libraryOf(ws.findAgent("Cerebro")!), undefined);
+    const prompt = buildPrompt({
+      ws,
+      agent: ws.findAgent("Cerebro")!,
+      message: { kind: "command", step: true, emoji: "💬" },
+      to: { kind: "user" },
+      context: [],
+      state: {},
+    });
+    assert.doesNotMatch(prompt, /Biblioteca ta/);
+  });
+});

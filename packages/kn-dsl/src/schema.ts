@@ -234,7 +234,10 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
     doc: "unde scrie WRITE: un habitat (@HABITAT = cel activ)",
   },
   direct: { aliases: [], doc: "fără ciornă: scrie direct" },
-  text: { aliases: [], doc: "textul de scris (implicit, mesajul curent)" },
+  text: {
+    aliases: [],
+    doc: "textul de scris (WRITE); într-o schemă 🧱(facet:), cum apare fațeta în prompt",
+  },
   chapter: { aliases: ["capitol"], doc: "capitolul unei sesiuni" },
   habitat: { aliases: [], doc: "habitatul unei sesiuni" },
 };
@@ -274,6 +277,9 @@ export const EMOJIS: readonly EmojiSpec[] = [
       a("paper", "text"),
       a("memory", "bool"),
       a("main", "bool", { doc: "habitatul cu care pornește consola" }),
+      a("semantic", "bool", {
+        doc: "programul unui agent: biblioteca se caută după sens, nu intră toată",
+      }),
       a("prefix", "text"),
       a("habitat", "ref"),
       a("chapter", "text"),
@@ -358,6 +364,9 @@ export const EMOJIS: readonly EmojiSpec[] = [
       a("dice", "text"),
       a("roll", "text"),
       a("param", "text"),
+      a("text", "text", {
+        doc: "cum apare fațeta în prompt: „{role} Motorul: {engine}. {data}”",
+      }),
     ],
   },
   {

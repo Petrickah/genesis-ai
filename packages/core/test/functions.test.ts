@@ -314,7 +314,7 @@ describe("funcții și tabele", () => {
     const rt = new Runtime(ws, { llm: provider, defaultModel: "t" });
     await rt.input(ws.findAgent("storm")!, "cine ce face?");
     const system = calls[0]!.messages[0]!.content;
-    assert.match(system, /Storm: rol_in_echipa: liniștește/);
+    assert.match(system, /Storm: liniștește/);
   });
 
   it("pentru: @AGENT aplică funcția doar pentru el, cu argumentele date direct", async () => {

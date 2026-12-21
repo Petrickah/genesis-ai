@@ -927,6 +927,34 @@ export class Workspace {
     return out;
   }
 
+  /**
+   * Biblioteca unui agent: intrările din programul lui, un `➡️ 📄` (cu id) care conține un
+   * singur agent. Implicit intră în prompt cu agentul; cu `semantic: true` pe `📄`, se
+   * caută după sens la fiecare mesaj.
+   */
+  libraryOf(
+    agent: Agent,
+  ): { paper: Entity; entries: Entity[]; semantic: boolean } | undefined {
+    const paper = this.entities.get(agent.key)?.parent;
+    if (!paper || paper.cmd.emoji !== E.paper || !paper.cmd.step) return;
+    const agents = commandsOf(this.children(paper.cmd)).filter((c) =>
+      this.agentOf(c),
+    );
+    if (agents.length !== 1 || agents[0] !== agent.cmd) return;
+    const entries = [...this.entities.values()].filter(
+      (e) =>
+        e.parent === paper &&
+        e.cmd.emoji !== E.agent &&
+        e.cmd.emoji !== E.paper &&
+        !isTemplate(e.cmd),
+    );
+    return {
+      paper,
+      entries,
+      semantic: getAttr(paper.cmd, "semantic") === true,
+    };
+  }
+
   /** Agenții marcați `👤(agent: …, main: true)`. Consola pornește cu primul. */
   mainAgents(): Agent[] {
     return [...this.agents.values()].filter(
