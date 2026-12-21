@@ -674,7 +674,9 @@ Alias-urile contează peste tot unde contează numele: în glosar (`@INPUT has @
 
 - Pașii rolului rulează când rulează scena, cu `@SELF` = agentul.
 - Regulile, starea `📌` și fragmentele rolului sunt ale agentului, dar nu intră în identitatea
-  lui. Promptul vine doar din fișa de personaj.
+  lui. Fațetele rolului (`🔑`, `⚖️`, `🧩`, …, cu ce moștenește rolul) intră în prompt doar când
+  agentul vorbește din pașii rolului, după fișă: „În rolul tău de acum (…)”. `/explică @ROL`
+  arată ce intră.
 - Regulile rolului ascultă mereu, ca ale agentului, chiar dacă scena nu rulează (sau nu are
   `➡️`). Așa un mecanism care atinge mulți agenți se scrie într-un singur fișier (§11).
 - Un fragment din corpul sau din rolul unui agent vorbește cu vocea lui, oricine l-ar chema

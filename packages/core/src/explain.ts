@@ -41,6 +41,7 @@ export function explain(ws: Workspace, query: string): string[] | undefined {
     ws.entities.get(query.replace(/^@/, "")) ?? ws.findEntity(query);
   if (!entity) return undefined;
   if (ws.players.has(entity.id)) return explainPlayer(ws, entity.cmd);
+  if (ws.actorOf(entity.cmd)) return explainRole(ws, entity);
   if (entity.cmd.emoji === E.agent || isTemplate(entity.cmd))
     return explainTemplate(ws, entity.cmd);
   return explainEntity(ws, entity.cmd);
@@ -110,6 +111,54 @@ function explainPlayer(ws: Workspace, cmd: Command): string[] {
     "E un jucător: un personaj jucat de un om, fără LLM. Când scrie el, @PLAYER duce la fișa asta.",
   ];
   return [...lines, ...explainEntity(ws, cmd).slice(1)];
+}
+
+/** Un rol `👤(actor: @AGENT, id: @ROL)`: agentul, aici; ce adaugă și ce face la `➡️ @ROL`. */
+function explainRole(ws: Workspace, entity: Entity): string[] {
+  const { cmd, id } = entity;
+  const agent = ws.actorOf(cmd)!;
+  const inside = entity.parent ? ` în ${titleOf(entity.parent.cmd)}` : "";
+  const lines = [
+    `${displayEmoji(cmd.emoji)} ${agent.name} (rol) · @${id} · ${where(ws, cmd)}`,
+    `E rolul lui ${agent.name} (@${agent.key})${inside}: agentul, cu fișa lui, plus ce scrie aici.`,
+  ];
+  const templates = sourcesOf(cmd, ws).slice(1);
+  if (templates.length)
+    lines.push(`Moștenește din: ${templates.map(name).join(", ")}`);
+  const facets = lineageOf(cmd, ws).kept.filter(
+    (k) => !isRule(k.cmd) && k.cmd.emoji !== E.param,
+  );
+  if (facets.length) {
+    lines.push(
+      "",
+      `Intră în promptul lui ${agent.name} când vorbește din rol:`,
+    );
+    for (const { cmd: c, from } of facets)
+      lines.push(`  ${label(c)}${from ? `   ← din ${name(from)}` : ""}`);
+  }
+  const params = ws.paramsOf(cmd);
+  if (params.length) {
+    lines.push("", `Parametri (➡️ @${id}(…), citiți cu @ARGS::@NUME):`);
+    for (const p of params) lines.push(`  ${label(p)}`);
+  }
+  const rules = lineageOf(cmd, ws).kept.filter((k) => isRule(k.cmd));
+  if (rules.length) {
+    lines.push("", `Reguli (ale lui ${agent.name}, ascultă mereu):`);
+    for (const { cmd: c } of rules) lines.push(`  ${label(c)}`);
+  }
+  const own = ws.children(cmd).filter((n) => n.kind === "call" || n.step);
+  lines.push(
+    "",
+    `La ➡️ @${id}:`,
+    ...(own.length
+      ? [
+          `  pașii rulează cu vocea lui ${agent.name}:`,
+          ...steps(own, ws).map((l) => `  ${l}`),
+        ]
+      : [`  fără pași: rolul și fișa lui ${agent.name} intră în context`]),
+  );
+  lines.push(...usedFrom(ws, id));
+  return lines;
 }
 
 function explainTemplate(ws: Workspace, cmd: Command): string[] {

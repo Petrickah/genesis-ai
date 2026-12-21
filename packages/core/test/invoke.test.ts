@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { loadWorkspace, MockProvider, Runtime } from "../src/index.ts";
+import { explain, loadWorkspace, MockProvider, Runtime } from "../src/index.ts";
 
 const SOURCE = `📄(paper: "Krakoa", id: @KRK_PAP_KRAKOA) {
     👤(actor: "Kurt", id: @KRK_ACT_KURT) {
@@ -244,5 +244,55 @@ describe("➡️ @ROL(reply: …): un rol cu parametri 📥", () => {
     assert.match(text, /@KRK_ACT_KURT nu are parametri 📥/);
     assert.match(text, /@KRK_CON_CEREBRO nu primește argumente/);
     assert.match(text, /primește "text", nu un id/);
+  });
+});
+
+describe("un rol în prompt și în /explică", () => {
+  const SRC = `📄(paper: "Krakoa", id: @KRK_PAP_KRAKOA) {
+    👤(agent: "Xavier", id: @KRK_AGT_XAVIER)
+    👤(agent: "Kurt", id: @KRK_AGT_KURT)
+    🧠(concept: "Protocol", id: @KRK_CON_PROTOCOL) {
+        👤(actor: @KRK_AGT_XAVIER, id: @KRK_ACT_XAVIER) {
+            🔑[ @Ethics ]
+            ⚖️(intent: "Menținerea echilibrului.")
+            📥(param: "reply")
+            ➡️ 💬(type: "Reply", to: @USER) { 📝[ @ARGS::@REPLY ] }
+            ➡️ @KRK_AGT_KURT
+        }
+        ➡️ @KRK_ACT_XAVIER(reply: "Vorbește despre echilibru.")
+    }
+}
+`;
+
+  async function load() {
+    const dir = mkdtempSync(join(tmpdir(), "genesis-role-prompt-"));
+    writeFileSync(join(dir, "index.kn"), SRC);
+    return loadWorkspace(dir);
+  }
+
+  it("fațetele rolului intră în promptul agentului, nu și al altuia chemat din rol", async () => {
+    const ws = await load();
+    const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+    await rt.start();
+    const r = await rt.run(ws.entities.get("KRK_CON_PROTOCOL")!, "salut");
+    const system = r.prompts[0]!.messages[0]!.content;
+    assert.match(
+      system,
+      /În rolul tău de acum \(Protocol\):\nDomeniile tale: Ethics\.\nPrincipiu: Menținerea echilibrului\./,
+    );
+    assert.doesNotMatch(system, /reply/i);
+  });
+
+  it("/explică un rol: agentul, ce intră în prompt, parametrii, pașii", async () => {
+    const ws = await load();
+    const text = explain(ws, "@KRK_ACT_XAVIER")!.join("\n");
+    assert.match(text, /^👤 Xavier \(rol\) · @KRK_ACT_XAVIER/);
+    assert.match(text, /E rolul lui Xavier \(@KRK_AGT_XAVIER\) în Protocol/);
+    assert.match(
+      text,
+      /Intră în promptul lui Xavier când vorbește din rol:\n {2}🔑/,
+    );
+    assert.match(text, /Parametri .*\n {2}📥 param: "reply"/);
+    assert.doesNotMatch(text, /template/);
   });
 });

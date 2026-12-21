@@ -312,6 +312,8 @@ interface Ctx {
   event?: Record<string, StateValue>;
   /** Argumentele programului `📄` care rulează (`@ARGS::@NUME`), după numele parametrului. */
   args?: Map<string, StateValue>;
+  /** Rolul `👤(actor: @AGENT)` din care vorbește agentul: fațetele lui intră în prompt. */
+  role?: { cmd: Command; where?: string };
 }
 
 /**
@@ -722,7 +724,12 @@ export class Runtime {
         const actor = this.ws.actorOf(cmd);
         if (actor) {
           // un rol: agentul definit în altă parte joacă în scena asta
-          const role: Ctx = { ...ctx, self: actor, scope: actor.key };
+          const role: Ctx = {
+            ...ctx,
+            self: actor,
+            scope: actor.key,
+            role: { cmd, where: ctx.run.where || undefined },
+          };
           this.log(role, `👤 ${actor.name} (rol)`);
           return this.nested(role, () =>
             this.steps(this.ws.children(cmd), role),
@@ -919,6 +926,10 @@ export class Runtime {
         ...ctx,
         self: actor,
         scope: actor.key,
+        role: {
+          cmd: entity.cmd,
+          where: entity.parent ? titleOf(entity.parent.cmd) : undefined,
+        },
         ...(bound && { args: bound }),
       };
       this.log(role, `➡️ @${id}: 👤 ${actor.name} (rol)`);
@@ -1485,11 +1496,17 @@ export class Runtime {
           (recipient.kind === "user" && journalWanted(cmd, agent)
             ? JOURNAL_RECALL
             : 0);
+        // rolul, doar dacă e chiar al agentului care vorbește (un alt agent chemat din rol nu-l ia)
+        const role =
+          ctx.role && this.ws.actorOf(ctx.role.cmd)?.key === agent.key
+            ? ctx.role
+            : undefined;
         const prompt = buildPrompt({
           ws: this.ws,
           agent,
           message: cmd,
           to: recipient,
+          ...(role && { role }),
           context: ctx.run.context,
           // o variabilă care ține un id (de ex. HOLDING = @NEX_AST_FAN) ajunge cu numele lui
           state: Object.fromEntries(

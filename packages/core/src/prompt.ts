@@ -12,6 +12,7 @@ import {
 } from "@genesis/kn-dsl";
 import { displayEmoji } from "@genesis/kn-dsl";
 import { isRule, type Agent } from "./agent.ts";
+import { declarationsOf } from "./inherit.ts";
 import type { FacetSchema } from "./language.ts";
 import { membersOf } from "./members.ts";
 import { VERSES_FORMAT, type SceneData } from "./scene.ts";
@@ -65,6 +66,8 @@ export interface PromptInput {
   mechanics?: string[];
   /** Jucătorul care scrie (`👤(player:)`): îi răspunzi lui, pe nume. */
   player?: { id: string; name: string };
+  /** Rolul din care vorbește agentul acum (`👤(actor: @AGENT)`), și unde e scris. */
+  role?: { cmd: Command; where?: string };
 }
 
 /** Cât text dintr-un .md intră în blocul de date. */
@@ -97,6 +100,17 @@ export function identityLines(
           : l,
       ),
   ];
+}
+
+/**
+ * Fațetele unui rol `👤(actor: @AGENT)` (cu ce moștenește rolul), rând cu rând: ce e agentul
+ * aici, în plus față de fișa lui. Fără parametri `📥`, reguli și pași.
+ */
+export function roleLines(ws: Workspace, role: Command): string[] {
+  return declarationsOf(role, ws)
+    .filter((c) => c.emoji !== E.param)
+    .map((c) => identityLine(c, ws))
+    .filter((l): l is string => !!l);
 }
 
 /** Câte replici-exemplu intră în prompt. */
@@ -151,6 +165,14 @@ export const INTERNAL_NAMES =
 
 export function buildPrompt(p: PromptInput): string {
   const identity = identityLines(p.ws, p.agent);
+  const role = p.role ? roleLines(p.ws, p.role.cmd) : [];
+  if (role.length)
+    identity.push(
+      p.role?.where
+        ? `În rolul tău de acum (${p.role.where}):`
+        : "În rolul tău de acum:",
+      ...role,
+    );
   const voice = voiceLines(p.ws, p.agent);
   if (voice.length)
     identity.push(
@@ -259,8 +281,27 @@ const IDENTITY: Record<string, Template> = {
     sentence(
       `Atitudine: ${attrText(c, "stance") ?? "—"}${c.data?.length ? ` — ${phrases(c.data)}` : ""}`,
     ),
-  "☢": (c) => `Important: ${sentence(text(c.data))}`,
-  "⚖": (c) => `Principiu: ${sentence(text(c.data))}`,
+  // ☢️(critical: "High", value: @X) [ ... ]: nivelul nu e text, ținta (un id) da
+  "☢": (c, ws) => {
+    const value = getAttr(c, "value");
+    const about = isRef(value) ? ` (despre ${plain(value, ws)})` : "";
+    const body = text(c.data) || attrText(c, "critical") || "—";
+    return `Important${about}: ${sentence(body)}`;
+  },
+  // ⚖️(intent: "Titlu", value: "Motto") [ ... ]; fără listă, titlul e chiar principiul
+  "⚖": (c) => {
+    const title = attrText(c, "intent");
+    const value = attrText(c, "value");
+    const body = text(c.data);
+    if (!body) return `Principiu: ${sentence(title ?? value ?? "—")}`;
+    const head = [
+      title && `„${title}”`,
+      value && value !== title && `(„${value}”)`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return `Principiu${head ? ` ${head}` : ""}: ${sentence(body)}`;
+  },
   "🎵": (c) =>
     `Muzică${attrText(c, "part") ? ` (${attrText(c, "part")})` : ""}: ${sentence(text(c.data))}`,
   [E.note]: (c) =>
