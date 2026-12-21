@@ -25,7 +25,10 @@ function workspace(cerebro: string, semantic = false): string {
     join(dir, "index.kn"),
     `📄(paper: "W", id: @W) {
     ${SCHEMA}
-    🧠(concept: "Porțile", id: @KRK_CON_PORTI) { 📝[ "Porțile Krakoa." ] }
+    🧠(concept: "Porțile", id: @KRK_CON_PORTI) {
+        📝[ "Porțile Krakoa." ]
+        🗂️(table: "Destinații", id: @KRK_TAB_DESTINATII) { 🔹(key: @Arakko, value: "Prin poarta roșie.") }
+    }
     📄(paper: "Agenți", file: "agents/")
 }
 `,
@@ -61,8 +64,8 @@ const LIBRARY = `    🧠(concept: "Limite", id: @KRK_CON_LIMITE) { 📝[ "Nu ci
         🔹(key: @Alpha, value: "Prima bandă.")
     }`;
 
-async function prompt(semantic = false, input = "salut") {
-  const ws = await loadWorkspace(workspace(`${AGENT}\n${LIBRARY}`, semantic));
+async function prompt(semantic = false, input = "salut", agent = AGENT) {
+  const ws = await loadWorkspace(workspace(`${agent}\n${LIBRARY}`, semantic));
   assert.deepEqual(ws.problems, []);
   const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
   await rt.start();
@@ -86,6 +89,33 @@ describe("fișa agentului în prompt", () => {
     assert.match(
       system,
       /\n {2}Știi tabelul „Abilități”: Mind Link: Leagă două minți\. Scan: Scanează planeta\.\n/,
+    );
+  });
+});
+
+describe("un concept își aduce tabelele", () => {
+  it("în fațetă: conceptul, iar sub el tabelul lui; 🔑 dinăuntru nu devin domenii", async () => {
+    const agent = AGENT.replace(
+      /🗂️\(table: "Abilități"/,
+      `🧠(concept: "Constrângeri", id: @KRK_CON_CONSTRANGERI) {
+                🔑[ @MindLink, @Scan ]
+                📝[ "Doar cu acord." ]
+                🗂️(table: "Abilități"`,
+    ).replace(/(Scanează planeta\."\)\n\s*\})/, "$1\n            }");
+    const { system } = await prompt(false, "salut", agent);
+    assert.match(
+      system,
+      /\n {2}Știi despre „Constrângeri”: Doar cu acord\.\n {4}Știi tabelul „Abilități”: Mind Link: Leagă două minți\. Scan: Scanează planeta\.\n/,
+    );
+    assert.doesNotMatch(system, /Domeniile tale: Mind Link/);
+  });
+
+  it("RECALL pe un concept aduce și tabelul din el", async () => {
+    const { system } = await prompt();
+    const data = system.slice(system.indexOf("Date:"));
+    assert.match(
+      data,
+      /Porțile Krakoa\.[\s\S]*Destinații: Arakko: Prin poarta roșie\./,
     );
   });
 });

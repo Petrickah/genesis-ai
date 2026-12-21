@@ -331,7 +331,11 @@ const IDENTITY: Record<string, Template> = {
       ? `Principiu${name ? ` „${name}”` : ""}: ${sentence(what || "—")}`
       : null;
   },
-  [E.concept]: (c, ws) => knowledge(c, ws),
+  // un concept aduce și ce are înăuntru: tabelele și conceptele lui, indentate sub el
+  [E.concept]: (c, ws) => {
+    const line = knowledge(c, ws);
+    return line ? [line, ...facetBody(c, ws)].join("\n") : null;
+  },
   // un fragment-șablon (cu parametri) e o funcție, nu ceva despre agent
   [E.fragment]: (c, ws) => (isTemplateFragment(c) ? null : knowledge(c, ws)),
   [E.table]: (c, ws) =>
@@ -456,7 +460,9 @@ function facetBody(cmd: Command, ws: Workspace): string[] {
         !isRule(c) &&
         c.emoji !== E.note &&
         c.emoji !== E.content &&
-        c.emoji !== E.param,
+        c.emoji !== E.param &&
+        // 🔑 dinăuntru sunt etichete ale intrării, nu domeniile agentului
+        c.emoji !== E.keys,
     )
     .map((c) => identityLine(c, ws))
     .filter((l): l is string => !!l)
@@ -676,6 +682,12 @@ export function entityText(e: Entity, ws?: Workspace): string {
   // ce spune blocul KN (descrierea, legăturile, câmpurile) vine întâi, ca rezumat;
   // textul din .md (tot fișierul sau secțiunea lui) vine după
   const body = e.cmd.emoji === E.table ? tableText(e.cmd, ws) : describe(e.cmd);
+  // tabelele din corpul intrării vin cu ea: RECALL pe un concept îi aduce și tabelul
+  const tables = ws
+    ? commandsOf(ws.children(e.cmd))
+        .filter((c) => c.emoji === E.table && !c.step)
+        .map((c) => `${titleOf(c)}: ${sentence(tableText(c, ws))}`)
+    : [];
   // legăturile (🔗) spun de ce ține intrarea: „Derivat din: …”, cu nume, nu cu id-uri
   const links = ws
     ? commandsOf(e.cmd.body ?? [])
@@ -685,6 +697,7 @@ export function entityText(e: Entity, ws?: Workspace): string {
     : [];
   const text = [
     [body, ...links, structure(e, ws)].filter(Boolean).join(" "),
+    ...tables,
     e.content,
   ]
     .filter(Boolean)
