@@ -358,7 +358,8 @@ o colecție: fiecare concept cu secțiunea lui.
 6. **Moștenire `🔗`.** `🔗(type: "Inheritance") [ @TEMPLATE ]` copiază în agent declarațiile
    template-ului (identitatea) și regulile lui. Ce declară agentul are prioritate: o declarație
    proprie de același fel (aceeași primă cheie, ca `🧩(stance:)`, sau aceeași variabilă `📌`) o
-   înlocuiește pe cea moștenită. Legăturile `🔗` și regulile se adună. **Pașii `➡️` nu se
+   înlocuiește pe cea moștenită. Principiile `⚖️`, avertismentele `☢️` și notele `📝(type:)` sunt
+   mai multe: se înlocuiesc doar cu același titlu (`⚖️(intent: "Rol")` nu șterge legile moștenite). Legăturile `🔗` și regulile se adună. **Pașii `➡️` nu se
    moștenesc**: ei rulează doar la `/run`, pentru entitatea în care sunt scriși. Ce primește un
    agent, de unde și ce s-a ignorat arată `/explică <nume>`. Moștenirea merge pe orice entitate, cu
    modele `template: true` (§5, „Moștenire: modele pentru orice entitate”).
@@ -1165,8 +1166,8 @@ Fiecare santinelă își are starea ei: `@DR_SANTINELA_1::@HP` pornește de la 1
   primește parametrii `📥` ai altei scheme; un model de schemă (`🧱(facet: ..., template:
   true)`) nu declară o fațetă, doar adună parametrii comuni.
 - **Ce înlocuiește ce.** O declarație proprie înlocuiește una moștenită cu aceeași variabilă
-  `📌`, același parametru `📥`, aceeași fațetă (după numele ei din schemă) sau, altfel,
-  același emoji cu aceeași primă cheie.
+  `📌`, același parametru `📥`, aceeași fațetă (după numele ei din schemă), același titlu la
+  `⚖️`, `☢️` și `📝(type:)` sau, altfel, același emoji cu aceeași primă cheie.
 - **De unde vine un membru.** `/explică` și editorul îl arată: „`::@HP = 12 ← din Santinelă`”.
   După `Inheritance [ @`, editorul propune întâi modelele. Un cerc de moștenire e eroare.
 

@@ -38,6 +38,12 @@ import {
   renameMemory,
   searchMemory,
   triage,
+  houseOf,
+  parseSubjectReport,
+  commonTagsOf,
+  writeSubject,
+  type SubjectReport,
+  DRAFTS_DIR,
   type PromptRecord,
   type UsageMeter,
   writeWorkspaceTypes,
@@ -479,15 +485,26 @@ export const commands: Record<string, Command> = {
   },
 
   card: {
-    usage: "/card <fișier.md|dosar>… | /card merge <ciornă.kn|dosar>…",
+    usage:
+      "/card <fișier.md|dosar>… [--to <dosar>] | /card merge <ciornă.kn|dosar>…",
     description:
-      "Triază notițe vechi: ce e agent, concept sau protocol, ce e balast; din rândurile păstrate scrie ciorne .kn în drafts/ (pentru ce există deja: doar ce lipsește). merge = pune completările în fișele existente",
+      "Triază notițe vechi: ce e agent, concept sau protocol, ce e balast; din rândurile păstrate scrie ciorne .kn în drafts/ (pentru ce există deja: doar ce lipsește). O fișă „Subject Report” se disecă fără LLM, direct în agent (--to: unde se scriu). merge = pune completările în fișele existente",
     async run(session, args) {
       if (!args.length)
         return out(chalk.red("Folosire: /card <fișier.md|dosar>…"));
       if (args[0] === "merge") return mergeDrafts(session, args.slice(1));
+      // --to <dosar>: unde se scriu agenții din fișele „Subject Report” (implicit drafts/)
+      const to = args.indexOf("--to");
+      const target =
+        to >= 0 && args[to + 1]
+          ? resolve(session.ws.root, args[to + 1]!)
+          : join(session.ws.root, DRAFTS_DIR);
+      if (to >= 0) args = [...args.slice(0, to), ...args.slice(to + 2)];
       // o cale cu spații vine în mai multe bucăți: întâi încerc totul ca o cale
-      const whole = resolve(session.ws.root, args.join(" "));
+      const whole = resolve(
+        session.ws.root,
+        args.join(" ").replace(/^["']|["']$/g, ""),
+      );
       const paths = existsSync(whole)
         ? [whole]
         : args.map((a) => resolve(session.ws.root, a));
@@ -500,6 +517,46 @@ export const commands: Record<string, Command> = {
         else files.push(path);
       }
       if (!files.length) return out(chalk.yellow("  Niciun fișier .md."));
+      // fișele „Subject Report”: disecate fără LLM, câte un agent
+      const subjects: string[] = [];
+      const reports: { file: string; report: SubjectReport }[] = [];
+      for (const file of files) {
+        const report = parseSubjectReport(await readFile(file, "utf8"));
+        if (report) reports.push({ file, report });
+      }
+      const house = houseOf(session.ws);
+      const common = commonTagsOf(reports.map((r) => r.report));
+      for (const { file, report } of reports) {
+        subjects.push(file);
+        const from = relative(session.ws.root, file);
+        const r = await writeSubject(
+          session.ws,
+          report,
+          from,
+          target,
+          house,
+          common,
+        );
+        out(
+          r.existing
+            ? chalk.dim(`  există: ${r.name} (@${r.id}, ${r.existing})`)
+            : `  ${chalk.green("agent")} ${chalk.bold(session.ws.rel(r.file!))} ` +
+                chalk.dim(`(${r.name}, @${r.id}; fără LLM)`),
+        );
+      }
+      if (subjects.length) {
+        files.splice(
+          0,
+          files.length,
+          ...files.filter((f) => !subjects.includes(f)),
+        );
+        out(
+          chalk.dim(
+            `  ${subjects.length} fișe „Subject Report” disecate fără LLM. Verifică-le cu /explică și /dry${target.startsWith(join(session.ws.root, DRAFTS_DIR)) ? "; mută-le apoi lângă ceilalți agenți (sau rulează cu --to <dosar>)" : ""}.`,
+          ),
+        );
+        if (!files.length) return;
+      }
       out(
         chalk.dim(
           `  ${files.length} ${files.length === 1 ? "fișier" : "fișiere"}: trierea (un apel pe fișier), apoi o ciornă pe subiect…`,

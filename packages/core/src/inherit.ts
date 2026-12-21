@@ -57,6 +57,17 @@ function signature(cmd: Command, ws: Workspace): string | null {
   if (cmd.emoji === "🔹") return `🔹:${attrText(cmd, "key") ?? ""}`;
   if (getId(cmd) || isRule(cmd) || cmd.emoji === E.anchor || cmd.emoji === "🎯")
     return null;
+  // principiile, avertismentele și notele cu titlu sunt mai multe: se înlocuiesc după titlu
+  // (⚖️(intent: "Rol") nu șterge legile moștenite, ⚖️(intent: "Lege 1") o înlocuiește pe a ei)
+  const first = cmd.attrs?.[0];
+  if (
+    first &&
+    typeof first.value === "string" &&
+    (cmd.emoji === "⚖" ||
+      cmd.emoji === "☢" ||
+      (cmd.emoji === E.note && canonicalKey(first.key) === "type"))
+  )
+    return `${cmd.emoji}:${canonicalKey(first.key)}:${first.value.trim().toLowerCase()}`;
   if (ws.language.facet(cmd.emoji)) {
     const name = facetName(cmd, ws.language);
     return name ? `${cmd.emoji}:${name}` : null;

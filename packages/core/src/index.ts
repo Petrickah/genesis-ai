@@ -183,3 +183,11 @@ export {
 export * from "./merge.ts";
 export * from "./memory.ts";
 export * from "./semantic.ts";
+export {
+  commonTagsOf,
+  houseOf,
+  parseSubjectReport,
+  subjectAgent,
+  writeSubject,
+  type SubjectReport,
+} from "./subject.ts";
