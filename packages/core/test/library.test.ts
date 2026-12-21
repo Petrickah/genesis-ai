@@ -1,7 +1,7 @@
 // Ce intră în prompt din fișa unui agent: fațete cu text propriu (șablon), corpul unei
 // fațete, tabele ca liste și biblioteca agentului (programul lui).
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -228,5 +228,46 @@ describe("➡️ în fața unei reguli", () => {
         '➡️ 🔀(on: "INPUT") e un pas, nu o regulă: fără ➡️, Cerebro reacționează la INPUT',
       ],
     );
+  });
+});
+
+describe("ce nu se vede nu se plătește și nu se explică", () => {
+  it("un ≈ dintr-un `and` mereu fals nu se mai judecă", async () => {
+    const agent = AGENT.replace(
+      "⚓️ {",
+      `⚓️(condition: ("" != "" and @INPUT ≈ "ceva mort") or @INPUT ≈ "o minte") { 💬(type: "Reply", to: @USER) }
+            ⚓️ {`,
+    );
+    const { r } = await prompt(false, "salut", agent);
+    assert.ok(
+      r.trace.some((t) => /≈ triere .*: 1 condiție/.test(t)),
+      r.trace.join("\n"),
+    );
+  });
+
+  it("legenda explică doar fațetele care apar în text", async () => {
+    // ⏳ are schemă, dar stă în metadatele (un bloc dinăuntru) unui concept adus cu RECALL,
+    // pe care textul lui nu le arată
+    const dir = workspace(`${AGENT}\n${LIBRARY}`);
+    const index = join(dir, "index.kn");
+    writeFileSync(
+      index,
+      readFileSync(index, "utf8").replace(
+        '🧠(concept: "Porțile", id: @KRK_CON_PORTI) {',
+        '🧱(facet: "Timp", emoji: "⏳") [ "Când s-a scris." ] { 📥(param: "zi", type: "text") }\n    🧠(concept: "Porțile", id: @KRK_CON_PORTI) { 🧠(concept: "Meta") { ⏳(zi: "2026-12-21") }',
+      ),
+    );
+    const ws = await loadWorkspace(dir);
+    assert.deepEqual(ws.problems, []);
+    const system = buildPrompt({
+      ws,
+      agent: ws.findAgent("Cerebro")!,
+      message: { kind: "command", step: true, emoji: "💬" },
+      to: { kind: "user" },
+      context: [ws.entities.get("KRK_CON_PORTI")!],
+      state: {},
+    });
+    assert.match(system, /## Porțile\nPorțile Krakoa\./);
+    assert.doesNotMatch(system, /Ce înseamnă fațetele|- Timp/);
   });
 });

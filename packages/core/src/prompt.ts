@@ -284,7 +284,10 @@ export function buildPrompt(p: PromptInput): string {
     [`Ești ${p.agent.name}.`, ...identity].join("\n"),
     message.join("\n"),
   ];
-  const legend = schemasUsed(p);
+  const legend = schemasUsed(
+    p,
+    [...sections, ...knowledge, JSON.stringify(data)].join("\n"),
+  );
   if (legend.length)
     sections.push(
       [
@@ -503,15 +506,21 @@ function legendLine(f: FacetSchema): string {
 }
 
 /** Fațetele cu schemă care apar în prompt: în identitate, în context și în mesaj. */
-function schemasUsed(p: PromptInput): FacetSchema[] {
+function schemasUsed(p: PromptInput, rendered: string): FacetSchema[] {
   const lang = p.ws.language;
   if (!lang.facets.size) return [];
   const found = new Set<FacetSchema>();
+  // doar fațetele care chiar se văd în prompt: metadatele unei intrări (⏱️, 🛡️) care nu
+  // intră în textul ei nu au ce explica
+  const shown = (c: Command) => {
+    const line = facetLine(c, p.ws).slice(0, 40);
+    return !!line && rendered.includes(line);
+  };
   const visit = (nodes: readonly Node[]) => {
     for (const c of commandsOf(nodes)) {
       if (c.step) continue;
       const f = lang.facet(c.emoji);
-      if (f) found.add(f);
+      if (f && shown(c)) found.add(f);
       if (c.emoji === E.agent || c.emoji === E.message) continue;
       visit(p.ws.children(c));
     }

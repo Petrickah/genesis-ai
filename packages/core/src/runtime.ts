@@ -3030,9 +3030,25 @@ const APPROX_CACHE = 500;
 const matchKey = (text: string, description: string) =>
   `${text}\u0000${description}`;
 
-/** Condițiile `≈` dintr-o expresie, în ordine. */
+/**
+ * Valoarea unei expresii fără referințe, dacă se vede din text: `"x" == ""` e false.
+ * Așa, după ce un fragment își primește argumentele, o ramură moartă nu mai cere `≈`.
+ */
+function constant(e: Expr): boolean | string | number | undefined {
+  if (typeof e === "string" || typeof e === "number" || typeof e === "boolean")
+    return e;
+  if (!e || typeof e !== "object" || isRef(e) || !("left" in e)) return;
+  if (e.op !== "==" && e.op !== "!=") return;
+  const l = constant(e.left);
+  const r = constant(e.right);
+  if (l === undefined || r === undefined) return;
+  return e.op === "==" ? l === r : l !== r;
+}
+
+/** Condițiile `≈` dintr-o expresie, în ordine; nu și cele dintr-un `and` mereu fals. */
 function approxOf(e: Expr | undefined, out: ApproxExpr[] = []): ApproxExpr[] {
   if (!e || typeof e !== "object" || isRef(e)) return out;
+  if (e.op === "and" && e.args.some((a) => constant(a) === false)) return out;
   if ("args" in e) for (const a of e.args) approxOf(a, out);
   else if ("arg" in e) approxOf(e.arg, out);
   else if (e.op === "≈") out.push(e);
