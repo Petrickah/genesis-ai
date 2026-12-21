@@ -1,4 +1,4 @@
-import type { ChatMessage } from "./llm.ts";
+import type { ChatMessage, LlmProvider } from "./llm.ts";
 import { normalize } from "./workspace.ts";
 
 /**
@@ -16,6 +16,68 @@ export interface Match {
   score: number;
   /** De ce (pe scurt), pentru `/dry` și `/trace`. */
   why?: string;
+}
+
+/** Ce se judecă: un text și descrierile, ca rută (`≈`) sau ca amintiri (RECALL după sens). */
+export interface JudgeRequest {
+  model: string;
+  text: string;
+  descriptions: string[];
+  mode?: "route" | "recall";
+  /** La ce folosește apelul, pentru `/cost`. */
+  purpose?: string;
+}
+
+/**
+ * Judecă descrierile: cu un model de decizie (`judge`, de exemplu OpenRouter Decisions), câte
+ * o întrebare da/nu pe descriere; altfel cu un model de chat, prin `matchRequest`.
+ */
+export async function judgeMatches(
+  provider: LlmProvider,
+  request: JudgeRequest,
+): Promise<Match[]> {
+  if (!request.descriptions.length) return [];
+  if (provider.judge) return provider.judge(request);
+  const answer = await provider.complete({
+    model: request.model,
+    messages: matchRequest(
+      request.text,
+      request.descriptions,
+      request.mode ?? "route",
+    ),
+    temperature: 0,
+    ...(request.purpose && { purpose: request.purpose }),
+  });
+  return parseMatches(answer, request.descriptions.length);
+}
+
+/**
+ * Întrebările pentru un model de decizie: una da/nu pe descriere, cu criteriile din
+ * `matchRequest` (ce înseamnă „da” și ce nu). Textul judecat e trimis separat (`state`).
+ */
+export function decisionQuestions(
+  descriptions: string[],
+  mode: "route" | "recall" = "route",
+): { instructions: string; criteria: { true: string; false: string } }[] {
+  return descriptions.map((d) =>
+    mode === "recall"
+      ? {
+          instructions: `Ajută amintirea «${d}» la răspunsul pentru acest mesaj?`,
+          criteria: {
+            true: "E despre același proiect, aceeași persoană, aceeași temă sau aceeași stare, chiar spusă cu alte cuvinte.",
+            false:
+              "Doar atinge subiectul, sau mesajul e un salut fără subiect.",
+          },
+        }
+      : {
+          instructions: `Este mesajul despre: «${d}»?`,
+          criteria: {
+            true: "E subiectul mesajului sau ce cere omul, chiar spus cu alte cuvinte, indirect sau cu greșeli de scriere.",
+            false:
+              "Apare doar un cuvânt comun, e o cauză sau o urmare nespusă, ori mesajul e neutru (un salut, o întrebare tehnică).",
+          },
+        },
+  );
 }
 
 /** Fraza după care mock-ul recunoaște cererea. */

@@ -1,5 +1,6 @@
 // Cât de bine nimerește clasificatorul pentru `≈`: `pnpm eval:triere [--runs 3] [--model ...]`.
 // Cu un model local: GENESIS_TRIAGE_URL=http://localhost:11434/v1 pnpm eval:triere --model qwen2.5:7b
+// Cu un model de decizie OpenRouter: pnpm eval:triere --decisions upstage/solar-decide
 // Fiecare caz: un mesaj și descrierile care ar trebui să se potrivească (din aceeași listă).
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -8,9 +9,8 @@ import { parseArgs } from "node:util";
 import {
   createMatcher,
   createProvider,
+  judgeMatches,
   MATCH_THRESHOLD,
-  matchRequest,
-  parseMatches,
 } from "../src/index.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -20,6 +20,7 @@ const { values } = parseArgs({
   options: {
     runs: { type: "string", default: "3" },
     model: { type: "string" },
+    decisions: { type: "string" },
   },
 });
 
@@ -74,7 +75,12 @@ if (base.name === "mock" && !process.env.GENESIS_TRIAGE_URL?.trim()) {
   );
   process.exit(1);
 }
-const matcher = createMatcher(base);
+const matcher = createMatcher(
+  base,
+  values.decisions
+    ? { ...process.env, GENESIS_TRIAGE_DECISIONS: values.decisions }
+    : process.env,
+);
 const model =
   values.model ??
   process.env.GENESIS_TRIAGE_MODEL ??
@@ -82,7 +88,7 @@ const model =
   "openai/gpt-6-luna";
 const runs = Math.max(1, Number(values.runs) || 1);
 console.log(
-  `Triere ≈ · ${matcher.name} · ${model} · ${CASES.length} cazuri × ${runs} rulări\n`,
+  `Triere ≈ · ${matcher.name}${matcher.judge ? "" : ` · ${model}`} · ${CASES.length} cazuri × ${runs} rulări\n`,
 );
 
 let correct = 0;
@@ -95,12 +101,13 @@ for (const c of CASES) {
     const started = Date.now();
     let got: number[];
     try {
-      const answer = await matcher.complete({
-        model,
-        messages: matchRequest(c.say, DESCRIPTIONS),
-        temperature: 0,
-      });
-      got = parseMatches(answer, DESCRIPTIONS.length)
+      got = (
+        await judgeMatches(matcher, {
+          model,
+          text: c.say,
+          descriptions: DESCRIPTIONS,
+        })
+      )
         .map((m, i) => (m.score >= MATCH_THRESHOLD ? i + 1 : 0))
         .filter(Boolean);
     } catch (err) {
@@ -126,6 +133,13 @@ for (const c of CASES) {
 const avg = times.length
   ? Math.round(times.reduce((a, b) => a + b, 0) / times.length)
   : 0;
+const usage = matcher.usage?.entries() ?? [];
+const cost = usage.reduce((a, u) => a + (u.cost ?? 0), 0);
+const tokens = usage.reduce((a, u) => a + u.prompt + u.completion, 0);
+const priced = usage.some((u) => u.cost !== undefined);
 console.log(
-  `\nCorecte: ${correct}/${total} (${Math.round((100 * correct) / Math.max(1, total))}%) · timp mediu pe apel: ${avg} ms`,
+  `\nCorecte: ${correct}/${total} (${Math.round((100 * correct) / Math.max(1, total))}%) · timp mediu pe apel: ${avg} ms` +
+    (usage.length
+      ? ` · ${tokens} tokeni${priced ? ` · cost $${cost.toFixed(6)}` : ""}`
+      : ""),
 );

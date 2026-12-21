@@ -27,12 +27,7 @@ import {
 } from "@genesis/kn-dsl";
 import type { LlmProvider } from "./llm.ts";
 import type { Runtime } from "./runtime.ts";
-import {
-  MATCH_THRESHOLD,
-  matchRequest,
-  parseMatches,
-  type Match,
-} from "./semantic.ts";
+import { MATCH_THRESHOLD, judgeMatches, type Match } from "./semantic.ts";
 import { commandsOf, E, keysOf, titleOf, type Workspace } from "./workspace.ts";
 
 export const MEMORY_DRAFTS = join("drafts", "memorie");
@@ -186,13 +181,14 @@ export async function searchMemory(
     const keys = keysOf(cmd);
     return `${titleOf(cmd)}${keys.length ? ` (${keys.join(", ")})` : ""}`;
   });
-  const answer = await llm.complete({
+  const found = await judgeMatches(llm, {
     model,
-    messages: matchRequest(text, titles, "recall"),
-    temperature: 0,
+    text,
+    descriptions: titles,
+    mode: "recall",
     purpose: "triere",
   });
-  return parseMatches(answer, ids.length)
+  return found
     .map((match, i) => ({ id: ids[i]!, title: titles[i]!, match }))
     .filter((x) => x.match.score >= MATCH_THRESHOLD)
     .sort((a, b) => b.match.score - a.match.score);

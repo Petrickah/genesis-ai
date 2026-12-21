@@ -56,12 +56,7 @@ import {
   type SceneData,
   type Verse,
 } from "./scene.ts";
-import {
-  MATCH_THRESHOLD,
-  matchRequest,
-  parseMatches,
-  type Match,
-} from "./semantic.ts";
+import { MATCH_THRESHOLD, judgeMatches, type Match } from "./semantic.ts";
 import {
   attrText,
   commandsOf,
@@ -2570,13 +2565,12 @@ export class Runtime {
       const descriptions = [...set.keys()];
       let found: Match[];
       try {
-        const answer = await this.matcher.complete({
+        found = await judgeMatches(this.matcher, {
           model: this.matchModel,
-          messages: matchRequest(text, descriptions),
-          temperature: 0,
+          text,
+          descriptions,
           purpose: "triere",
         });
-        found = parseMatches(answer, descriptions.length);
       } catch (err) {
         this.log(
           at,
@@ -2609,13 +2603,13 @@ export class Runtime {
     mode: "route" | "recall" = "route",
   ): Promise<Match[]> {
     try {
-      const answer = await this.matcher.complete({
+      const found = await judgeMatches(this.matcher, {
         model: this.matchModel,
-        messages: matchRequest(text, descriptions, mode),
-        temperature: 0,
+        text,
+        descriptions,
+        mode,
         purpose: "triere",
       });
-      const found = parseMatches(answer, descriptions.length);
       const hits = found.filter((m) => m.score >= MATCH_THRESHOLD).length;
       this.log(
         at,

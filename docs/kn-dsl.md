@@ -93,8 +93,11 @@ O referință `@X` care nu e un `id` declarat e un **simbol**, adică o valoare 
 - `/dry` și `/trace` arată scorul și motivul: `ramura 2/5 (@INPUT ≈ "…") [≈ 0.85 — oboseală
   spusă indirect]`. La `/dry` trierea e reală (replicile nu).
 - Modelul: `GENESIS_TRIAGE_MODEL` (implicit modelul agenților). Cu `GENESIS_TRIAGE_URL` trierea
-  merge la alt server, de exemplu un model mic în Ollama. `pnpm eval:triere` măsoară cât de bine
-  nimerește. Fără LLM (mock, teste), `≈` se potrivește pe cuvinte cu aceleași prime 5 litere.
+  merge la alt server, de exemplu un model mic în Ollama. Cu `GENESIS_TRIAGE_DECISIONS` (un
+  model de decizie OpenRouter, de exemplu `upstage/solar-decide`), fiecare descriere e o
+  întrebare da/nu, scorul e probabilitatea lui „da”, iar plata e doar pe intrare (fără „de ce”
+  în trace). `pnpm eval:triere` măsoară cât de bine nimerește. Fără LLM (mock, teste), `≈` se
+  potrivește pe cuvinte cu aceleași prime 5 litere.
 
 ## 3. Declarație sau pas: `➡️`
 

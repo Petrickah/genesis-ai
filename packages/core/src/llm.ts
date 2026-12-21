@@ -1,4 +1,10 @@
-import { MATCH_FORMAT, mockMatchAnswer } from "./semantic.ts";
+import {
+  decisionQuestions,
+  MATCH_FORMAT,
+  mockMatchAnswer,
+  type JudgeRequest,
+  type Match,
+} from "./semantic.ts";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -17,6 +23,11 @@ export interface CompletionRequest {
 export interface LlmProvider {
   readonly name: string;
   complete(request: CompletionRequest): Promise<string>;
+  /**
+   * Un model de decizie: judecă direct descrierile (`≈`, RECALL după sens), cu un scor pe
+   * fiecare. Fără ea, judecata trece printr-un prompt de chat (`judgeMatches`).
+   */
+  judge?(request: JudgeRequest): Promise<Match[]>;
   /** Ce a consumat (pentru `/cost`), dacă providerul ține socoteala. */
   readonly usage?: UsageMeter;
 }
@@ -117,6 +128,10 @@ export function createMatcher(
   fallback: LlmProvider,
   env: NodeJS.ProcessEnv = process.env,
 ): LlmProvider {
+  // un model de decizie OpenRouter: plătești doar intrarea, răspunsul e o probabilitate
+  const decisions = env.GENESIS_TRIAGE_DECISIONS?.trim();
+  const key = env.GENESIS_TRIAGE_KEY?.trim() || env.OPENROUTER_API_KEY?.trim();
+  if (decisions && key) return new DecisionsProvider({ key, model: decisions });
   const url = env.GENESIS_TRIAGE_URL?.trim();
   if (!url) return fallback;
   return new OpenAICompatibleProvider({
@@ -237,6 +252,138 @@ export class OpenRouterProvider extends OpenAICompatibleProvider {
       // OpenRouter spune și costul fiecărui apel (pentru /cost)
       extra: { usage: { include: true } },
     });
+  }
+}
+
+// ── OpenRouter Decisions: modele de decizie ─────────────────────────────
+
+/** Răspunsul `POST /api/v1/decisions` (doar ce folosim). */
+interface DecisionsResponse {
+  model?: string;
+  answers?: Record<string, { type?: string; noul?: number } | undefined>;
+  usage?: { input_tokens?: number; output_tokens?: number; cost?: number };
+  error?: { message?: string } | string;
+}
+
+/** Câte întrebări pleacă într-o cerere (API-ul nu spune o limită; ținem cererile mici). */
+const DECISIONS_BATCH = 50;
+/** De câte ori reîncercăm la 429 (limită de rată), cu așteptare crescătoare. */
+const DECISIONS_RETRIES = 3;
+
+/**
+ * Un model de decizie prin OpenRouter Decisions API (de exemplu `upstage/solar-decide`):
+ * mesajul pleacă o dată (`state`), iar fiecare descriere e o întrebare da/nu (`noul`), cu
+ * probabilitatea lui „da” ca scor. Se plătesc doar tokenii de intrare. Nu generează text:
+ * agenții vorbesc tot prin providerul lor.
+ */
+export class DecisionsProvider implements LlmProvider {
+  readonly name: string;
+  readonly usage = new UsageMeter();
+  private readonly key: string;
+  private readonly model: string;
+  private readonly endpoint: string;
+  private readonly fetcher: typeof fetch;
+
+  constructor({
+    key,
+    model,
+    url = "https://openrouter.ai/api/v1/decisions",
+    fetcher = fetch,
+  }: {
+    key: string;
+    model: string;
+    url?: string;
+    /** Pentru teste. */
+    fetcher?: typeof fetch;
+  }) {
+    this.key = key;
+    this.model = model;
+    this.endpoint = url;
+    this.fetcher = fetcher;
+    this.name = `decisions · ${model}`;
+  }
+
+  complete(): Promise<string> {
+    return Promise.reject(
+      new Error(`${this.name}: un model de decizie nu scrie text, doar judecă`),
+    );
+  }
+
+  async judge({
+    text,
+    descriptions,
+    mode = "route",
+    purpose = "triere",
+  }: JudgeRequest): Promise<Match[]> {
+    const questions = decisionQuestions(descriptions, mode);
+    const out: Match[] = [];
+    for (let start = 0; start < questions.length; start += DECISIONS_BATCH) {
+      const batch = questions.slice(start, start + DECISIONS_BATCH);
+      const body = await this.post({
+        model: this.model,
+        state: text,
+        questions: Object.fromEntries(
+          batch.map((q, i) => [`d${start + i + 1}`, { type: "noul", ...q }]),
+        ),
+      });
+      batch.forEach((_, i) => {
+        const p = body.answers?.[`d${start + i + 1}`]?.noul;
+        // un refuz sau o întrebare fără răspuns: nu se potrivește
+        out.push({
+          score: typeof p === "number" ? Math.max(0, Math.min(1, p)) : 0,
+        });
+      });
+      const u = body.usage;
+      this.usage.add({
+        purpose,
+        model: body.model ?? this.model,
+        prompt: u?.input_tokens ?? estimateTokens(text),
+        completion: u?.output_tokens ?? 0,
+        ...(typeof u?.cost === "number" && { cost: u.cost }),
+        ...(u?.input_tokens === undefined && { estimated: true }),
+      });
+    }
+    return out;
+  }
+
+  private async post(payload: unknown): Promise<DecisionsResponse> {
+    for (let attempt = 0; ; attempt++) {
+      let res: Response;
+      try {
+        res = await this.fetcher(this.endpoint, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${this.key}`,
+            "Content-Type": "application/json",
+            "X-Title": "GenesisAI",
+          },
+          body: JSON.stringify(payload),
+        });
+      } catch (err) {
+        throw new Error(
+          `${this.name}: nu răspunde (${(err as Error).message})`,
+          { cause: err },
+        );
+      }
+      if (res.status === 429 && attempt < DECISIONS_RETRIES) {
+        const after = Number(res.headers.get("retry-after"));
+        const wait =
+          Number.isFinite(after) && after > 0
+            ? after * 1000
+            : 500 * 2 ** attempt;
+        await new Promise((r) => setTimeout(r, Math.min(wait, 10_000)));
+        continue;
+      }
+      const body = (await res.json().catch(() => ({}))) as DecisionsResponse;
+      if (!res.ok) {
+        const message =
+          typeof body.error === "string" ? body.error : body.error?.message;
+        throw new Error(
+          `${this.name} ${res.status}: ${message ?? res.statusText}`,
+        );
+      }
+      return body;
+    }
   }
 }
 

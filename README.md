@@ -190,7 +190,16 @@ GENESIS_TRIAGE_URL=http://localhost:11434/v1   # opțional; altfel, același pro
 GENESIS_TRIAGE_MODEL=qwen2.5:7b
 ```
 
-`pnpm eval:triere --model …` măsoară cât de bine nimerește un model.
+Sau un model de decizie de pe OpenRouter (Decisions API): primește mesajul și câte o întrebare
+da/nu pe descriere, răspunde cu probabilitatea lui „da” și se plătește doar intrarea. Folosește
+aceeași `OPENROUTER_API_KEY` (sau `GENESIS_TRIAGE_KEY`); agenții vorbesc tot prin modelul lor.
+
+```sh
+GENESIS_TRIAGE_DECISIONS=upstage/solar-decide
+```
+
+`pnpm eval:triere --model …` măsoară cât de bine nimerește un model de chat, iar
+`pnpm eval:triere --decisions upstage/solar-decide` unul de decizie (cu tokenii și costul).
 
 ## Teste de consistență (cu modelul real)
 
