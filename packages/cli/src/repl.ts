@@ -5,6 +5,7 @@ import { commands, reportProblems } from "./commands.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { SYMBOLS } from "@genesis/kn-dsl";
 import {
+  createComposer,
   createMatcher,
   DryRunProvider,
   loadWorkspace,
@@ -19,14 +20,17 @@ import {
   type SessionPlace,
   type Agent,
   type Beat,
+  type Composer,
   type Habitat,
   type LlmProvider,
   type Message,
   type JournalEntry,
   type PromptRecord,
   type RunResult,
+  type Song,
   type Workspace,
 } from "@genesis/core";
+import { play, saveSong, stop } from "./player.ts";
 
 /** Starea unei sesiuni REPL. */
 export class Session {
@@ -46,6 +50,8 @@ export class Session {
   /** Cine judecă `≈` (și la /dry: trierea e reală, ca simularea să arate ce s-ar alege). */
   readonly matcher: LlmProvider;
   readonly matchModel: string | undefined;
+  /** Cine cântă un `💬(format: "song")` (Lyria prin OpenRouter); fără el, doar versurile. */
+  readonly composer: Composer | undefined;
 
   private constructor(ws: Workspace, llm: LlmProvider, defaultModel: string) {
     this.ws = ws;
@@ -53,6 +59,8 @@ export class Session {
     this.defaultModel = defaultModel;
     this.matcher = createMatcher(llm);
     this.matchModel = process.env.GENESIS_TRIAGE_MODEL?.trim() || undefined;
+    // fără cheie reală (mock), nici muzică: un cântec ar costa fără ca agenții să vorbească
+    this.composer = llm.name === "mock" ? undefined : createComposer();
     this.runtime = this.createRuntime();
     this.selectDefaults();
   }
@@ -236,6 +244,7 @@ export class Session {
       defaultModel: this.defaultModel,
       matcher: this.matcher,
       ...(this.matchModel && { matchModel: this.matchModel }),
+      ...(this.composer && { composer: this.composer }),
     });
   }
 
@@ -259,7 +268,10 @@ export class Session {
 }
 
 /** Afișează mesajele unei rulări (și drumul prin arbore, cu `/trace`). */
-export function showResult(session: Session, result: RunResult): void {
+export async function showResult(
+  session: Session,
+  result: RunResult,
+): Promise<void> {
   session.lastPrompts = result.prompts.length
     ? result.prompts
     : session.lastPrompts;
@@ -276,10 +288,14 @@ export function showResult(session: Session, result: RunResult): void {
   }
   for (const m of result.messages.slice(i)) showMessage(m, result);
   if (result.messages.length || result.beats.length) console.log();
+  // cântecele: se salvează în music/ și pornesc (după ce s-au afișat toate mesajele)
+  for (const m of result.messages)
+    if (m.song?.performance) await listen(session, m.song);
 }
 
 function showMessage(m: Message, result: RunResult): void {
   if (m.verses) return showMusical(m, result);
+  if (m.song) return showSong(m, m.song);
   const label = m.type === "Note" ? "bilet" : m.type;
   const type = m.type && m.type !== "Reply" ? chalk.dim(` (${label})`) : "";
   const llm = m.generated ? "" : chalk.dim(" 📂");
@@ -321,6 +337,51 @@ function showMusical(m: Message, result: RunResult): void {
     }
     sing(b.n);
   }
+}
+
+/** Un cântec: titlul, stilul, apoi părțile cu versurile (cele cântate, dacă le avem). */
+function showSong(m: Message, song: Song): void {
+  const sung = song.performance;
+  const title = sung?.title ?? song.title;
+  const sections = sung?.sections ?? song.sections;
+  console.log(
+    `\n🎵 ${chalk.bold(title)}${chalk.dim(` · ${m.from}${sung ? ` · cântat de ${sung.model}` : ""}`)}`,
+  );
+  if (song.style) console.log(chalk.dim.italic(`  ${song.style}`));
+  for (const s of sections) {
+    if (!s.lines.length && !s.note) continue;
+    console.log(
+      chalk.cyan(`\n  [${s.part}]`) +
+        (s.note ? chalk.dim.italic(` ${s.note}`) : ""),
+    );
+    for (const line of s.lines) console.log(chalk.magenta(`    ♪ ${line}`));
+  }
+  if (song.error)
+    console.log(chalk.yellow(`\n  (nu s-a putut cânta: ${song.error})`));
+}
+
+/** Salvează cântecul în music/ și îl pornește cu playerul (`GENESIS_PLAYER`). */
+async function listen(session: Session, song: Song): Promise<void> {
+  let file: string | undefined;
+  try {
+    file = await saveSong(session.ws.root, song);
+  } catch (err) {
+    console.log(chalk.red(`Cântecul nu s-a putut salva: ${errorText(err)}`));
+    return;
+  }
+  if (!file) return;
+  const seconds = song.performance?.seconds;
+  const length = seconds
+    ? ` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+    : "";
+  const player = play(file, (message) =>
+    console.log(chalk.yellow(`  ${message}`)),
+  );
+  console.log(
+    chalk.dim(
+      `  🎧 ${session.ws.rel(file)}${length}${player ? ` · cântă cu ${player[0]} (/music stop îl oprește)` : " · GENESIS_PLAYER=off: doar salvat"}\n`,
+    ),
+  );
 }
 
 function prompt(session: Session): string {
@@ -384,7 +445,7 @@ export async function startRepl(session: Session): Promise<void> {
   console.log(chalk.dim(`  LLM: ${session.llm.name}`) + llmNote + "\n");
 
   // §5.2: comenzile de top cu ➡️ din index.kn pornesc la încărcare
-  showResult(session, await session.runtime.start());
+  await showResult(session, await session.runtime.start());
 
   const rl = createInterface({
     input: process.stdin,
@@ -409,6 +470,7 @@ export async function startRepl(session: Session): Promise<void> {
     rl.prompt();
   }
   rl.close();
+  stop();
   await autosave(session);
   console.log(chalk.dim("La revedere. Krakoa așteaptă."));
 }
@@ -466,7 +528,7 @@ async function handle(session: Session, line: string): Promise<"exit" | void> {
 
   try {
     const result = await session.runtime.input(agent, addressed?.text ?? line);
-    showResult(session, result);
+    await showResult(session, result);
     if (!result.messages.length)
       console.log(
         chalk.dim(

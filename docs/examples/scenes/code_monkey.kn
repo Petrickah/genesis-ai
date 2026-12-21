@@ -4,6 +4,8 @@
 # declanșează când starea altui agent o cere, o reacție la eveniment pe un canal
 # și un „altfel” ca pas (➡️ 🔀). Ancora „The Crush” e descriptivă: un principiu fix.
 # La final, SCENE_END: Cypher transformă scena în musical, cu refrenul din 🎵.
+# Cu `/run @CORP_PAP_OFFICE cântă`, SCENE_SONG: Cypher scrie un cântec și un model
+# de muzică îl cântă (consola afișează versurile și pornește MP3-ul).
 
 ➡️ 📄(paper: "Corporate Purgatory", id: @CORP_PAP_OFFICE) {
     🛰️(listener: "On Social Rejection", id: @CORP_LST_AWKWARD) [ @CORP_FRONT_DESK ]
@@ -107,6 +109,13 @@
         }
     }
 
-    # Cortina: cine vrea, transformă scena (Cypher o face musical)
-    ➡️ 📡(event: "SCENE_END")
+    # Cortina: cine vrea, transformă scena (Cypher o face musical; cu „cântă”, un cântec)
+    ➡️ 🔀 {
+        ⚓️(condition: @INPUT ~ "c[aâ]nt|sing|song") {
+            📡(event: "SCENE_SONG")
+        }
+        ⚓️ {
+            📡(event: "SCENE_END")
+        }
+    }
 }

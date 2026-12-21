@@ -40,7 +40,7 @@ import {
   type Member,
 } from "./members.ts";
 import { write } from "./write.ts";
-import type { ChatMessage, LlmProvider } from "./llm.ts";
+import type { ChatMessage, Composer, LlmProvider } from "./llm.ts";
 import {
   facetText,
   buildPrompt,
@@ -57,6 +57,13 @@ import {
   type Verse,
 } from "./scene.ts";
 import { MATCH_THRESHOLD, judgeMatches, type Match } from "./semantic.ts";
+import {
+  musicPrompt,
+  parsePerformedText,
+  parseSong,
+  songText,
+  type Song,
+} from "./song.ts";
 import {
   attrText,
   commandsOf,
@@ -81,6 +88,8 @@ export interface Message {
   generated: boolean;
   /** Strofele, pentru un `💬(format: "verses")` cu răspuns valid. */
   verses?: Verse[];
+  /** Cântecul, pentru un `💬(format: "song")`: versurile și, cu un model de muzică, audio-ul. */
+  song?: Song;
 }
 
 /** Ce s-a trimis la LLM pentru un mesaj (pentru `/prompt`). */
@@ -395,6 +404,8 @@ export interface RuntimeOptions {
   matchModel?: string;
   /** Seed-ul zarurilor (implicit, unul la întâmplare). */
   seed?: number;
+  /** Cine cântă un `💬(format: "song")` (vezi `createComposer`); fără el, doar versurile. */
+  composer?: Composer;
 }
 
 /** Ceasul sesiunii: tura și generatorul zarurilor (se salvează cu sesiunea). */
@@ -410,6 +421,7 @@ export class Runtime {
   /** Habitatul activ (id-ul lui): ce înseamnă `@HABITAT`. Îl alege consola. */
   habitat: string | undefined;
   private readonly llm: LlmProvider;
+  private readonly composer: Composer | undefined;
   private readonly defaultModel: string;
   private readonly matcher: LlmProvider;
   private readonly matchModel: string;
@@ -444,6 +456,7 @@ export class Runtime {
     // cu un singur jucător declarat, el e cel care scrie
     if (ws.players.size === 1) this.player = [...ws.players.keys()][0];
     this.llm = opts.llm;
+    this.composer = opts.composer;
     this.defaultModel = opts.defaultModel;
     this.matcher = opts.matcher ?? opts.llm;
     this.matchModel = opts.matchModel ?? opts.defaultModel;
@@ -1373,9 +1386,11 @@ export class Runtime {
     const produce = async (): Promise<{
       text: string;
       verses?: Verse[];
+      song?: Song;
     } | null> => {
       let text: string;
       let verses: Verse[] | undefined;
+      let song: Song | undefined;
       if (content) {
         text = (content.data ?? []).map((v) => show(v)).join("\n");
         this.log(ctx, `💬 ${from} → ${to} (${kind}📂 text fix)`);
@@ -1495,7 +1510,14 @@ export class Runtime {
             );
         }
       }
-      return { text, ...(verses && { verses }) };
+      if (attrText(cmd, "format") === "song") {
+        song = parseSong(text, ctx.run.scene ?? type ?? "Cântec") ?? undefined;
+        if (song) {
+          await this.perform(song, ctx);
+          text = songText(song);
+        } else this.log(ctx, `⚠ răspunsul nu are versuri: îl afișez ca text`);
+      }
+      return { text, ...(verses && { verses }), ...(song && { song }) };
     };
 
     if (note) {
@@ -1522,7 +1544,7 @@ export class Runtime {
     }
     const produced = await produce();
     if (!produced) return "failure";
-    const { text, verses } = produced;
+    const { text, verses, song } = produced;
     ctx.run.messages.push({
       from,
       to,
@@ -1530,6 +1552,7 @@ export class Runtime {
       text,
       generated: !content,
       ...(verses && { verses }),
+      ...(song && { song }),
     });
     // în distribuție intră după ce au vorbit: cine scrie musicalul nu se vede pe sine
     if (agent) ctx.run.cast.add(agent.key);
@@ -2629,6 +2652,36 @@ export class Runtime {
 
   private log(ctx: Ctx, line: string): void {
     ctx.run.trace.push(`${"  ".repeat(ctx.run.depth)}${line}`);
+  }
+
+  /**
+   * Cântecul scris de agent ajunge la modelul de muzică. Ce a cântat (audio-ul, versurile
+   * cântate) se pune pe cântec; o eroare nu oprește mesajul: versurile rămân.
+   */
+  private async perform(song: Song, ctx: Ctx): Promise<void> {
+    if (!this.composer) {
+      this.log(ctx, `🎵 fără model de muzică: doar versurile`);
+      return;
+    }
+    this.log(ctx, `🎵 ${this.composer.model} cântă „${song.title}”`);
+    try {
+      const sung = await this.composer.compose({ prompt: musicPrompt(song) });
+      const heard = parsePerformedText(sung.text);
+      song.performance = {
+        audio: sung.audio,
+        format: sung.format,
+        model: sung.model,
+        ...(heard.title && { title: heard.title }),
+        ...(heard.style && { style: heard.style }),
+        ...(heard.sections.some((s) => s.lines.length) && {
+          sections: heard.sections,
+        }),
+        ...(heard.seconds !== undefined && { seconds: heard.seconds }),
+      };
+    } catch (err) {
+      song.error = (err as Error).message;
+      this.log(ctx, `⚠ cântecul n-a putut fi cântat: ${song.error}`);
+    }
   }
 
   private async nested(ctx: Ctx, fn: () => Promise<Status>): Promise<Status> {

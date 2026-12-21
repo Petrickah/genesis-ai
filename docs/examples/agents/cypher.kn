@@ -5,6 +5,8 @@
 # intrările din habitatul activ (@HABITAT) pe care mesajul le menționează.
 # La finalul unei scene (SCENE_END), Cypher o transformă în musical: primește
 # libretul (@SCENE) și răspunde cu strofe, pe care consola le împletește cu replicile.
+# Cu SCENE_SONG, scrie din scenă un cântec (titlu, stil, strofe, refren), pe care
+# un model de muzică îl cântă (Lyria, prin OpenRouter; consola salvează MP3-ul în music/).
 # Ce s-a întâmplat între timp în sesiune (alte discuții, scene rulate) îl află din
 # jurnal: RECALL @JOURNAL.
 
@@ -52,6 +54,22 @@
                 "Replicile se aud deja între strofe: nu le repeta și nu le cita; versurile vin între ele.",
                 "Folosește identitatea personajelor (Date.scene.cast) ca material pentru versuri.",
                 "Dacă Date.scene.music are un refren, el revine între strofe, neschimbat.",
+                "Scrie versurile în limba replicilor."
+            ]
+        }
+    }
+
+    # Aceeași scenă, cântată: Cypher scrie cântecul, modelul de muzică îl cântă
+    # (GENESIS_MUSIC_MODEL, implicit google/lyria-4, ~$0.10 un cântec)
+    ⚓️(event: "SCENE_SONG") {
+        🧬(op: "RECALL", target: @SCENE)
+        💬(type: "Song", to: @USER, format: "song") {
+            🎭(intent: "LYRICAL")
+            📝[
+                "Transformă scena într-un cântec: strofe care o povestesc și un refren care revine.",
+                "Folosește identitatea personajelor (Date.scene.cast) ca material pentru versuri.",
+                "Dacă Date.scene.music are un refren, el devine refrenul cântecului, neschimbat.",
+                "Alege stilul muzical din atmosfera scenei; nu imita un artist sau o piesă anume.",
                 "Scrie versurile în limba replicilor."
             ]
         }

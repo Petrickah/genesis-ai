@@ -133,7 +133,7 @@ describe("workspace", () => {
     );
     const ws = await loadWorkspace(dir);
     assert.deepEqual(ws.problems, [
-      "agents/anran.kn e importat de două ori: din index.kn:13 (dosarul „agents/”) și din agents/cypher.kn:12; contează doar primul",
+      "agents/anran.kn e importat de două ori: din index.kn:13 (dosarul „agents/”) și din agents/cypher.kn:14; contează doar primul",
     ]);
     assert.ok(ws.findAgent("anran"));
   });

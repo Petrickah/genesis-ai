@@ -221,7 +221,10 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
     aliases: ["jurnal"],
     doc: "aduce jurnalul sesiunii în context (false = nu)",
   },
-  format: { aliases: [], doc: "forma răspunsului (verses)" },
+  format: {
+    aliases: [],
+    doc: "forma răspunsului: verses (strofe între replici) sau song (un cântec, cântat de un model de muzică)",
+  },
   in: {
     aliases: [],
     doc: "unde scrie WRITE: un habitat (@HABITAT = cel activ)",
@@ -475,7 +478,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
       a("from", "ref", {
         doc: "cine vorbește, într-o scenă (@USER, un agent)",
       }),
-      a("format", "text", { values: ["verses"] }),
+      a("format", "text", { values: ["verses", "song"] }),
       a("journal", "bool"),
     ],
   },

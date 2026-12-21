@@ -1557,6 +1557,30 @@ primi ca date, fără să vadă KN:
   formatul, se afișează ca text, iar `/trace` arată de ce.
 - Exemplul complet e `scenes/code_monkey.kn`, cu regula din `agents/cypher.kn`.
 
+**Cântecul: scena cântată.** Cu `format: "song"`, agentul scrie un cântec întreg, iar un
+model de muzică îl cântă:
+
+```kn
+⚓️(event: "SCENE_SONG") {
+    🧬(op: "RECALL", target: @SCENE)
+    💬(type: "Song", to: @USER, format: "song") {
+        📝[ "Transformă scena într-un cântec: strofe și un refren care revine." ]
+    }
+}
+```
+
+- Agentul răspunde cu JSON: `{"title", "style", "sections": [{"part": "Verse", "lines": [...]}]}`.
+  Versurile le scrie el, cu vocea și instrucțiunile lui; `style` (genul, instrumentele, vocea)
+  e indicația pentru modelul de muzică. Un răspuns cu versuri simple (`[Chorus]` pe un rând)
+  merge și el.
+- Runtime-ul trimite stilul și versurile la modelul de muzică (`GENESIS_MUSIC_MODEL`, implicit
+  `google/lyria-4` prin OpenRouter). Consola afișează versurile așa cum au fost cântate,
+  salvează MP3-ul în `music/` și îl pornește cu playerul din `GENESIS_PLAYER`.
+- Fără model de muzică (fără cheie, `GENESIS_MUSIC=off`, `/dry`) sau dacă modelul refuză,
+  rămân versurile, iar `/trace` spune de ce. În jurnal și în scenă intră versurile, ca text.
+- În `code_monkey.kn`, finalul alege: `/run @CORP_PAP_OFFICE` dă musicalul cu strofe,
+  `/run @CORP_PAP_OFFICE cântă` dă cântecul (`📡 SCENE_SONG`).
+
 **Operații `🧬` și TypeScript.** O operație caută un handler după `op`:
 - cele de bază vin cu GenesisAI: `RECALL`, `WRITE` și `CARVE`, iar altele se adaugă pe parcurs;
 - `RECALL` aduce intrări în contextul mesajelor următoare, în două forme:

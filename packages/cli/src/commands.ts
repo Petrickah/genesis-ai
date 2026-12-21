@@ -40,6 +40,7 @@ import {
   type PromptRecord,
   type UsageMeter,
 } from "@genesis/core";
+import { listSongs, play, stop } from "./player.ts";
 import { showResult, type Session } from "./repl.ts";
 import { runSplit } from "./split.ts";
 
@@ -229,7 +230,7 @@ export const commands: Record<string, Command> = {
       // starea de la început, dar jurnalul sesiunii rămâne (și intră în el scena)
       session.runtime.reset({ keepSession: true });
       const result = await session.runtime.run(target, rest.join(" "));
-      showResult(session, result);
+      await showResult(session, result);
       if (!result.messages.length)
         out(
           chalk.dim(`(nimeni n-a spus nimic — ${result.status}; vezi /trace)`),
@@ -418,16 +419,54 @@ export const commands: Record<string, Command> = {
     description:
       "Ce a consumat sesiunea: apeluri, tokeni și cost, pe scop (agent, triere, bilet…) și model",
     async run(session, args) {
-      const providers = [...new Set([session.llm, session.matcher])].filter(
-        (p) => p.usage,
-      );
+      const providers = [
+        ...new Set([session.llm, session.matcher, session.composer]),
+      ].filter((p) => p?.usage) as { name: string; usage: UsageMeter }[];
       if (!providers.length)
         return out(chalk.dim("  Providerul nu ține socoteala."));
       if (args[0] === "reset") {
-        for (const p of providers) p.usage!.reset();
+        for (const p of providers) p.usage.reset();
         return out(chalk.dim("  Socoteala pornește de acum."));
       }
-      for (const p of providers) showCost(p.name, p.usage!);
+      for (const p of providers) showCost(p.name, p.usage);
+    },
+  },
+
+  music: {
+    usage: "/music [n|stop]",
+    description:
+      "Cântecele din music/ (cele mai noi întâi); /music 1 îl cântă pe primul, /music stop oprește playerul",
+    async run(session, [arg]) {
+      if (arg === "stop")
+        return out(chalk.dim(stop() ? "  Oprit." : "  Nu cântă nimic."));
+      const songs = await listSongs(session.ws.root);
+      if (!songs.length)
+        return out(
+          chalk.dim(
+            `  Niciun cântec încă. Un 💬(format: "song") le scrie; modelul: ${session.composer?.model ?? "niciunul (fără OPENROUTER_API_KEY sau cu GENESIS_MUSIC=off)"}.`,
+          ),
+        );
+      if (arg) {
+        const n = Number(arg);
+        const file = Number.isInteger(n) && n >= 1 ? songs[n - 1] : undefined;
+        if (!file)
+          return out(chalk.red(`Nu am cântecul ${arg} (1–${songs.length}).`));
+        const player = play(file, (m) => out(chalk.yellow(`  ${m}`)));
+        return out(
+          chalk.dim(
+            player
+              ? `  🎧 ${session.ws.rel(file)} · cântă cu ${player[0]}`
+              : "  GENESIS_PLAYER=off: setează un player ca să-l asculți.",
+          ),
+        );
+      }
+      songs
+        .slice(0, 20)
+        .forEach((file, i) =>
+          out(
+            `  ${chalk.cyan(String(i + 1).padStart(2))}  ${session.ws.rel(file)}`,
+          ),
+        );
     },
   },
 

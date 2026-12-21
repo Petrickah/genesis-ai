@@ -155,6 +155,7 @@ regulilor mici, nu celor mari ca `Node` sau `Command`.
 | `/trace`                                                            | arată drumul prin behavior tree                                                                                                     |
 | `/prompt`                                                           | ce s-a trimis la LLM ultima dată                                                                                                    |
 | `/cost [reset]`                                                     | ce a consumat sesiunea: apeluri, tokeni și cost, pe scop (agent, bilet, triere…) și model                                           |
+| `/music [n \| stop]`                                                | cântecele din `music/`; `/music 1` îl cântă pe cel mai nou, `/music stop` oprește playerul                                          |
 | `/dry <mesaj>`, `/dry run <@id>`                                    | simulează fără LLM: drumul, ce s-ar schimba, promptul fiecărui agent                                                                |
 | `/explică <nume\|@id>`                                              | cum e alcătuit un agent, fără să ruleze: fișa (proprie sau din template), ce ignoră moștenirea, ramurile, /run                      |
 | `/programe`                                                         | tot ce rulează (mesele, protocoalele, fragmentele) și de unde e chemat fiecare                                                      |
@@ -195,11 +196,30 @@ da/nu pe descriere, răspunde cu probabilitatea lui „da” și se plătește d
 aceeași `OPENROUTER_API_KEY` (sau `GENESIS_TRIAGE_KEY`); agenții vorbesc tot prin modelul lor.
 
 ```sh
-GENESIS_TRIAGE_DECISIONS=upstage/solar-decide
+GENESIS_TRIAGE_DECISIONS=liquid/d1.3
 ```
 
 `pnpm eval:triere --model …` măsoară cât de bine nimerește un model de chat, iar
-`pnpm eval:triere --decisions upstage/solar-decide` unul de decizie (cu tokenii și costul).
+`pnpm eval:triere --decisions liquid/d1.3` unul de decizie (cu tokenii și costul). Modelele
+gratuite (`:free`) pot refuza apeluri oricând: bune pentru comparat, nu pentru folosit zilnic.
+
+## Cântece
+
+Un `💬(format: "song")` cere agentului un cântec (titlu, stil, strofe, refren), iar un model de
+muzică de pe OpenRouter îl cântă: implicit `google/lyria-4` (~$0.10 un cântec), cu aceeași
+`OPENROUTER_API_KEY`. Consola afișează versurile, salvează MP3-ul (și versurile, în `.md`) în
+`music/` și îl pornește cu un player:
+
+```sh
+GENESIS_MUSIC_MODEL=google/lyria-3-clip-preview   # opțional: clipuri scurte, ~$0.04
+GENESIS_MUSIC=off                                 # doar versurile, fără model de muzică
+GENESIS_PLAYER="mpv --no-video"                   # playerul; {file} = fișierul, altfel la sfârșit
+GENESIS_PLAYER=off                                # doar salvează
+```
+
+Playerul implicit e `afplay` pe macOS (cântă în consolă), aplicația implicită pe Windows
+(`start`) și pe Linux (`xdg-open`). Exemplul: `/run @CORP_PAP_OFFICE cântă` în `docs/examples`
+(scena Code Monkey, cântată de Cypher).
 
 ## Teste de consistență (cu modelul real)
 

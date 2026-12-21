@@ -15,6 +15,7 @@ import { isRule, type Agent } from "./agent.ts";
 import type { FacetSchema } from "./language.ts";
 import { membersOf } from "./members.ts";
 import { VERSES_FORMAT, type SceneData } from "./scene.ts";
+import { SONG_FORMAT } from "./song.ts";
 import {
   attrText,
   commandsOf,
@@ -449,6 +450,7 @@ function messageLines(message: Command): string[] {
   }
   // la final: modelele respectă mai bine ultima cerință
   if (attrText(message, "format") === "verses") lines.push(VERSES_FORMAT);
+  if (attrText(message, "format") === "song") lines.push(SONG_FORMAT);
   return lines;
 }
 

@@ -387,6 +387,197 @@ export class DecisionsProvider implements LlmProvider {
   }
 }
 
+// ── Muzică: un model care cântă versurile ───────────────────────────────
+
+/** Ce primește un model de muzică: versurile și stilul, deja puse într-un prompt. */
+export interface CompositionRequest {
+  prompt: string;
+  /** Pentru `/cost` (implicit „cântec”). */
+  purpose?: string;
+}
+
+/** Ce întoarce: audio-ul și textul trimis lângă el (descrierea, versurile cântate). */
+export interface Composition {
+  audio: Uint8Array;
+  format: "mp3";
+  model: string;
+  text: string;
+}
+
+/** Un model de muzică (Lyria prin OpenRouter); vezi `createComposer`. */
+export interface Composer {
+  readonly name: string;
+  readonly model: string;
+  readonly usage?: UsageMeter;
+  compose(request: CompositionRequest): Promise<Composition>;
+}
+
+/** Cât așteptăm un cântec (generarea durează zeci de secunde). */
+const COMPOSE_TIMEOUT = 5 * 60_000;
+
+/** O bucată din fluxul SSE de la `/chat/completions` cu `modalities: ["audio", "text"]`. */
+interface AudioChunk {
+  choices?: {
+    delta?: {
+      content?: string;
+      audio?: { data?: string; transcript?: string };
+    };
+    finish_reason?: string | null;
+  }[];
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+  error?: { message?: string } | string;
+}
+
+/**
+ * Un model de muzică prin OpenRouter (implicit `google/lyria-4`): cererea e un chat cu
+ * `modalities: ["audio", "text"]` și `stream: true`; audio-ul vine în bucăți base64, iar
+ * textul (descrierea și versurile cântate) în `delta.content`.
+ */
+export class OpenRouterComposer implements Composer {
+  readonly name: string;
+  readonly model: string;
+  readonly usage = new UsageMeter();
+  private readonly key: string;
+  private readonly endpoint: string;
+  private readonly fetcher: typeof fetch;
+  private readonly timeout: number;
+
+  constructor({
+    key,
+    model,
+    url = "https://openrouter.ai/api/v1/chat/completions",
+    fetcher = fetch,
+    timeout = COMPOSE_TIMEOUT,
+  }: {
+    key: string;
+    model: string;
+    url?: string;
+    /** Pentru teste. */
+    fetcher?: typeof fetch;
+    timeout?: number;
+  }) {
+    this.key = key;
+    this.model = model;
+    this.endpoint = url;
+    this.fetcher = fetcher;
+    this.timeout = timeout;
+    this.name = `muzică · ${model}`;
+  }
+
+  async compose({
+    prompt,
+    purpose = "cântec",
+  }: CompositionRequest): Promise<Composition> {
+    let res: Response;
+    try {
+      res = await this.fetcher(this.endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.key}`,
+          "Content-Type": "application/json",
+          "X-Title": "GenesisAI",
+        },
+        body: JSON.stringify({
+          model: this.model,
+          modalities: ["audio", "text"],
+          stream: true,
+          usage: { include: true },
+          messages: [{ role: "user", content: prompt }],
+        }),
+        signal: AbortSignal.timeout(this.timeout),
+      });
+    } catch (err) {
+      throw new Error(`${this.name}: nu răspunde (${(err as Error).message})`, {
+        cause: err,
+      });
+    }
+    if (!res.ok || !res.body) {
+      const body = (await res.json().catch(() => ({}))) as AudioChunk;
+      const message =
+        typeof body.error === "string" ? body.error : body.error?.message;
+      throw new Error(
+        `${this.name} ${res.status}: ${message ?? res.statusText}`,
+      );
+    }
+    // fiecare bucată base64 se decodează separat: lipite ca text, se strică la padding
+    const parts: Uint8Array[] = [];
+    let text = "";
+    let usage: AudioChunk["usage"];
+    let buffer = "";
+    const decoder = new TextDecoder();
+    const take = (line: string) => {
+      if (!line.startsWith("data:")) return;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") return;
+      let chunk: AudioChunk;
+      try {
+        chunk = JSON.parse(data) as AudioChunk;
+      } catch {
+        return;
+      }
+      if (chunk.error) {
+        const message =
+          typeof chunk.error === "string" ? chunk.error : chunk.error.message;
+        throw new Error(`${this.name}: ${message ?? "eroare"}`);
+      }
+      if (chunk.usage) usage = chunk.usage;
+      const choice = chunk.choices?.[0];
+      if (choice?.finish_reason === "error")
+        throw new Error(`${this.name}: generarea a eșuat`);
+      const delta = choice?.delta;
+      if (delta?.audio?.data)
+        parts.push(Uint8Array.from(Buffer.from(delta.audio.data, "base64")));
+      if (typeof delta?.content === "string") text += delta.content;
+    };
+    for await (const piece of res.body as AsyncIterable<Uint8Array>) {
+      buffer += decoder.decode(piece, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        take(buffer.slice(0, nl).trim());
+        buffer = buffer.slice(nl + 1);
+      }
+    }
+    take(buffer.trim());
+    const audio = Buffer.concat(parts);
+    if (!audio.length) throw new Error(`${this.name}: răspuns fără audio`);
+    this.usage.add({
+      purpose,
+      model: this.model,
+      prompt: usage?.prompt_tokens ?? estimateTokens(prompt),
+      completion: usage?.completion_tokens ?? 0,
+      ...(typeof usage?.cost === "number" && { cost: usage.cost }),
+      ...(usage?.prompt_tokens === undefined && { estimated: true }),
+    });
+    return {
+      audio: new Uint8Array(audio),
+      format: "mp3",
+      model: this.model,
+      text,
+    };
+  }
+}
+
+/** Modelul de muzică implicit (OpenRouter, ~$0.10 un cântec). */
+export const DEFAULT_MUSIC_MODEL = "google/lyria-4";
+
+/**
+ * Modelul de muzică, după mediu: `GENESIS_MUSIC_MODEL` (implicit `google/lyria-4`), cu
+ * cheia `GENESIS_MUSIC_KEY` sau `OPENROUTER_API_KEY`. Fără cheie sau cu
+ * `GENESIS_MUSIC=off`, niciunul: un `💬(format: "song")` dă doar versurile.
+ */
+export function createComposer(
+  env: NodeJS.ProcessEnv = process.env,
+): Composer | undefined {
+  if (/^(off|0|false|nu)$/i.test(env.GENESIS_MUSIC?.trim() ?? ""))
+    return undefined;
+  const key = env.GENESIS_MUSIC_KEY?.trim() || env.OPENROUTER_API_KEY?.trim();
+  if (!key) return undefined;
+  return new OpenRouterComposer({
+    key,
+    model: env.GENESIS_MUSIC_MODEL?.trim() || DEFAULT_MUSIC_MODEL,
+  });
+}
+
 // ── Mock ─────────────────────────────────────────────────────────────────
 
 /**
@@ -549,6 +740,22 @@ export class MockProvider implements LlmProvider {
           say: m[3],
         }));
       return JSON.stringify({ title: "Sesiune", cast: [], beats });
+    }
+    // Un cântec cerut (💬 format: "song"): o strofă din replici și un refren
+    if (
+      lines.some((l) => l.startsWith('Format: răspunde doar cu JSON: {"title"'))
+    ) {
+      const said = (parsed.scene?.beats ?? [])
+        .filter((b) => b.kind === "line")
+        .map((b) => `${b.from}: ${(b.text ?? "").split("\n")[0]}`);
+      return JSON.stringify({
+        title: "Cântecul mock",
+        style: "mock: folk-rock, acoustic guitar",
+        sections: [
+          { part: "Verse", lines: said.length ? said : ["(nicio replică)"] },
+          { part: "Chorus", lines: [`(mock · ${model})`] },
+        ],
+      });
     }
     // Strofe cerute (💬 format: "verses"): câte una după fiecare replică
     if (lines.some((l) => l.startsWith("Format: răspunde doar cu JSON"))) {

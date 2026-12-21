@@ -58,6 +58,7 @@ export * from "./inventory.ts";
 export * from "./gather.ts";
 export * from "./llm.ts";
 export * from "./scene.ts";
+export * from "./song.ts";
 export {
   buildPrompt,
   INTERNAL_NAMES,
