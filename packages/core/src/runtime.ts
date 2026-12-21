@@ -13,6 +13,7 @@ import {
   getAttr,
   getId,
   isRef,
+  type Attribute,
   type Call,
   type Command,
   type Expr,
@@ -385,6 +386,8 @@ interface Ctx {
   scope: string | null;
   /** Evenimentul la care reacționează regula curentă: `@EVENT::@NAME`, `@EVENT::@TEXT`, ... */
   event?: Record<string, StateValue>;
+  /** Argumentele programului `📄` care rulează (`@ARGS::@NUME`), după numele parametrului. */
+  args?: Map<string, StateValue>;
 }
 
 /**
@@ -595,7 +598,15 @@ export class Runtime {
 
   /** Rulează un agent (pașii lui) sau un 📄/📑 (pașii din corp). */
   /** `/run`: o scenă, un fragment sau un agent; `input` e `@INPUT` (implicit gol). */
-  async run(target: Agent | Entity, input = ""): Promise<RunResult> {
+  /**
+   * `/run`: un agent, o scenă sau un fragment. `args` (`/run @SCENA(song: true)`) merg la
+   * parametrii `📥` ai unui program `📄`; cei nedați își iau valoarea implicită.
+   */
+  async run(
+    target: Agent | Entity,
+    input = "",
+    args: readonly Attribute[] = [],
+  ): Promise<RunResult> {
     await this.ws.loadCode();
     this.turn++;
     const scene = target instanceof Agent ? target.name : titleOf(target.cmd);
@@ -607,8 +618,56 @@ export class Runtime {
     else if (isTemplate(target.cmd)) {
       this.log(ctx, `${scene}: e un model (template), nu rulează`);
       status = "success";
-    } else status = await this.block(target.cmd, ctx);
+    } else {
+      const bound = this.programArgs(
+        target.cmd,
+        args,
+        ctx,
+        `/run @${target.id}`,
+      );
+      status =
+        bound === "failure"
+          ? "failure"
+          : await this.block(target.cmd, bound ? { ...ctx, args: bound } : ctx);
+    }
     return this.finish(status, run);
+  }
+
+  /**
+   * Argumentele unui program `📄`, evaluate în contextul celui care cheamă, plus valorile
+   * implicite ale parametrilor `📥`. `undefined`: nu e un program cu parametri și n-a
+   * primit argumente; `"failure"`: argumente necunoscute sau lipsă (scrise în trace).
+   */
+  private programArgs(
+    cmd: Command,
+    attrs: readonly Attribute[],
+    ctx: Ctx,
+    where: string,
+  ): Map<string, StateValue> | "failure" | undefined {
+    if (cmd.emoji !== E.paper) {
+      if (!attrs.length) return undefined;
+      this.log(
+        ctx,
+        `⚠ ${where}: doar un program 📄 sau un fragment 📑 primește argumente`,
+      );
+      return "failure";
+    }
+    if (!attrs.length && !this.ws.paramsOf(cmd).length) return undefined;
+    const problems: string[] = [];
+    const values = this.ws.bindArgs(cmd, attrs, where, problems);
+    for (const p of problems) this.log(ctx, `⚠ ${p}`);
+    if (problems.length) return "failure";
+    const out = new Map<string, StateValue>();
+    for (const [name, expr] of values) {
+      const value = this.evaluate(expr, ctx);
+      if (value !== undefined) out.set(name, value);
+    }
+    if (out.size)
+      this.log(
+        ctx,
+        `   argumente: ${[...out].map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(", ")}`,
+      );
+    return out;
   }
 
   /** Indicele capitolului curent. */
@@ -882,6 +941,30 @@ export class Runtime {
     if (isTemplate(entity.cmd)) {
       this.log(ctx, `➡️ @${id}: e un model (template), nu rulează`);
       return "success";
+    }
+    // un program 📄: argumentele intră în context, scena rulează așa cum e scrisă
+    if (entity.cmd.emoji === E.paper) {
+      this.log(
+        ctx,
+        `➡️ @${id}${node.args?.length ? `(${node.args.map((a) => `${a.key}: ${shorten(printExpr(a.value), 40)}`).join(", ")})` : ""}`,
+      );
+      const bound = this.programArgs(
+        entity.cmd,
+        node.args ?? [],
+        ctx,
+        `@${id}`,
+      );
+      if (bound === "failure") return "failure";
+      const where = ctx.run.where;
+      ctx.run.where = titleOf(entity.cmd);
+      const inner: Ctx = { ...ctx, ...(bound && { args: bound }) };
+      try {
+        return await this.nested(inner, () =>
+          this.steps(this.ws.children(entity.cmd), inner),
+        );
+      } finally {
+        ctx.run.where = where;
+      }
     }
     // cu argumente: o copie a fragmentului, cu @ARGS::@NUME înlocuit
     let body = this.ws.children(entity.cmd);
@@ -2393,6 +2476,7 @@ export class Runtime {
     if (rest.length === 0) {
       if (head === "INPUT") return ctx.run.input;
       if (head === "EVENT") return ctx.event?.NAME;
+      if (head === "ARGS") return undefined;
       if (head === "HABITAT") return this.habitat;
       if (head === "SELF") return ctx.self?.key ?? ctx.scope ?? undefined;
       if (head === "PLAYER") return this.player;
@@ -2402,6 +2486,12 @@ export class Runtime {
       return this.state.get(ctx.scope ?? "")?.get(head) ?? head;
     }
     if (head === "EVENT") return ctx.event?.[rest.join("::").toUpperCase()];
+    // @ARGS::@NUME într-un program 📄 (în fragmente, argumentele sunt deja puse în text)
+    if (head === "ARGS") {
+      const value = ctx.args?.get(canonicalKey(rest[0]!));
+      if (rest.length === 1 || typeof value !== "string") return value;
+      return this.resolve([value, ...rest.slice(1)], ctx);
+    }
     if (head === "ROLL") return this.rollMember(rest[0]!);
     if (this.ws.isTable(head)) return this.lookup(head, rest, ctx);
     const owner = this.headOf(head, ctx);

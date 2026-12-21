@@ -9,6 +9,7 @@ import {
   parse,
   printNode,
   stripSpans,
+  type Attribute,
 } from "@genesis/kn-dsl";
 import {
   explain,
@@ -220,16 +221,22 @@ export const commands: Record<string, Command> = {
   },
 
   run: {
-    usage: "/run <@id|nume> [text]",
+    usage: "/run <@id|nume>[(arg: valoare)] [text]",
     description:
-      "Rulează o scenă (📄), un fragment sau un agent, de la starea inițială; textul de după e @INPUT (de exemplu, o cale pentru Protocolul Carver)",
-    async run(session, [name, ...rest]) {
-      if (!name) return out(chalk.red("Folosire: /run <@id|nume> [text]"));
+      "Rulează o scenă (📄), un fragment sau un agent, de la starea inițială; textul de după e @INPUT (de exemplu, o cale pentru Protocolul Carver); argumentele merg la parametrii 📥 ai scenei: /run @SCENA(song: true)",
+    async run(session, words) {
+      const call = splitRunArgs(words.join(" "));
+      if (typeof call === "string") return out(chalk.red(call));
+      const { name, args, text } = call;
+      if (!name)
+        return out(
+          chalk.red("Folosire: /run <@id|nume>[(arg: valoare)] [text]"),
+        );
       const target = session.ws.findAgent(name) ?? session.ws.findEntity(name);
       if (!target) return out(chalk.red(`Nu găsesc «${name}»`));
       // starea de la început, dar jurnalul sesiunii rămâne (și intră în el scena)
       session.runtime.reset({ keepSession: true });
-      const result = await session.runtime.run(target, rest.join(" "));
+      const result = await session.runtime.run(target, text, args);
       await showResult(session, result);
       if (!result.messages.length)
         out(
@@ -866,6 +873,52 @@ function showPrompts(prompts: PromptRecord[]): void {
 
 export function reportProblems(session: Session): void {
   for (const problem of session.ws.problems) out(chalk.yellow(`⚠ ${problem}`));
+}
+
+/**
+ * `@SCENA(song: true, ton: "vesel") restul textului`: numele, argumentele (citite cu
+ * parserul KN, ca într-un `.kn`) și textul. Întoarce un mesaj de eroare dacă argumentele
+ * nu se pot citi.
+ */
+export function splitRunArgs(
+  line: string,
+): { name: string; args: Attribute[]; text: string } | string {
+  const trimmed = line.trim();
+  const open = /^(@?[^\s(]+)\(/.exec(trimmed);
+  if (!open) {
+    const [name = "", ...rest] = trimmed.split(/\s+/);
+    return { name, args: [], text: rest.join(" ") };
+  }
+  // paranteza care o închide pe prima, sărind peste textele între ghilimele
+  let depth = 0;
+  let quoted = false;
+  let end = -1;
+  for (let i = open[1]!.length; i < trimmed.length; i++) {
+    const c = trimmed[i];
+    if (c === '"' && trimmed[i - 1] !== "\\") quoted = !quoted;
+    if (quoted) continue;
+    if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0)
+    return "Argumentele n-au paranteza de închidere: /run @SCENA(song: true)";
+  const name = open[1]!;
+  const ref = name.startsWith("@") ? name : `@${name}`;
+  try {
+    const program = parse(`➡️ ${ref}${trimmed.slice(name.length, end + 1)}`);
+    const node = program.body[0];
+    if (node?.kind !== "call") throw new Error("nu e un apel");
+    return {
+      name,
+      args: node.args ?? [],
+      text: trimmed.slice(end + 1).trim(),
+    };
+  } catch (err) {
+    return `Nu pot citi argumentele: ${errorText(err)}`;
+  }
 }
 
 /** `/cost`: un tabel pe scop și model, cu totalul. */

@@ -30,7 +30,7 @@ async function workspace() {
   cpSync(EXAMPLES, dir, { recursive: true });
   writeFileSync(
     join(dir, "scenes", "carver.kn"),
-    `📄(paper: "Protocolul Carver", id: @GEN_PRT_CARVER) {
+    `➡️ 📄(paper: "Protocolul Carver", id: @GEN_PRT_CARVER) {
     🗂️(tabel: "Lentile", id: @GEN_TAB_CEREBRO) {
         🔹(cheie: @NEX_AGT_WUYA, întrebare: "Ce curge mai departe?")
         🔹(cheie: @NEX_AGT_ANRAN, întrebare: "Ce arde și ce rămâne?")

@@ -379,7 +379,7 @@ describe("funcții și tabele", () => {
     assert.match(problems, /@T_FRG_P nu are parametrul «altceva»/);
     assert.match(problems, /@T_FRG_P cere parametrul «prag»/);
     assert.match(problems, /lipsește argumentul «CEVA»/);
-    assert.match(problems, /@W nu e un fragment/);
+    assert.match(problems, /@W e un program 📄: se cheamă ca pas, ➡️ @W/);
     assert.match(problems, /each: @W nu e un tabel/);
     assert.match(problems, /@T_FRG_BUCLA se cheamă pe sine/);
     assert.match(problems, /«eveniment» spune același lucru ca altul/);

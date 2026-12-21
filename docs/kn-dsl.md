@@ -111,8 +111,8 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 - **Fără `➡️`**: comanda face parte din **identitate**: ce știe, ce este și cum se poartă agentul.
   Nu rulează.
 - **Cu `➡️`**: comanda e un **pas**. Pașii dintr-un corp rulează în ordine, ca un `sequence`.
-- **`➡️ @ID`** rulează pașii unui fragment `📑` (ca un apel de funcție); cu argumente,
-  `➡️ @ID(unghi: "rece")`.
+- **`➡️ @ID`** rulează pașii unui fragment `📑` (ca un apel de funcție) sau ai unui program
+  `📄`; cu argumente, `➡️ @ID(unghi: "rece")`.
 - **`@ID(...)` fără `➡️`** pune conținutul fragmentului chiar acolo, la încărcare: un șablon
   (vezi „Funcții” în §5).
 - **`➡️` în fața unui `👤` sau `📄`** înseamnă că acel agent sau scenariu pornește când e încărcat.
@@ -130,6 +130,37 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 
 ## 4. Vocabular
 
+### Rolurile blocurilor: ce e fiecare
+
+Fiecare bloc are un singur rol. Când nu știi ce să folosești, întreabă-te ce vrei să fie lucrul
+respectiv: ceva ce rulează, ceva ce se cheamă, ceva ce se știe sau un model.
+
+| Bloc                                                  | Rolul                           | Cum îl folosești                                                                                                                        | Seamănă cu                                       |
+| ----------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `➡️ 📄` la începutul fișierului său                     | **program** (scenă, masă)       | `/run @ID`, `➡️ @ID` dintr-un agent; cu parametri `📥`: `➡️ @ID(song: true)`. Pașii `➡️` din el rulează în ordine                         | un program cu `main(args)`                        |
+| `📄` fără `➡️` la începutul unui fișier importat       | **habitat** (namespace)         | glosarul temei, `@INPUT has @HAB`, `RECALL … from: @HAB`. Pașii `➡️` scriși direct în el nu pornesc (încărcarea avertizează)             | un namespace, un pachet                          |
+| `📄` în alt `📄`                                        | o secțiune                      | grupează intrări în interiorul unui habitat sau al unui program                                                                         | un namespace imbricat                            |
+| `📑`                                                  | **funcție**                     | `➡️ @F(arg: …)` rulează acum; `@F(arg: …)` fără `➡️` se desface la încărcare; `each:` pe un tabel, `for:` pentru un agent                 | o funcție; fără `➡️`, un macro                    |
+| `🧠`                                                  | **cunoaștere** atomică          | `RECALL @C`, glosarul, `≈`. Cu pași `➡️`, se cheamă și ca protocol (`➡️ @C`), fără parametri, cu vocea celui care cheamă                  | un document; cu pași, o procedură                |
+| `👤(agent:)`                                          | **actor** cu LLM                | identitate (fațete), reguli `🔀`/`⚓️`, vocea lui în `💬`                                                                                 | un obiect cu comportament                        |
+| `👤(player:)`                                         | personaj jucat de un om         | `@PLAYER`, `/joc`                                                                                                                       | utilizatorul, ca personaj                        |
+| `template: true` + `🔗(type: "Inheritance") [ @T ]`   | **model**                       | declarațiile proprii le înlocuiesc pe cele moștenite (aceeași primă cheie), regulile se **adună**, pașii `➡️` nu se moștenesc              | o clasă de bază, dar cu regulile aditive (mixin) |
+| `🧱`                                                  | **tip** sau schemă              | `struct:` (câmpuri), `facet:` (o fațetă nouă), `function:`, `dice:`, `op:`                                                              | un tip, o interfață                              |
+| `🗂️` cu `🔹`                                           | **tabel** de date               | `@T::@CHEIE::@COLOANĂ`, `@F(each: @T)`                                                                                                  | un dicționar                                     |
+| fațetele (`🧩 ⚖️ 🩺 🎵 …`)                             | **descriere**                   | intră în prompt; se citesc ca membri (`@X::@FAȚETA`)                                                                                    | câmpurile unui obiect                            |
+
+Trei lucruri care nu se văd din tabel:
+
+- **Regulile ascultă oriunde ar fi.** O regulă `⚓️`/`🔀` cu eveniment sau condiție, scrisă direct
+  într-un `📄` (habitat sau program), e activă de la încărcare, chiar dacă nimeni nu rulează
+  `📄`-ul (§5, „Reguli”). Ce nu pornește singur într-un habitat sunt doar pașii `➡️`.
+- **Un program chemat rulează în contextul celui care îl cheamă.** `@INPUT` e mesajul care a
+  pornit regula agentului, iar momentele scenei intră în jurnal sub numele ei. Argumentele lui
+  se citesc cu `@ARGS::@NUME`, ca la un fragment.
+- **Funcție sau protocol?** Un `📑` primește parametri și poate fi desfăcut ca șablon. Un `🧠` cu
+  pași rămâne în primul rând cunoaștere (glosar, `RECALL`) și se cheamă fără argumente. Pentru
+  „același lucru, cu altă valoare”, scrie un `📑`.
+
 ### Nucleul: comenzi pe care runtime-ul le înțelege
 
 | Emoji | Nume        | Atribute principale                    | Ce face                                                                           |
@@ -138,7 +169,7 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 | 🧠    | concept     | `concept`, `id`                        | o unitate atomică de cunoaștere                                                   |
 | 👤    | agent       | `agent` / `template` / `actor`, `id`, `model`, `temperature`, date: alias-uri | un agent: identitate + pași + reguli; cu `actor: @ID`, rolul lui într-o scenă |
 | 📑    | fragment    | `fragment`, `id`, `source`             | un bloc cu nume: date (ex. dintr-o sursă) și/sau pași refolosibili; cu parametri, o funcție |
-| 📥    | parametru   | `param`, `value`, date: alte nume      | un parametru al fragmentului-părinte (`value:` = valoarea implicită)              |
+| 📥    | parametru   | `param`, `value`, date: alte nume      | un parametru al fragmentului sau al programului `📄` părinte (`value:` = valoarea implicită) |
 | 🗂️    | tabel       | `table`, `id`                          | rânduri `🔹`, căutate după cheie (§5)                                              |
 | 🔹    | rând        | `key`, coloanele ca atribute, date     | un rând al tabelului-părinte                                                      |
 | 🔑    | chei        | (date: `[ @Termen, ... ]`)             | termenii de glosar ai comenzii-părinte                                            |
@@ -694,6 +725,32 @@ rămâne:
 # doar pentru Shaw: regula devine a lui, ca într-un 👤(actor: @GEN_AGT_SEBASTIAN_SHAW)
 @KRK_FRG_MEMBRU(for: @GEN_AGT_SEBASTIAN_SHAW, prag: "bani, profit", unghi: "Fă calculul la rece.")
 ```
+
+**Programe cu parametri.** Un program `📄` își declară parametrii la fel, cu `📥`, și îi
+citește cu `@ARGS::@NUME`. Spre deosebire de un fragment, nu se copiază: scena rulează așa cum
+e scrisă (agenții ei rămân ei înșiși), iar valorile stau în contextul rulării.
+
+```kn
+➡️ 📄(paper: "Corporate Purgatory", id: @CORP_PAP_OFFICE) {
+    📥(param: "song", value: false)
+    # agenții și pașii scenei
+    ➡️ 🔀 {
+        ⚓️(condition: @ARGS::@SONG == true) { 📡(event: "SCENE_SONG") }
+        ⚓️ { 📡(event: "SCENE_END") }
+    }
+}
+
+# dintr-un agent: argumentul poate fi o expresie a execuției
+⚓️(condition: @INPUT ~ "^joacă scena") { ➡️ @CORP_PAP_OFFICE(song: @INPUT ~ "cânt") }
+```
+
+- Din consolă: `/run @CORP_PAP_OFFICE(song: true)`; argumentele se scriu ca în `.kn`, iar
+  textul de după paranteză e `@INPUT`. Fără argumente, fiecare parametru își ia `value:`.
+- Un parametru necunoscut sau unul obligatoriu (fără `value:`) lipsă e eroare la încărcare, cu
+  locul apelului; la `/run`, rularea nu pornește, iar `/trace` spune de ce.
+- Argumente primesc doar fragmentele `📑` și programele `📄`: `➡️ @CONCEPT(x: 1)` e eroare.
+  `each:` și `for:` merg doar la fragmente. Un program se cheamă doar ca pas (`➡️ @ID(...)`);
+  fără `➡️`, ar fi o copie la încărcare, și asta fac doar fragmentele.
 
 Un apel are trei forme, după cine primește conținutul:
 
@@ -1578,8 +1635,8 @@ model de muzică îl cântă:
   salvează MP3-ul în `music/` și îl pornește cu playerul din `GENESIS_PLAYER`.
 - Fără model de muzică (fără cheie, `GENESIS_MUSIC=off`, `/dry`) sau dacă modelul refuză,
   rămân versurile, iar `/trace` spune de ce. În jurnal și în scenă intră versurile, ca text.
-- În `code_monkey.kn`, finalul alege: `/run @CORP_PAP_OFFICE` dă musicalul cu strofe,
-  `/run @CORP_PAP_OFFICE cântă` dă cântecul (`📡 SCENE_SONG`).
+- În `code_monkey.kn`, parametrul scenei alege finalul: `/run @CORP_PAP_OFFICE` dă musicalul
+  cu strofe, `/run @CORP_PAP_OFFICE(song: true)` dă cântecul (`📡 SCENE_SONG`).
 
 **Operații `🧬` și TypeScript.** O operație caută un handler după `op`:
 - cele de bază vin cu GenesisAI: `RECALL`, `WRITE` și `CARVE`, iar altele se adaugă pe parcurs;
@@ -1882,7 +1939,9 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
   nimic, iar ramura rămâne mută (încărcarea o semnalează). Pentru ce știe conceptul:
   `🧬(op: "RECALL", target: @X)`, apoi un `💬`.
 - **Un program fără `➡️` în față.** Un `📄` fără `➡️` la începutul unui fișier importat e un
-  habitat (apare la `/habitats`); un program (o masă, un protocol) are `➡️ 📄`.
+  habitat (apare la `/habitats`); un program (o masă, un protocol) are `➡️ 📄`. Dacă un habitat
+  are pași `➡️` direct în corp, încărcarea avertizează: ori e un program (pune `➡️` în fața
+  declarației), ori pașii trebuie mutați într-un program sau un fragment.
 - **Două `🔀(on: "INPUT")` la același agent.** Rulează amândouă, deci agentul răspunde de două
   ori. Pune toate ramurile într-un singur `🔀`.
 - **Un câmp citit dintr-o fațetă cu nume dublu.** Două `🩺(type: "Utility")` în aceeași

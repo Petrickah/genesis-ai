@@ -375,8 +375,10 @@ export class Workspace {
     ws.checkLostRecalls(ws.body, false);
     ws.checkEmptyCalls(ws.body);
     ws.checkTypes();
-    for (const entity of ws.habitatEntities)
+    for (const entity of ws.habitatEntities) {
+      ws.checkHabitatSteps(entity);
       ws.habitats.set(entity.id, new Habitat(ws, entity));
+    }
     ws.glossary = new Glossary(
       [...ws.entities.values()]
         .filter((e) => !isTemplate(e.cmd))
@@ -717,6 +719,12 @@ export class Workspace {
         const id = node.target.ref.at(-1)!;
         const entity = this.entities.get(id);
         if (!entity || node.target.ref.length > 1) continue;
+        // argumentele date, sau parametrii obligatorii ai unui program chemat fără ele
+        if (
+          node.args?.length ||
+          (entity.cmd.emoji === E.paper && this.paramsOf(entity.cmd).length)
+        )
+          this.checkCallArgs(node, entity, file);
         const agent = this.agentOf(entity.cmd);
         const steps = agent
           ? agent.steps(this)
@@ -732,6 +740,50 @@ export class Workspace {
         continue;
       }
       this.checkEmptyCalls(this.children(node), this.rel(this.fileOf(node)));
+    }
+  }
+
+  /**
+   * Argumentele unui `➡️ @X(...)`: le primesc doar fragmentele `📑` (legate la rulare)
+   * și programele `📄` cu parametri `📥` (legate aici, ca greșelile să se vadă la încărcare).
+   */
+  private checkCallArgs(node: Call, entity: Entity, file: string): void {
+    const where = `${file}:${node.span?.line ?? "?"}`;
+    const { emoji } = entity.cmd;
+    if (emoji === E.fragment) return;
+    if (emoji !== E.paper || this.agentOf(entity.cmd)) {
+      this.report(
+        `${where}: @${entity.id} nu primește argumente: doar un fragment 📑 sau un program 📄 cu parametri 📥`,
+        "error",
+        { token: `@${entity.id}` },
+      );
+      return;
+    }
+    const given = node.args ?? [];
+    const args = given.filter(
+      (a) => !["each", "for"].includes(canonicalKey(a.key)),
+    );
+    if (args.length < given.length)
+      this.report(
+        `${where}: each:/for: merg doar la fragmente 📑, nu la un program 📄`,
+        "error",
+        { token: `@${entity.id}` },
+      );
+    this.bind(entity.cmd, args, where, true);
+  }
+
+  /**
+   * Un habitat e un namespace, nu un program: pașii `➡️` scriși direct în el nu pornesc
+   * singuri (doar cu `/run`). Regulile cu eveniment sau condiție ascultă oricum.
+   */
+  private checkHabitatSteps(entity: Entity): void {
+    for (const node of entity.cmd.body ?? []) {
+      if (!node.step) continue;
+      this.report(
+        `${this.rel(this.fileOf(entity.cmd))}:${node.span?.line ?? "?"}: 📄 „${titleOf(entity.cmd)}” e un habitat (namespace), nu un program: pașii lui ➡️ nu pornesc singuri. Pentru un program, pune ➡️ în fața declarației: ➡️ 📄(paper: …)`,
+        "warning",
+      );
+      return;
     }
   }
 
@@ -798,6 +850,29 @@ export class Workspace {
     const nodes = this.include(call, this.root, [], true);
     problems.push(...this.issues.splice(before).map((i) => i.text));
     return nodes;
+  }
+
+  /** Parametrii `📥` declarați direct în corpul unei comenzi. */
+  paramsOf(cmd: Command): Command[] {
+    return commandsOf(this.children(cmd)).filter((c) => c.emoji === E.param);
+  }
+
+  /**
+   * Argumentele unui program `📄` (`➡️ @SCENA(song: true)`, `/run @SCENA(song: true)`):
+   * legate de parametrii lui `📥`, cu valorile implicite pentru cei nedați. Scena nu se
+   * copiază (agenții ei rămân ei înșiși): runtime-ul pune valorile în contextul rulării,
+   * de unde le citește `@ARGS::@NUME`. `problems`: parametri necunoscuți sau lipsă.
+   */
+  bindArgs(
+    cmd: Command,
+    attrs: readonly Attribute[],
+    where: string,
+    problems: string[],
+  ): Map<string, Expr> {
+    const before = this.issues.length;
+    const { values } = this.bind(cmd, [...attrs], where, true);
+    problems.push(...this.issues.splice(before).map((i) => i.text));
+    return values;
   }
 
   /** Agentul care „deține” o entitate (un fragment din corpul sau din rolul lui). */
@@ -1505,7 +1580,11 @@ export class Workspace {
     const where = `${this.rel(file)}:${call.span?.line ?? "?"}`;
     const def = this.defs.get(id);
     if (def?.emoji !== E.fragment) {
-      this.report(`${where}: @${id} nu e un fragment 📑`);
+      this.report(
+        def?.emoji === E.paper
+          ? `${where}: @${id} e un program 📄: se cheamă ca pas, ➡️ @${id}(...)`
+          : `${where}: @${id} nu e un fragment 📑`,
+      );
       return [];
     }
     if (stack.includes(id) || stack.length >= MAX_EXPANSION) {

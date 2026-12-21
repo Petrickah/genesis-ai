@@ -218,8 +218,8 @@ GENESIS_PLAYER=off                                # doar salvează
 ```
 
 Playerul implicit e `afplay` pe macOS (cântă în consolă), aplicația implicită pe Windows
-(`start`) și pe Linux (`xdg-open`). Exemplul: `/run @CORP_PAP_OFFICE cântă` în `docs/examples`
-(scena Code Monkey, cântată de Cypher).
+(`start`) și pe Linux (`xdg-open`). Exemplul: `/run @CORP_PAP_OFFICE(song: true)` în
+`docs/examples` (scena Code Monkey, cântată de Cypher).
 
 ## Teste de consistență (cu modelul real)
 

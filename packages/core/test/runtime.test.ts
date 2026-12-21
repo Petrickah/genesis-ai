@@ -291,7 +291,7 @@ describe("evenimente între agenți: Deadpool ascultă", () => {
     const dir = copyExamples();
     writeFileSync(
       join(dir, "scenes/echo.kn"),
-      `📄(paper: "Echo", id: @T_PAP_ECHO) {
+      `➡️ 📄(paper: "Echo", id: @T_PAP_ECHO) {
     ➡️ 👤(agent: "Ping", id: @T_AGT_PING) {
         ➡️ 📡(event: "PING", target: @T_AGT_PONG, note: "salut")
     }
