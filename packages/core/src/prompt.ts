@@ -172,12 +172,16 @@ export function buildPrompt(p: PromptInput): string {
   const identity = identityLines(p.ws, p.agent);
   // biblioteca agentului (programul lui): intră cu el, dacă nu se caută după sens
   const library = p.ws.libraryOf(p.agent);
-  const shelf =
-    library && !library.semantic
+  const shelf = [
+    // ce spune programul despre el (🔑, 📝 scrise pe 📄): se vede deschizând fișierul,
+    // deci vine și în prompt, cu programul
+    ...(library ? programLines(p.ws, library.paper.cmd, p.agent) : []),
+    ...(library && !library.semantic
       ? library.entries
           .map((e) => identityLine(e.cmd, p.ws))
           .filter((l): l is string => !!l)
-      : [];
+      : []),
+  ];
   if (shelf.length)
     identity.push(`Biblioteca ta (${titleOf(library!.paper.cmd)}):`, ...shelf);
   const role = p.role ? roleLines(p.ws, p.role.cmd) : [];
@@ -568,6 +572,34 @@ export function standingRecalls(
 /** Două titluri spun același lucru: „1. **PROTECȚIA INFORMAȚIEI (…)**” și „Protecția Informației”. */
 function sameTitle(a: string, b: string): boolean {
   return sectionKey(headOf(a)) === sectionKey(headOf(b));
+}
+
+/**
+ * Declarațiile scrise direct pe programul agentului (`➡️ 📄`): cheile și notele lui, fără
+ * intrări (cu id), pași, reguli și stare. Cheile pe care agentul le are deja nu se repetă.
+ */
+function programLines(ws: Workspace, paper: Command, agent: Agent): string[] {
+  const own = new Set(
+    agent
+      .declarations(ws)
+      .filter((c) => c.emoji === E.keys)
+      .flatMap((c) =>
+        (c.data ?? []).map((v) => (isRef(v) ? v.ref.join("::") : String(v))),
+      ),
+  );
+  return commandsOf(paper.body ?? []).flatMap((c) => {
+    if (c.step || getId(c) || isRule(c) || c.emoji === E.state) return [];
+    if (c.emoji === E.agent || c.emoji === E.paper || c.emoji === E.param)
+      return [];
+    if (c.emoji === E.keys) {
+      const data = (c.data ?? []).filter(
+        (v) => !own.has(isRef(v) ? v.ref.join("::") : String(v)),
+      );
+      return data.length ? [identityLine({ ...c, data }, ws)!] : [];
+    }
+    const line = identityLine(c, ws);
+    return line ? [line] : [];
+  });
 }
 
 /** Cum se numește, în titlul secțiunii, textul din fișier al unei declarații. */

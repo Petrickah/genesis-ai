@@ -699,6 +699,8 @@ Alias-urile contează peste tot unde contează numele: în glosar (`@INPUT has @
   cu `semantic: true` pe `📄`, la fiecare mesaj intră doar ce e despre el, după sens. Ce e deja
   în fișă sau în bibliotecă nu se mai repetă în cunoștințele aduse de un `RECALL`.
   `/explică <agent>` arată biblioteca. Un program cu mai mulți agenți e o scenă, nu o bibliotecă.
+  Ce scrie direct pe program (`🔑`, `📝`, fără id) intră și el, primul sub bibliotecă: îl vezi
+  deschizând fișierul, deci îl știe și agentul. Cheile pe care agentul le are deja nu se repetă.
 
   ```kn
   ➡️ 📄(paper: "Cypher", id: @KRK_PAP_CYPHER) {

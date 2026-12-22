@@ -317,3 +317,35 @@ describe("🗂️(hide:): coloane doar pentru program", () => {
     );
   });
 });
+
+describe("ce scrie pe program intră cu programul", () => {
+  it("🔑 și 📝 de pe ➡️ 📄, sub bibliotecă; cheile agentului nu se repetă", async () => {
+    const agent = AGENT.replace(
+      "🗡️(engine:",
+      "🔑[ @MindLink ]\n        🗡️(engine:",
+    );
+    const ws = await loadWorkspace(
+      workspace(
+        `    📌(set: "PORNIT", value: true)
+    🔑[ @MindLink, @Cerebro ]
+    📝(type: "Logic") [ "Amplifică mințile, nu le citește fără acord." ]
+${agent}
+${LIBRARY}`,
+      ),
+    );
+    assert.deepEqual(ws.problems, []);
+    const system = buildPrompt({
+      ws,
+      agent: ws.findAgent("Cerebro")!,
+      message: { kind: "command", step: true, emoji: "💬" },
+      to: { kind: "user" },
+      context: [],
+      state: {},
+    });
+    assert.match(
+      system,
+      /Biblioteca ta \(Cerebro\):\nDomeniile tale: Cerebro\.\nLogic: Amplifică mințile, nu le citește fără acord\.\nȘtii despre „Limite”/,
+    );
+    assert.doesNotMatch(system, /PORNIT/);
+  });
+});
