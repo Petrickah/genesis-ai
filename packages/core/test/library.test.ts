@@ -271,3 +271,49 @@ describe("ce nu se vede nu se plătește și nu se explică", () => {
     assert.doesNotMatch(system, /Ce înseamnă fațetele|- Timp/);
   });
 });
+
+describe("🗂️(hide:): coloane doar pentru program", () => {
+  const ROLES = `🗂️(table: "Atribuții", id: @KRK_TAB_ATRIBUTII, prompt: false, hide: "signal") {
+        🔹(key: @KRK_AGT_CEREBRO, signal: "minte|semnal", meaning: "Cine caută?", reply: "Caută mutantul.")
+    }`;
+
+  it("coloana ascunsă nu intră în prompt; rutarea o citește în continuare", async () => {
+    const agent = AGENT.replace(
+      '🧬(op: "RECALL", target: @KRK_CON_LIMITE)',
+      '🧬(op: "RECALL", target: @KRK_TAB_ATRIBUTII)',
+    ).replace(
+      "⚓️ {",
+      `⚓️(condition: @INPUT ~ @KRK_TAB_ATRIBUTII::@KRK_AGT_CEREBRO::@SIGNAL) {
+                🧬(op: "RECALL", target: @KRK_TAB_ATRIBUTII)
+                💬(type: "Reply", to: @USER)
+            }
+            ⚓️ {`,
+    );
+    const ws = await loadWorkspace(
+      workspace(`${agent}\n${LIBRARY}\n    ${ROLES}`),
+    );
+    assert.deepEqual(ws.problems, []);
+    const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+    await rt.start();
+    const r = await rt.input(ws.findAgent("Cerebro")!, "un semnal ciudat");
+    assert.match(r.trace.join("\n"), /ramura 1\/2/);
+    const system = r.prompts[0]!.messages[0]!.content;
+    assert.match(
+      system,
+      /\n## Atribuții\n- Cerebro: meaning: Cine caută\?; reply: Caută mutantul\./,
+    );
+    assert.doesNotMatch(system, /signal|minte\|semnal/);
+  });
+
+  it("o coloană ascunsă care nu există: avertisment", async () => {
+    const ws = await loadWorkspace(
+      workspace(
+        `${AGENT}\n${LIBRARY}\n    ${ROLES.replace('hide: "signal"', 'hide: "signl"')}`,
+      ),
+    );
+    assert.deepEqual(
+      ws.problems.map((p) => p.replace(/^[^:]+:\d+: /, "")),
+      ["hide: «signl» nu e o coloană a tabelului „Atribuții”"],
+    );
+  });
+});

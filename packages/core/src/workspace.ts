@@ -221,6 +221,16 @@ export function titleOf(cmd: Command): string {
   return title || getId(cmd) || cmd.emoji;
 }
 
+/** `hide: "signal, meaning"`: coloane pentru program (rutare), nu pentru agent. */
+export function hiddenColumns(cmd: Command): Set<string> {
+  return new Set(
+    (attrText(cmd, "hide") ?? "")
+      .split(",")
+      .map((c) => canonicalKey(c.trim()))
+      .filter(Boolean),
+  );
+}
+
 /** `@InsulaVie` → „Insula Vie”, `@HOUSE_OF_X` → „HOUSE OF X”. */
 export function humanize(name: string): string {
   return name
@@ -386,6 +396,7 @@ export class Workspace {
     ws.checkLostRecalls(ws.body, false);
     ws.checkEmptyCalls(ws.body);
     ws.checkUnknownFacets();
+    ws.checkHiddenColumns();
     ws.checkTypes();
     for (const entity of ws.habitatEntities) {
       ws.checkHabitatSteps(entity);
@@ -591,6 +602,25 @@ export class Workspace {
             `${where}: lipsește câmpul «${f.name}», cerut de ${struct}`,
             "error",
             { token: `@${target.id}` },
+          );
+    }
+  }
+
+  /** `🗂️(hide: "signal")`: o coloană ascunsă care nu e în niciun rând e o greșeală. */
+  private checkHiddenColumns(): void {
+    for (const e of this.entities.values()) {
+      if (e.cmd.emoji !== E.table) continue;
+      const cols = new Set(
+        commandsOf(e.cmd.body ?? [])
+          .filter((r) => r.emoji === E.row)
+          .flatMap((r) => (r.attrs ?? []).map((a) => canonicalKey(a.key))),
+      );
+      for (const c of hiddenColumns(e.cmd))
+        if (!cols.has(c))
+          this.report(
+            `${this.where(e.cmd)}: hide: «${c}» nu e o coloană a tabelului „${titleOf(e.cmd)}”`,
+            "warning",
+            { token: c },
           );
     }
   }

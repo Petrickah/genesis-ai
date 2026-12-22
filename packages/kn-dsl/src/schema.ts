@@ -81,6 +81,10 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
     aliases: ["sablon"],
     doc: "un model: se moștenește (🔗 Inheritance), nu rulează și nu apare în căutări",
   },
+  hide: {
+    aliases: ["ascunde"],
+    doc: "coloanele unui tabel 🗂️ care nu intră în prompt, despărțite prin virgulă",
+  },
   prompt: {
     aliases: [],
     doc: "prompt: false: structura e pentru execuție, nu intră singură în prompt (doar printr-un RECALL pe ea)",
@@ -394,7 +398,12 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: false,
     open: false,
     doc: "un tabel: rânduri 🔹 căutate după cheie (@TABEL::@CHEIE::@COLOANĂ)",
-    attrs: [a("table", "text")],
+    attrs: [
+      a("table", "text"),
+      a("hide", "text", {
+        doc: 'coloanele care nu intră în prompt (programul le citește): "signal" sau "signal, meaning"',
+      }),
+    ],
   },
   {
     emoji: "🔹",

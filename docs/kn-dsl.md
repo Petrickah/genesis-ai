@@ -228,6 +228,7 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | `file` | `fisier` | conținutul vine dintr-un fișier .md, .kn sau un dosar |
 | `paper` | `foaie` | titlul unei foi 📄 |
 | `template` | `sablon` | un model: se moștenește (🔗 Inheritance), nu rulează și nu apare în căutări |
+| `hide` | `ascunde` | coloanele unui tabel 🗂️ care nu intră în prompt, despărțite prin virgulă |
 | `player` | `jucator` | un jucător: personajul unui om (fără LLM); @PLAYER e cel care scrie acum |
 | `actor` | `rol` | rolul unui agent într-o scenă (@ID-ul agentului) |
 | `struct` | `structura` | numele unui tip de date 🧱 |
@@ -936,6 +937,9 @@ Ce poți face cu el:
    program, nu pentru agent. Cu `prompt: false` nu intră singur în prompt: nici în fișă, nici
    cu conceptul care îl conține, nici în bibliotecă sau în căutarea după sens. Un `RECALL` pe
    el îl aduce totuși. `prompt: false` merge pe orice structură.
+6. **Coloane doar pentru program:** `hide: "signal"` (sau `"signal, meaning"`) scoate coloanele
+   din textul tabelului în prompt. Rutarea le citește în continuare (`@TAB::@CHEIE::@SIGNAL`). O
+   coloană ascunsă care nu e în niciun rând e un avertisment.
 
 Un tabel nu ar trebui să repete ce stă deja altundeva: dacă legăturile „Guvernează” sunt scrise
 cu `🔗` în fișe, un tabel cu aceleași legături ar fi a doua sursă de adevăr.

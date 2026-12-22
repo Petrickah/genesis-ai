@@ -30,6 +30,7 @@ import {
   titleOf,
   type Entity,
   type Workspace,
+  hiddenColumns,
 } from "./workspace.ts";
 
 /** Valoarea unei variabile `📌`: o listă ține mai multe valori (`type: "list"`). */
@@ -760,10 +761,14 @@ function firstParagraph(md: string): string {
  */
 /** Un tabel cu mai multe coloane pe rând: se scrie ca listă, câte un rând pe linie. */
 function wideTable(cmd: Command): boolean {
+  const hidden = hiddenColumns(cmd);
   return commandsOf(cmd.body ?? []).some(
     (r) =>
       r.emoji === E.row &&
-      (r.attrs ?? []).filter((a) => canonicalKey(a.key) !== "key").length > 1,
+      (r.attrs ?? []).filter(
+        (a) =>
+          canonicalKey(a.key) !== "key" && !hidden.has(canonicalKey(a.key)),
+      ).length > 1,
   );
 }
 
@@ -792,6 +797,7 @@ export function tableLines(cmd: Command, ws?: Workspace): string[] {
       (entity ? titleOf(entity.cmd) : humanize(id))
     );
   };
+  const hidden = hiddenColumns(cmd);
   const value = (v: Expr) =>
     typeof v === "object" && !isRef(v) ? "…" : name(v as Value);
   return commandsOf(cmd.body ?? [])
@@ -799,7 +805,8 @@ export function tableLines(cmd: Command, ws?: Workspace): string[] {
     .map((row) => {
       const key = getAttr(row, "key");
       const other = (row.attrs ?? []).filter(
-        (a) => canonicalKey(a.key) !== "key",
+        (a) =>
+          canonicalKey(a.key) !== "key" && !hidden.has(canonicalKey(a.key)),
       );
       // o singură coloană: „Cheie: valoare”, fără numele coloanei
       const cols =
