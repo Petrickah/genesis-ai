@@ -1831,6 +1831,9 @@ LLM-ul. Așa poți scrie scene fixe, ca în benzile desenate, și răspunsuri ge
   cunoaștere, nu replică;
 - **contextul** adus de `🧬(op: "RECALL", ...)` și starea `📌`;
 - **mesajul curent**: destinatarul `to:`, tonul din `🎭` și instrucțiunile din `📝`;
+- **regulile de sistem**, aceleași pentru orice agent: să nu pomenească nume interne (id-uri,
+  câmpuri ca `Date.journal`) și, când workspace-ul are mai mulți agenți, să vorbească doar în
+  numele lui (ceilalți răspund singuri, prin evenimentele lor, nu prin replica lui);
 - conversația de până atunci.
 
 Promptul e **un text descriptiv**, construit determinist din șabloane, cu un bloc de date la final:
@@ -1842,6 +1845,8 @@ Important: Înlocuitor pentru Xavier, prezență intimidantă.
 Atitudine: Pragmatic — Elegant, Ferm.
 
 Acum îi vorbești lui Ambassador.
+Nu pomeni nume interne: nici id-uri (ca GEN_AGT_CYPHER), nici câmpuri (ca Date.journal). Spune-le firesc: jurnalul, amintirile, fișa ta, numele agentului.
+Vorbești doar în numele tău: nu scrie replici pentru alți agenți, ei răspund singuri.
 Tipul mesajului: Call.
 Ton: stern.
 Instrucțiune: Deschide negocierea.
