@@ -1,16 +1,30 @@
-# Krakoa Nexus DSL (KN-DSL) — specificație v0.3
+# Krakoa Nexus DSL (KN-DSL) — specificație v0.4
 
 > **Stare:** implementat. Limbajul (gramatică, AST, printer) e în `packages/kn-dsl`, iar
 > runtime-ul (workspace prin `file:`, behavior tree, constructorul de prompt, hook-ul de
 > frontmatter) e în `packages/core`. Operația `WRITE` scrie notițe în memorie (§7).
 > Exemple complete: [`docs/examples/`](examples/); un joc de rol: [`docs/ttrpg/`](ttrpg/) (§12).
 >
-> **Nou în v0.3:** operatorul `≈` (potrivire după sens, §2), biletele `💬(type: "Note")` și
-> `📡(max: N)` (§5, „Bilete”), funcțiile (fragmente cu parametri) și tabelele (§5), cheile
-> scrise în română (§4). Programele v0.2 rulează neschimbate.
+> **Nou în v0.4:**
+> - **Limbajul se extinde din workspace** (§5, „Extinde limbajul din workspace”): scheme `🧱`
+>   pentru fațete, operații, funcții și zaruri; cod `.ts` legat cu `file:`. Fațetele cu schemă
+>   se pot chema (`➡️ @FAȚETĂ(reply: …)`), cu parametri de apel și pași proprii.
+> - **Expresii și timp:** aritmetică, funcții (`roll`, `min`, `max`, …), zaruri cu seed, `@TURN`,
+>   stare pe fațete, `each:` peste o listă din execuție.
+> - **Behavior tree complet** (§5): `🔀` cu `best:`, `random:` și `fallthrough:`; decoratorii
+>   `⚓️(once:, cooldown:, chance:)`; repetiția `🔁(until:|while:, max:)`.
+> - **Programe:** programul principal `➡️ 📄(main: true)`, care rulează la pornire; protocoale
+>   `🧠` cu parametri `📥`; moștenire `🔗` pentru orice entitate, cu modele `template: true`.
+> - **Ce intră în prompt:** `prompt: false` pe orice structură, `🗂️(hide:)` pentru coloane,
+>   `RECALL` în fișă (mereu în context, cu `label:`), secțiunile `.md` ale unei fațete cu `file:`
+>   ca cunoștințe, regula „fiecare vorbește doar în numele lui”.
+> - **Consola:** jucători umani (`👤(player:)`, `@PLAYER`), adresare cu salut sau la vocativ.
+>
+> Programele v0.3 rulează neschimbate; `genesis check` poate da avertismente sau sugestii noi.
 >
 > **Prima dată aici?** Începe cu [§11, ghidul](#11-ghid-un-program-de-la-zero): un program
-> scris pas cu pas, apoi cum ții lucrurile în cât mai puține fișiere.
+> scris pas cu pas, apoi cum ții lucrurile în cât mai puține fișiere. Pentru un joc de rol,
+> continuă cu [§12](#12-ghid-un-joc-de-la-zero).
 
 KN-DSL descrie **cine sunt** agenții și **ce fac**. Pornește de la modelul din
 `exemplu_dialoguri.kn` și păstrează trei idei din proiectul vechi:
