@@ -390,6 +390,9 @@ const IDENTITY: Record<string, Template> = {
         ].join("\n")
       : `Știi tabelul „${titleOf(c)}”: ${sentence(tableText(c, ws))}`,
   [E.row]: () => null,
+  // un 📄 e un container (un import, o secțiune): rândul lui nu spune nimic agentului; ce
+  // are legat de un fișier intră în cunoștințe (attachedContent)
+  [E.paper]: () => null,
   [E.param]: () => null,
   // referințele devin nume: „Legătură (Sibling): Wuyang.”, nu id-ul
   [E.link]: (c, ws) =>

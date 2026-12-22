@@ -164,6 +164,7 @@ describe("o declarație din fișă legată de fișier", () => {
       `📄(paper: "Krakoa", id: @KRK) {
     📄(paper: "Legi", id: @KRK_PAP_LEGI, file: "Legi.md") {
         ⚖️(id: @KRK_LEG_POARTA, intent: "Poarta", value: "Respect the gate", file: "#") [ "Nimeni nu trece fără acord." ]
+        📄(paper: "Anexe", id: @KRK_PAP_ANEXE, file: "Legi.md#Altceva")
     }
     👤(agent: "Storm", id: @KRK_AGT_STORM) {
         🔗(type: "Inheritance") [ @KRK_PAP_LEGI ]
@@ -185,6 +186,9 @@ describe("o declarație din fișă legată de fișier", () => {
       s,
       /\n## Principiu: Poarta\nNimeni nu trece fără acord; porțile țin minte cine a trecut\.(\n|$)/,
     );
-    assert.doesNotMatch(s, /\*\*POARTA|Alt text/);
+    assert.doesNotMatch(s, /\*\*POARTA/);
+    // un 📄 moștenit e un container: rândul lui și calea fișierului nu intră, secțiunea da
+    assert.doesNotMatch(s, /📄|Legi\.md/);
+    assert.match(s, /\n## Anexe\n[^]*Alt text\./);
   });
 });
