@@ -849,6 +849,36 @@ export class Workspace {
       }
     };
     for (const [body] of this.parsed) marked(body);
+    // programul de pornire cu un 💬 fără text fix: fiecare pornire cheamă LLM-ul (cost)
+    const main = programs[0];
+    if (main) {
+      // doar ce rulează la pornire: pașii ➡️ și ramurile ⚓️ ale unui ➡️ 🔀 (nu regulile
+      // de INPUT, nici protocoalele din bibliotecă, care rulează doar când sunt chemate)
+      const seen = new Set<Node>();
+      const visit = (nodes: readonly Node[], branch = false) => {
+        for (const c of commandsOf(nodes)) {
+          if (seen.has(c)) continue;
+          const runs =
+            c.step ||
+            (branch &&
+              c.emoji === E.anchor &&
+              getAttr(c, "event") === undefined);
+          if (!runs) continue;
+          seen.add(c);
+          if (
+            c.emoji === E.message &&
+            !commandsOf(this.children(c)).some((x) => x.emoji === E.content)
+          )
+            this.report(
+              `${this.where(c)}: programul de pornire „${titleOf(main.cmd)}” cheamă LLM-ul aici (un 💬 fără text fix 📂): la fiecare pornire a consolei, un apel plătit`,
+              "hint",
+              { token: "💬" },
+            );
+          visit(this.children(c), c.emoji === E.select);
+        }
+      };
+      visit(this.children(main.cmd));
+    }
   }
 
   /**

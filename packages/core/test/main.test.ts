@@ -130,22 +130,41 @@ describe("main: true pe un program ➡️ 📄", () => {
     );
   });
 
-  it("nu cheamă LLM-ul: un 💬 fără text fix e sărit, cu motivul în trace", async () => {
+  it("un 💬 fără text fix cheamă LLM-ul: e alegerea programului, iar check o arată", async () => {
     const ws = await loadWorkspace(
       workspace(
         INDEX(""),
         PROGRAM(", main: true", '💬(type: "Reply", to: @USER)'),
       ),
     );
+    assert.deepEqual(
+      ws.issues.filter((i) => i.severity === "hint").map((i) => i.message),
+      [
+        "programul de pornire „Cypher Protocol” cheamă LLM-ul aici (un 💬 fără text fix 📂): la fiecare pornire a consolei, un apel plătit",
+      ],
+    );
     const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
     const r = await rt.start();
-    assert.equal(r.prompts.length, 0);
-    assert.deepEqual(r.messages, []);
-    assert.ok(
-      r.trace.some((t) =>
-        /programul de pornire „Cypher Protocol” nu cheamă LLM-ul/.test(t),
+    assert.equal(r.prompts.length, 1);
+  });
+
+  it("cu text fix, nicio sugestie; regulile de INPUT nu contează", async () => {
+    const ws = await loadWorkspace(
+      workspace(
+        INDEX(""),
+        PROGRAM(
+          ", main: true",
+          '💬(type: "Reply", to: @USER) { 📂[ "Bun venit în Krakoa!" ] }',
+        ).replace(
+          "➡️ 🔀 {",
+          `🔀(on: "INPUT") { ⚓️ { 💬(type: "Reply", to: @USER) } }
+            ➡️ 🔀 {`,
+        ),
       ),
-      r.trace.join("\n"),
+    );
+    assert.deepEqual(
+      ws.issues.filter((i) => i.severity === "hint"),
+      [],
     );
   });
 

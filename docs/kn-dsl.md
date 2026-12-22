@@ -1993,9 +1993,11 @@ fișa lui, `👤(agent: "Cypher", id: @…, main: true)`. Doi principali de acel
 avertisment: câștigă primul.
 
 Un **program** marcat `➡️ 📄(paper: "Cypher Protocol", id: @…, main: true)` rulează singur la
-pornirea consolei, de oriunde ar fi scris: un salut, o stare inițială, o verificare. Rulează
-**fără LLM**: un `💬` trebuie să aibă text fix `📂`; unul fără e sărit, cu motivul în trace.
-Ce face programul de pornire nu cere salvarea sesiunii la ieșire.
+pornirea consolei, de oriunde ar fi scris: un salut, o stare inițială, o verificare. Dacă
+cheamă LLM-ul e alegerea ta: un `💬` fără text fix `📂` costă un apel la fiecare pornire, iar
+`genesis check --hints` (și editorul) arată unde. Același lucru pentru agenții treziți de
+evenimentele lui (`📡`): un salut fix nu costă nimic, o glumă contextuală costă. Ce face
+programul de pornire nu cere salvarea sesiunii la ieșire.
 
 ### Pasul 2. O temă și conceptele ei
 
