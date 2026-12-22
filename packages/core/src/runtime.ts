@@ -270,6 +270,8 @@ const SUMMARY_CHAPTERS = 3;
 
 /** Starea unei rulări (un mesaj din consolă sau `/run`). */
 interface Run {
+  /** Fără LLM (programul de pornire): un 💬 fără text fix e sărit, cu motivul. */
+  offline?: string;
   input: string;
   event: string;
   /** Unde se petrece, pentru jurnal: „consolă” sau titlul scenei. */
@@ -490,11 +492,22 @@ export class Runtime {
   async start(): Promise<RunResult> {
     await this.ws.loadCode();
     const run = newRun("", "START", "pornire", this.journal, this.chapter);
-    const status = await this.steps(this.ws.body, {
-      run,
-      self: null,
-      scope: null,
-    });
+    const ctx: Ctx = { run, self: null, scope: null };
+    let status = await this.steps(this.ws.body, ctx);
+    // programul principal (➡️ 📄(main: true)): rulează la pornire, fără LLM
+    const main = this.ws.mainPrograms()[0];
+    if (main && !this.ws.body.includes(main.cmd)) {
+      run.offline = `programul de pornire „${titleOf(main.cmd)}”`;
+      this.log(ctx, `▶ programul de pornire: ${titleOf(main.cmd)}`);
+      const where = run.where;
+      run.where = titleOf(main.cmd);
+      try {
+        if ((await this.block(main.cmd, ctx)) === "failure") status = "failure";
+      } finally {
+        run.where = where;
+        delete run.offline;
+      }
+    }
     return this.finish(status, run);
   }
 
@@ -1531,6 +1544,14 @@ export class Runtime {
       } else {
         if (!agent) {
           this.log(ctx, `💬 fără agent: nu am pentru cine genera`);
+          return null;
+        }
+        // programul de pornire (main: true) nu cheamă LLM-ul: doar text fix 📂
+        if (ctx.run.offline) {
+          this.log(
+            ctx,
+            `⚠ 💬 ${from} → ${to}: ${ctx.run.offline} nu cheamă LLM-ul; pune un text fix 📂`,
+          );
           return null;
         }
         const model = agent.model ?? this.defaultModel;

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { loadWorkspace } from "../src/index.ts";
+import { loadWorkspace, MockProvider, Runtime } from "../src/index.ts";
 
 function workspace(index: string, krakoa: string): string {
   const dir = mkdtempSync(join(tmpdir(), "genesis-main-"));
@@ -85,6 +85,81 @@ describe("main: true", () => {
       /mai mulți agenți principali \(main: true\): Kurt, Cypher/,
     );
     assert.match(text, /main: true merge doar pe un agent/);
-    assert.match(text, /main: true pe „Secțiune”, care nu e un habitat/);
+    assert.match(text, /main: true pe „Secțiune”, care nu e nici habitat/);
+  });
+});
+
+describe("main: true pe un program ➡️ 📄", () => {
+  const PROGRAM = (
+    main: string,
+    reply: string,
+  ) => `📄(paper: "Krakoa", id: @T_KRAKOA) {
+    ➡️ 📄(paper: "Cypher Protocol", id: @T_PAP_CYPHER${main}) {
+        📌(set: "PORNIT", value: true)
+        ➡️ 👤(agent: "Cypher", id: @T_AGT_CYPHER) {
+            ➡️ 🔀 {
+                ⚓️(condition: @T_PAP_CYPHER::@PORNIT) {
+                    ${reply}
+                }
+            }
+        }
+    }
+}
+`;
+
+  it("rulează la pornire, cu text fix", async () => {
+    const ws = await loadWorkspace(
+      workspace(
+        INDEX(""),
+        PROGRAM(
+          ", main: true",
+          '💬(type: "Reply", to: @USER) { 📂[ "Bun venit în Krakoa!" ] }',
+        ),
+      ),
+    );
+    assert.deepEqual(ws.problems, []);
+    assert.deepEqual(
+      ws.mainPrograms().map((p) => p.id),
+      ["T_PAP_CYPHER"],
+    );
+    const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+    const r = await rt.start();
+    assert.deepEqual(
+      r.messages.map((m) => m.text),
+      ["Bun venit în Krakoa!"],
+    );
+  });
+
+  it("nu cheamă LLM-ul: un 💬 fără text fix e sărit, cu motivul în trace", async () => {
+    const ws = await loadWorkspace(
+      workspace(
+        INDEX(""),
+        PROGRAM(", main: true", '💬(type: "Reply", to: @USER)'),
+      ),
+    );
+    const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+    const r = await rt.start();
+    assert.equal(r.prompts.length, 0);
+    assert.deepEqual(r.messages, []);
+    assert.ok(
+      r.trace.some((t) =>
+        /programul de pornire „Cypher Protocol” nu cheamă LLM-ul/.test(t),
+      ),
+      r.trace.join("\n"),
+    );
+  });
+
+  it("fără main: true, un program dintr-un fișier importat nu pornește singur", async () => {
+    const ws = await loadWorkspace(
+      workspace(
+        INDEX(""),
+        PROGRAM(
+          "",
+          '💬(type: "Reply", to: @USER) { 📂[ "Bun venit în Krakoa!" ] }',
+        ),
+      ),
+    );
+    const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+    assert.deepEqual((await rt.start()).messages, []);
   });
 });

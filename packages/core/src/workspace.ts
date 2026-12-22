@@ -809,9 +809,11 @@ export class Workspace {
   private checkMain(): void {
     const habitats = this.mainHabitats();
     const agents = this.mainAgents();
+    const programs = this.mainPrograms();
     for (const [list, what] of [
       [habitats.map((h) => h.entity.cmd), "habitate"],
       [agents.map((a) => a.cmd), "agenți"],
+      [programs.map((p) => p.cmd), "programe"],
     ] as const)
       if (list.length > 1)
         this.report(
@@ -823,6 +825,7 @@ export class Workspace {
         if (
           cmd.emoji === E.paper &&
           getAttr(cmd, "main") === true &&
+          !cmd.step &&
           !habitats.some(
             (h) =>
               h.entity.cmd === cmd ||
@@ -830,7 +833,7 @@ export class Workspace {
           )
         )
           this.report(
-            `${this.where(cmd)}: main: true pe „${titleOf(cmd)}”, care nu e un habitat (un 📄 fără ➡️ în capul unui fișier importat, cu id)`,
+            `${this.where(cmd)}: main: true pe „${titleOf(cmd)}”, care nu e nici habitat (un 📄 fără ➡️ în capul unui fișier importat, cu id), nici program (➡️ 📄)`,
             "warning",
           );
         if (
@@ -963,6 +966,13 @@ export class Workspace {
   private checkHabitatSteps(entity: Entity): void {
     for (const node of entity.cmd.body ?? []) {
       if (!node.step) continue;
+      // programul principal (➡️ 📄(main: true)) pornește singur, la deschiderea consolei
+      if (
+        node.kind === "command" &&
+        node.emoji === E.paper &&
+        getAttr(node, "main") === true
+      )
+        continue;
       this.report(
         `${this.rel(this.fileOf(entity.cmd))}:${node.span?.line ?? "?"}: 📄 „${titleOf(entity.cmd)}” e un habitat (namespace), nu un program: pașii lui ➡️ nu pornesc singuri. Pentru un program, pune ➡️ în fața declarației: ➡️ 📄(paper: …)`,
         "warning",
@@ -1045,6 +1055,16 @@ export class Workspace {
       entries,
       semantic: getAttr(paper.cmd, "semantic") === true,
     };
+  }
+
+  /** Programele `➡️ 📄(main: true)`: primul rulează la pornirea consolei, fără LLM. */
+  mainPrograms(): Entity[] {
+    return [...this.entities.values()].filter(
+      (e) =>
+        e.cmd.emoji === E.paper &&
+        e.cmd.step === true &&
+        getAttr(e.cmd, "main") === true,
+    );
   }
 
   /** Agenții marcați `👤(agent: …, main: true)`. Consola pornește cu primul. */

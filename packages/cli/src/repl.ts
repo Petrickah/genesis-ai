@@ -91,6 +91,11 @@ export class Session {
     return last !== undefined && last !== this.savedAt;
   }
 
+  /** Ce s-a întâmplat până acum (de ex. salutul de la pornire) nu cere o salvare. */
+  settled(): void {
+    this.savedAt = this.runtime.journal.at(-1);
+  }
+
   /** Marchează sesiunea ca salvată (sau tocmai reluată) sub un nume. */
   saved(name: string): void {
     this.sessionName = name;
@@ -453,6 +458,8 @@ export async function startRepl(session: Session): Promise<void> {
 
   // §5.2: comenzile de top cu ➡️ din index.kn pornesc la încărcare
   await showResult(session, await session.runtime.start());
+  // salutul programului de pornire nu e o conversație: fără nimic altceva, nu se salvează
+  session.settled();
 
   const rl = createInterface({
     input: process.stdin,

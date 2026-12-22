@@ -1990,6 +1990,11 @@ care îl importă, `📄(paper: "Studiu", file: "…", main: true)`, sau pe `�
 fișa lui, `👤(agent: "Cypher", id: @…, main: true)`. Doi principali de același fel sunt un
 avertisment: câștigă primul.
 
+Un **program** marcat `➡️ 📄(paper: "Cypher Protocol", id: @…, main: true)` rulează singur la
+pornirea consolei, de oriunde ar fi scris: un salut, o stare inițială, o verificare. Rulează
+**fără LLM**: un `💬` trebuie să aibă text fix `📂`; unul fără e sărit, cu motivul în trace.
+Ce face programul de pornire nu cere salvarea sesiunii la ieșire.
+
 ### Pasul 2. O temă și conceptele ei
 
 ```kn
