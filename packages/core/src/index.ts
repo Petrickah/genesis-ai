@@ -75,6 +75,7 @@ export type {
 export {
   buildPrompt,
   INTERNAL_NAMES,
+  OWN_VOICE,
   identityLines,
   voiceLines,
   type PromptInput,

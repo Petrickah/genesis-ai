@@ -168,6 +168,13 @@ function pastLine(p: PromptInput): string {
 export const INTERNAL_NAMES =
   "Nu pomeni nume interne: nici id-uri (ca GEN_AGT_CYPHER), nici câmpuri (ca Date.journal). Spune-le firesc: jurnalul, amintirile, fișa ta, numele agentului.";
 
+/**
+ * Regula de sistem cu mai mulți agenți: fiecare vorbește doar pentru el. Ceilalți răspund
+ * singuri când arborele îi cheamă (evenimentele lor), nu prin replica altuia.
+ */
+export const OWN_VOICE =
+  "Vorbești doar în numele tău: nu scrie replici pentru alți agenți, ei răspund singuri.";
+
 export function buildPrompt(p: PromptInput): string {
   const identity = identityLines(p.ws, p.agent);
   // biblioteca agentului (programul lui): intră cu el, dacă nu se caută după sens
@@ -250,6 +257,7 @@ export function buildPrompt(p: PromptInput): string {
     // regulă de sistem, pentru orice agent: etichetele de mai sus (Date.*) și id-urile
     // din context sunt pentru model, nu pentru utilizator
     INTERNAL_NAMES,
+    ...(p.ws.agents.size > 1 ? [OWN_VOICE] : []),
     ...messageLines(p.message),
   ];
 

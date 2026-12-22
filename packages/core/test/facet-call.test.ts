@@ -5,7 +5,12 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { loadWorkspace, MockProvider, Runtime } from "../src/index.ts";
+import {
+  loadWorkspace,
+  MockProvider,
+  OWN_VOICE,
+  Runtime,
+} from "../src/index.ts";
 
 const SCHEMA = `🧱(facet: "Abilitate", emoji: "🗡️", text: "{role} Motorul: {engine}.") {
         📥(param: "engine", type: "text", required: true)
@@ -78,6 +83,8 @@ describe("fațete chemabile", () => {
       /Tipul mesajului: Heckle\.\nTon: theatrical — Eliberarea Arhitectului de stresul profesional\.\nInstrucțiune: Spune că bug-urile sunt surprize de design\./,
     );
     assert.doesNotMatch(system, /cititor/);
+    // un singur agent: regula „vorbești doar în numele tău” n-are sens
+    assert.ok(!system.includes(OWN_VOICE));
   });
 
   it("o schemă fără pași: chemarea e un speech cu textul fațetei și argumentele", async () => {
