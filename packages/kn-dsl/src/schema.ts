@@ -201,7 +201,15 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
   on: { aliases: ["la"], doc: "pe ce rulează selecția (INPUT, un eveniment)" },
   best: {
     aliases: ["cel_mai_potrivit", "cea_mai_potrivita"],
-    doc: "dintre ramurile adevărate o alege pe cea cu scorul ≈ cel mai bun",
+    doc: "dintre ramurile adevărate o alege pe cea cu scorul ≈ cel mai bun (o potrivire exactă bate orice ≈)",
+  },
+  random: {
+    aliases: ["aleator", "la_intamplare"],
+    doc: "dintre ramurile adevărate alege una la întâmplare (zarul sesiunii, cu seed)",
+  },
+  fallthrough: {
+    aliases: ["mai_departe", "cascada"],
+    doc: "o ramură care eșuează lasă loc următoarei (Selector clasic)",
   },
   listener: { aliases: ["canal"], doc: "canalul de evenimente 🛰️" },
   max: { aliases: [], doc: "câți abonați răspund, cel mult" },
@@ -484,7 +492,12 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: true,
     open: false,
     doc: "dintre ancorele din corp rulează doar prima care se potrivește",
-    attrs: [a("on", "text", { values: ["INPUT"] }), a("best", "bool")],
+    attrs: [
+      a("on", "text", { values: ["INPUT"] }),
+      a("best", "bool"),
+      a("random", "bool"),
+      a("fallthrough", "bool"),
+    ],
   },
   {
     emoji: "🛰",

@@ -268,7 +268,9 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | `condition` | `conditie` | expresia care trebuie să fie adevărată |
 | `anchor` | `ancora` | un principiu fix (ancoră fără condiție) |
 | `on` | `la` | pe ce rulează selecția (INPUT, un eveniment) |
-| `best` | `cel_mai_potrivit`, `cea_mai_potrivita` | dintre ramurile adevărate o alege pe cea cu scorul ≈ cel mai bun |
+| `best` | `cel_mai_potrivit`, `cea_mai_potrivita` | dintre ramurile adevărate o alege pe cea cu scorul ≈ cel mai bun (o potrivire exactă bate orice ≈) |
+| `random` | `aleator`, `la_intamplare` | dintre ramurile adevărate alege una la întâmplare (zarul sesiunii, cu seed) |
+| `fallthrough` | `mai_departe`, `cascada` | o ramură care eșuează lasă loc următoarei (Selector clasic) |
 | `listener` | `canal` | canalul de evenimente 🛰️ |
 | `intent` | `intentie` | intenția / tonul |
 | `stance` | `atitudine` | atitudinea |
@@ -365,8 +367,26 @@ colecție: fiecare concept cu secțiunea lui.
 5. **Selecție `🔀`.** Verifică ancorele din corp în ordine și o rulează doar pe prima potrivită.
    `on: "INPUT"` leagă selecția de un eveniment. Așa se scrie și un „altfel” (mai jos).
    Cu `best: true` (`cel_mai_potrivit`), dintre ramurile adevărate rulează cea cu cel mai bun
-   scor `≈`; o condiție fără `≈` (un `~`, un `has`) bate orice `≈`, iar ramura fără condiție
-   rulează doar dacă nicio alta nu e adevărată. Așa alege ședința Consiliului masa potrivită.
+   scor `≈`; o ramură adevărată fără ajutorul `≈` (un `~`, un `has`, chiar și într-un
+   `~ … or ≈ …`) bate orice `≈`, iar ramura fără condiție rulează doar dacă nicio alta nu e
+   adevărată. Așa alege ședința Consiliului masa potrivită, iar un tabel de tactici lasă un
+   semnal exact de mai jos să bată un înțeles aproximativ de mai sus.
+   Cu `random: true` (`aleator`), dintre ramurile adevărate rulează una la întâmplare, cu zarul
+   sesiunii (seed-ul ei: aceeași sesiune, aceeași alegere; `/dry` nu consumă zarul).
+
+   Ramura aleasă e definitivă: dacă eșuează (un protocol chemat care nu găsește nicio ramură),
+   `🔀` eșuează și el, fără să încerce alta. Cu `fallthrough: true` (`mai_departe`), o ramură
+   care eșuează lasă loc următoarei, ca un Selector clasic dintr-un Behavior Tree; se combină
+   cu `best:` și `random:` (următoarea în ordinea scorului sau a zarului).
+
+   | Behavior Tree | KN |
+   | --- | --- |
+   | Sequence | pașii `➡️` dintr-un corp (se opresc la primul eșec) |
+   | Selector cu gărzi | `🔀` |
+   | Selector clasic | `🔀(fallthrough: true)` |
+   | Utility selector | `🔀(best: true)` |
+   | Random selector | `🔀(random: true)` |
+   | Parallel | un eveniment cu mai mulți ascultători (`📡`, `REPLY`) |
 6. **Moștenire `🔗`.** `🔗(type: "Inheritance") [ @TEMPLATE ]` copiază în agent declarațiile
    template-ului (identitatea) și regulile lui. Ce declară agentul are prioritate: o declarație
    proprie de același fel (aceeași primă cheie, ca `🧩(stance:)`, sau aceeași variabilă `📌`) o
@@ -2151,7 +2171,8 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 - **Un protocol care tace.** Ramura aleasă de un `🔀` e definitivă: dacă eșuează (de pildă
   un `➡️ 🔀` din protocolul chemat n-are nicio ramură potrivită), `🔀` de deasupra nu mai
   încearcă alta și nu răspunde nimeni. Un `➡️ 🔀` din ceva chemat cu `➡️ @ID` are nevoie de o
-  ramură `⚓️ { … }` la final; `genesis check --hints` o cere.
+  ramură `⚓️ { … }` la final (`genesis check --hints` o cere), sau `🔀(fallthrough: true)` la
+  cel care îl cheamă.
 - **Un `📡` scris ca ascultător.** `📡(event: "X") { 💬 … }` emite evenimentul X, iar corpul
   lui nu rulează niciodată. Ca să reacționezi la X scrie `🔀(on: "X") { ⚓️ … }` sau
   `⚓️(event: "X") { … }`. `genesis check` îl semnalează.

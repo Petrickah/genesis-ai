@@ -330,6 +330,8 @@ interface Ctx {
   args?: Map<string, StateValue>;
   /** Rolul `👤(actor: @AGENT)` din care vorbește agentul: fațetele lui intră în prompt. */
   role?: { cmd: Command; where?: string };
+  /** Fără ≈ (fiecare ≈ e fals): o condiție adevărată și așa e o potrivire exactă. */
+  exact?: boolean;
 }
 
 /**
@@ -1429,42 +1431,16 @@ export class Runtime {
    * bun scor `≈`. O condiție fără `≈` (un `~`, un `has`) adevărată bate orice `≈`: e o
    * potrivire sigură. Ramura fără condiție rulează doar dacă nicio altă ramură nu e adevărată.
    */
-  private async selectBest(
-    anchors: Command[],
-    who: string,
-    ctx: Ctx,
-  ): Promise<Status> {
-    await this.prepare(
-      anchors.map((a) => ({ expr: getAttr(a, "condition"), ctx })),
-      ctx,
-    );
-    let best: { i: number; score: number } | undefined;
-    for (const [i, anchor] of anchors.entries()) {
-      const condition = getAttr(anchor, "condition");
-      if (condition === undefined || !truthy(this.evaluate(condition, ctx)))
-        continue;
-      const approx = approxOf(condition);
-      const score = approx.length
-        ? Math.max(...approx.map((e) => this.approx(e, ctx)?.score ?? 0))
-        : 2;
-      if (!best || score > best.score) best = { i, score };
-    }
-    const i =
-      best?.i ??
-      anchors.findIndex((a) => getAttr(a, "condition") === undefined);
-    if (i < 0) {
-      if (!quiet(ctx)) this.log(ctx, `🔀${who}: nicio ramură potrivită`);
-      return "failure";
-    }
-    const anchor = anchors[i]!;
-    const condition = getAttr(anchor, "condition");
-    this.log(
-      ctx,
-      `🔀${who}: cea mai potrivită, ramura ${i + 1}/${anchors.length} (${condition === undefined ? "altfel" : printExpr(condition)})${condition === undefined ? "" : this.approxNote(condition, ctx)}`,
-    );
-    return this.nested(ctx, () => this.steps(this.ws.children(anchor), ctx));
-  }
-
+  /**
+   * `🔀`: un selector cu gărzi. Condiția alege ramura, iar ramura aleasă e definitivă;
+   * modurile schimbă ordinea în care se încearcă ramurile adevărate:
+   * - implicit: prima adevărată, în ordinea din corp;
+   * - `best: true`: cea cu scorul cel mai bun (o potrivire exactă, adevărată fără ≈, bate
+   *   orice ≈);
+   * - `random: true`: una la întâmplare, cu zarul sesiunii (seed, deci reproductibil).
+   * Ramura fără condiție („altfel”) vine ultima. Cu `fallthrough: true`, o ramură care
+   * eșuează lasă loc următoarei, ca un Selector clasic dintr-un Behavior Tree.
+   */
   private async select(cmd: Command, ctx: Ctx): Promise<Status> {
     const anchors = commandsOf(this.ws.children(cmd)).filter(
       (c) => c.emoji === E.anchor,
@@ -1474,27 +1450,83 @@ export class Runtime {
       : ctx.scope
         ? ` ${this.nameOf(ctx.scope)}`
         : "";
-    if (truthy(this.evaluate(getAttr(cmd, "best") ?? false, ctx)))
-      return this.selectBest(anchors, who, ctx);
-    for (const [i, anchor] of anchors.entries()) {
-      const condition = getAttr(anchor, "condition");
-      // la primul ≈, toate ≈ din ramurile rămase se judecă într-un singur apel
-      if (approxOf(condition).length)
-        await this.prepare(
-          anchors.slice(i).map((a) => ({ expr: getAttr(a, "condition"), ctx })),
-          ctx,
-        );
-      if (condition !== undefined && !truthy(this.evaluate(condition, ctx))) {
-        const note = quiet(ctx) ? "" : this.approxNote(condition, ctx);
-        if (note)
-          this.log(ctx, `🔀${who}: ramura ${i + 1}/${anchors.length} ✗${note}`);
-        continue;
-      }
-      this.log(
-        ctx,
-        `🔀${who}: ramura ${i + 1}/${anchors.length} (${condition === undefined ? "altfel" : printExpr(condition)})${condition === undefined ? "" : this.approxNote(condition, ctx)}`,
+    const flag = (key: string) =>
+      truthy(this.evaluate(getAttr(cmd, key) ?? false, ctx));
+    const best = flag("best");
+    const random = !best && flag("random");
+    const fallthrough = flag("fallthrough");
+    const conditionOf = (a: Command) => getAttr(a, "condition");
+    const describe = (i: number) => {
+      const condition = conditionOf(anchors[i]!);
+      return `ramura ${i + 1}/${anchors.length} (${condition === undefined ? "altfel" : printExpr(condition)})${condition === undefined ? "" : this.approxNote(condition, ctx)}`;
+    };
+    const run = async (i: number, label: string): Promise<Status> => {
+      this.log(ctx, `🔀${who}: ${label}${describe(i)}`);
+      return this.nested(ctx, () =>
+        this.steps(this.ws.children(anchors[i]!), ctx),
       );
-      return this.nested(ctx, () => this.steps(this.ws.children(anchor), ctx));
+    };
+
+    if (!best && !random) {
+      // în ordine: la primul ≈, toate ≈ din ramurile rămase se judecă într-un singur apel
+      for (const [i, anchor] of anchors.entries()) {
+        const condition = conditionOf(anchor);
+        if (approxOf(condition).length)
+          await this.prepare(
+            anchors.slice(i).map((a) => ({ expr: conditionOf(a), ctx })),
+            ctx,
+          );
+        if (condition !== undefined && !truthy(this.evaluate(condition, ctx))) {
+          const note = quiet(ctx) ? "" : this.approxNote(condition, ctx);
+          if (note)
+            this.log(
+              ctx,
+              `🔀${who}: ramura ${i + 1}/${anchors.length} ✗${note}`,
+            );
+          continue;
+        }
+        const status = await run(i, "");
+        if (status !== "failure" || !fallthrough) return status;
+        this.log(ctx, `🔀${who}: ramura ${i + 1} a eșuat, încerc următoarea`);
+      }
+      if (!quiet(ctx)) this.log(ctx, `🔀${who}: nicio ramură potrivită`);
+      return "failure";
+    }
+
+    // best / random: toate condițiile deodată, apoi ordinea ramurilor adevărate
+    await this.prepare(
+      anchors.map((a) => ({ expr: conditionOf(a), ctx })),
+      ctx,
+    );
+    const candidates: { i: number; score: number }[] = [];
+    for (const [i, anchor] of anchors.entries()) {
+      const condition = conditionOf(anchor);
+      if (condition === undefined || !truthy(this.evaluate(condition, ctx)))
+        continue;
+      // adevărată și fără ≈: o potrivire exactă (un ~, un has) bate orice scor ≈
+      const exact = truthy(this.evaluate(condition, { ...ctx, exact: true }));
+      const approx = approxOf(condition);
+      const score =
+        exact || !approx.length
+          ? 2
+          : Math.max(...approx.map((e) => this.approx(e, ctx)?.score ?? 0));
+      candidates.push({ i, score });
+    }
+    if (best) candidates.sort((a, b) => b.score - a.score);
+    else
+      for (let k = candidates.length - 1; k > 0; k--) {
+        const j = Math.floor(this.rng.next() * (k + 1));
+        [candidates[k], candidates[j]] = [candidates[j]!, candidates[k]!];
+      }
+    const order = [
+      ...candidates.map((c) => c.i),
+      ...anchors.flatMap((a, i) => (conditionOf(a) === undefined ? [i] : [])),
+    ];
+    const label = best ? "cea mai potrivită, " : "la întâmplare, ";
+    for (const [k, i] of order.entries()) {
+      const status = await run(i, k === 0 ? label : "");
+      if (status !== "failure" || !fallthrough) return status;
+      this.log(ctx, `🔀${who}: ramura ${i + 1} a eșuat, încerc următoarea`);
     }
     if (!quiet(ctx)) this.log(ctx, `🔀${who}: nicio ramură potrivită`);
     return "failure";
@@ -2303,7 +2335,7 @@ export class Runtime {
     }
     const left = this.side(e.left, ctx);
     if (e.op === "≈")
-      return (this.approx(e, ctx)?.score ?? 0) >= MATCH_THRESHOLD;
+      return !ctx.exact && (this.approx(e, ctx)?.score ?? 0) >= MATCH_THRESHOLD;
     if (e.op === "has" && Array.isArray(left)) {
       // o listă: conține valoarea (o referință se compară după id)
       const item = this.evaluate(e.right, ctx);
