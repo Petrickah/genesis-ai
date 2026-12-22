@@ -2144,6 +2144,9 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 
 ### Greșeli frecvente
 
+- **Un `📡` scris ca ascultător.** `📡(event: "X") { 💬 … }` emite evenimentul X, iar corpul
+  lui nu rulează niciodată. Ca să reacționezi la X scrie `🔀(on: "X") { ⚓️ … }` sau
+  `⚓️(event: "X") { … }`. `genesis check` îl semnalează.
 - **Date pe care nu le vede nimeni.** Un `📄`, un `⚙️` sau un `.md` legat există în workspace,
   dar ajunge la un agent doar pe trei drumuri: stă în corpul agentului (intră în prompt la
   fiecare mesaj), un pas `🧬(op: "RECALL")` din agent îl aduce înaintea răspunsului, sau o

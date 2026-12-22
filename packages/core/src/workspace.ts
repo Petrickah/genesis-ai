@@ -943,6 +943,19 @@ export class Workspace {
           );
         continue;
       }
+      // 📡 doar emite: un corp sub el nu rulează niciodată (voiai să asculți evenimentul)
+      if (
+        node.kind === "command" &&
+        node.emoji === E.signal &&
+        node.body?.length
+      ) {
+        const event = JSON.stringify(attrText(node, "event") ?? "…");
+        this.report(
+          `${this.rel(this.fileOf(node))}:${node.span?.line ?? "?"}: 📡(event: ${event}) emite evenimentul, iar corpul lui nu rulează niciodată; ca să-l asculți: 🔀(on: ${event}) { … } sau ⚓️(event: ${event}) { … }`,
+          "warning",
+          { token: "📡" },
+        );
+      }
       // în corpul unui agent, ➡️ 🔀(on: "INPUT") e un pas, nu o regulă: agentul n-ar
       // mai reacționa la mesaje (într-un program chemat, e doar un pas)
       if (node.kind === "command" && this.agentOf(node))

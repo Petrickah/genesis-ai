@@ -229,6 +229,29 @@ describe("➡️ în fața unei reguli", () => {
       ],
     );
   });
+
+  it("📡 cu corp: avertisment, fiindcă 📡 emite, nu ascultă", async () => {
+    const listener = `        📡(event: "ALARMA") { 💬(type: "Reply", to: @USER) { 📝[ "Alarmă la porți." ] } }
+        🔀(on: "INPUT") {`;
+    const ws = await loadWorkspace(
+      workspace(
+        `${AGENT.replace('        🔀(on: "INPUT") {', listener)}\n${LIBRARY}`,
+      ),
+    );
+    assert.deepEqual(
+      ws.problems.map((p) => p.replace(/^[^:]+:\d+: /, "")),
+      [
+        '📡(event: "ALARMA") emite evenimentul, iar corpul lui nu rulează niciodată; ca să-l asculți: 🔀(on: "ALARMA") { … } sau ⚓️(event: "ALARMA") { … }',
+      ],
+    );
+    // fără corp, 📡 e un emit obișnuit
+    const ok = await loadWorkspace(
+      workspace(
+        `${AGENT.replace('        🔀(on: "INPUT") {', '        ➡️ 📡(event: "ALARMA")\n        🔀(on: "INPUT") {')}\n${LIBRARY}`,
+      ),
+    );
+    assert.deepEqual(ok.problems, []);
+  });
 });
 
 describe("ce nu se vede nu se plătește și nu se explică", () => {
