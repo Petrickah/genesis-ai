@@ -1579,8 +1579,12 @@ export class Workspace {
 
   /**
    * Un mesaj din consolă adresat unui agent anume, fără `/agent`:
-   * `@deadpool text` (doar textul ajunge la agent) sau `Deadpool, text` / `Deadpool: text`
-   * (numele întreg; mesajul rămâne cum e scris).
+   * - `@deadpool text`: doar textul ajunge la agent;
+   * - `Deadpool, text` / `Deadpool: text` / `Deadpool! text`, cu un salut înainte sau nu
+   *   (`Hei Wade, …`, `Salut, Wade! …`, `Hey Cypher știai…`);
+   * - vocativul la final: `…, ce zici, Wade?`.
+   * Mesajul rămâne cum e scris. Un nume în mijlocul propoziției e o menționare, nu o
+   * adresare: de ea se ocupă regulile agenților (`@INPUT has @SELF`).
    */
   addressed(line: string): { agent: Agent; text: string } | undefined {
     const at = /^@(\S+)\s+(\S[\s\S]*)$/u.exec(line);
@@ -1588,13 +1592,28 @@ export class Workspace {
       const agent = this.findAgent(at[1]!);
       return agent && { agent, text: at[2]! };
     }
-    const named = /^([^,:]{2,40})[,:]\s*\S/u.exec(line);
-    if (!named) return undefined;
-    const n = normalize(named[1]!);
-    const agent = [...this.agents.values()].find((a) =>
-      a.names.some((name) => normalize(name) === n),
-    );
-    return agent && { agent, text: line };
+    const byName = (text: string) => {
+      const n = normalize(text);
+      return n
+        ? [...this.agents.values()].find((a) =>
+            a.names.some((name) => normalize(name) === n),
+          )
+        : undefined;
+    };
+    // la început: salutul (opțional), apoi numele; fără salut, numele cere , : sau !
+    const words = line.trim().split(/\s+/u);
+    const greeted = GREETINGS.has(normalize(words[0] ?? ""));
+    const from = greeted ? 1 : 0;
+    for (let n = Math.min(4, words.length - from - 1); n >= 1; n--) {
+      const name = words.slice(from, from + n);
+      if (!greeted && !/[,:!]$/u.test(name.at(-1)!)) continue;
+      const agent = byName(name.join(" "));
+      if (agent) return { agent, text: line };
+    }
+    // la final: „…, Wade?”
+    const tail = /,\s*([^,:;!?]{2,40}?)\s*[?!.…]*\s*$/u.exec(line);
+    const agent = tail && byName(tail[1]!);
+    return agent ? { agent, text: line } : undefined;
   }
 
   findHabitat(query: string): Habitat | undefined {
@@ -2381,6 +2400,19 @@ export class Habitat {
 // ── Glosar ───────────────────────────────────────────────────────────────
 
 /** Normalizează un termen: fără diacritice, litere mici, doar litere și cifre. */
+/** Saluturile dinaintea unui nume: „Hei Wade, …” e o adresare către Wade. */
+const GREETINGS = new Set([
+  "hei",
+  "hey",
+  "salut",
+  "buna",
+  "hello",
+  "hi",
+  "yo",
+  "mai",
+  "auzi",
+]);
+
 export function normalize(text: string): string {
   return text
     .normalize("NFD")

@@ -330,6 +330,23 @@ describe("cui îi ajunge un mesaj, fără arbitru", () => {
     assert.equal(ws.addressed("@nimeni salut"), undefined);
   });
 
+  it("consola: salutul dinaintea numelui și vocativul de la final adresează", async () => {
+    const { ws } = await runtime();
+    const to = (line: string) => ws.addressed(line)?.agent.name;
+    assert.equal(to("Hei Deadpool, ce faci?"), "Deadpool");
+    assert.equal(to("Salut, Deadpool! Ce faci?"), "Deadpool");
+    assert.equal(to("Hey Deadpool știai că e luni?"), "Deadpool");
+    assert.equal(to("Ce zici de asta, Deadpool?"), "Deadpool");
+    assert.equal(
+      ws.addressed("Ce zici, Deadpool?")?.text,
+      "Ce zici, Deadpool?",
+    );
+    // un nume în mijlocul propoziției e o menționare
+    assert.equal(to("Deadpool a găsit un bug"), undefined);
+    assert.equal(to("Am vorbit cu Deadpool, apoi am plecat acasă"), undefined);
+    assert.equal(to("Hei, ce faci?"), undefined);
+  });
+
   it("scris lui Cypher, dar despre Deadpool: Deadpool răspunde ca destinatar", async () => {
     const { ws, rt } = await runtime();
     const text = "Cypher, urâtul ăla de Deadpool iar face prostii?";

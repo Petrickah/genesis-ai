@@ -1734,8 +1734,12 @@ direct forma JSON/YAML completă a comenzii, de mai sus.
 
 **Mesajele din consolă.** Fiecare mesaj al utilizatorului emite evenimentul `INPUT`, iar textul lui
 e disponibil ca `@INPUT`. Agentul activ îl primește. Răspunsurile `💬(to: @USER)` apar în consolă.
-Un singur mesaj poate merge altui agent, fără `/agent`: `@deadpool text` (ajunge doar textul) sau
-`Deadpool, text` / `Deadpool: text` (numele întreg; mesajul ajunge cum e scris).
+Un singur mesaj poate merge altui agent, fără `/agent`: `@deadpool text` (ajunge doar textul),
+`Deadpool, text` / `Deadpool: text` / `Deadpool! text`, cu sau fără un salut înainte (`Hei Wade, …`,
+`Hey Cypher știai…`), sau vocativul la final (`…, ce zici, Wade?`). Numele e întreg (un nume sau un
+alias), iar mesajul ajunge cum e scris. Un nume în mijlocul propoziției („Wade a găsit un bug”) e
+o menționare, nu o adresare: mesajul merge la agentul activ, iar ceilalți îl aud prin regulile lor
+(`@INPUT has @SELF` în `🔀(on: "REPLY")`).
 Cu jucători declarați (§5, „Jucători”), `Kurt: text` spune cine scrie: Kurt devine jucătorul
 curent (`@PLAYER`), ca la `/joc Kurt`, iar restul rândului merge mai departe ca mesaj.
 Un agent fără nicio regulă pentru `INPUT` răspunde direct, cu un `💬` generat de LLM.
