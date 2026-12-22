@@ -78,6 +78,7 @@ export const E = {
   table: "🗂",
   row: "🔹",
   param: "📥",
+  repeat: "🔁",
 } as const;
 
 /** Cât de adânc se pot chema fragmentele unele pe altele la desfacere. */
@@ -173,6 +174,7 @@ const RUNNABLE = new Set([
   "🧬",
   "🔀",
   "⚓",
+  "🔁",
 ]);
 
 /** Ref-urile dintr-o expresie care trebuie să ducă la o intrare: `@X::@Y` și `has @X`. */
@@ -994,6 +996,25 @@ export class Workspace {
             { token: `@${id}` },
           );
         continue;
+      }
+      // un 💬 fără text fix într-un 🔁: un apel LLM la fiecare tură a repetiției
+      if (node.kind === "command" && node.emoji === E.repeat) {
+        const max = getAttr(node, "max");
+        const visit = (nodes: readonly Node[]) => {
+          for (const c of commandsOf(nodes)) {
+            if (
+              c.emoji === E.message &&
+              !commandsOf(this.children(c)).some((x) => x.emoji === E.content)
+            )
+              this.report(
+                `${this.rel(this.fileOf(c))}:${c.span?.line ?? "?"}: 💬 fără text fix 📂 într-un 🔁: cheamă LLM-ul la fiecare tură a repetiției${typeof max === "number" ? ` (până la ${max})` : ""}; mută-l după 🔁 sau dă-i un 📂`,
+                "warning",
+                { token: "💬" },
+              );
+            visit(this.children(c));
+          }
+        };
+        visit(this.children(node));
       }
       // 📡 doar emite: un corp sub el nu rulează niciodată (voiai să asculți evenimentul)
       if (
@@ -1987,7 +2008,7 @@ export class Workspace {
     }
   }
 
-  private where(cmd: Command, file?: string): string {
+  where(cmd: Command, file?: string): string {
     return `${this.rel(file ?? this.fileOf(cmd))}:${cmd.span?.line ?? "?"}`;
   }
 

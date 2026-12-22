@@ -122,7 +122,7 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
   (vezi „Funcții” în §5).
 - **`➡️` în fața unui `👤` sau `📄`** înseamnă că acel agent sau scenariu pornește când e încărcat.
   Un `👤` fără `➡️` e doar un șablon sau o descriere.
-- **În corpul unei ancore `⚓️`** (o regulă sau o ramură), `💬 🧬 📌 📡 🔀` sunt pași și fără
+- **În corpul unei ancore `⚓️`** (o regulă sau o ramură) și al unui `🔁`, `💬 🧬 📌 📡 🔀 🔁` sunt pași și fără
   `➡️`: acolo nu au alt sens. Forma scurtă e cea canonică (așa scrie printer-ul). Rămân cu `➡️`
   apelurile `➡️ @F` (fără el, `@F` se desface pe loc) și `🔀(on: ...)` rămâne regulă.
   Un `💬` fără `to:` răspunde utilizatorului. Cea mai scurtă ramură:
@@ -132,6 +132,19 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
     💬 { 📝[ "Impune liniștea." ] }
 }
 ```
+
+**Pe scurt: unde pui `➡️`.** Contează unde stă comanda, nu ce comandă e:
+
+| Unde stă comanda | Fără `➡️` | Cu `➡️` |
+| --- | --- | --- |
+| direct în corpul unei entități (`👤 📄 🧠 📑 🔓`) | declarație: `📌` = valoarea inițială, `🧬 RECALL` = mereu în context, `💬 📂` = exemple de replici, `🔀(on:)` / `⚓️(condition:)` = regulă | pas: rulează când entitatea e pornită sau chemată |
+| în corpul unei `⚓️` sau al unui `🔁` | pas (`💬 🧬 📌 📡 🔀 🔁`) | tot pas (forma lungă) |
+| un fragment `@F(...)`, oriunde | șablon: se desface pe loc, la încărcare | apel: rulează la execuție, ca o funcție |
+| în capul unui fișier (`👤`, `📄`) | descriere, șablon | pornește la încărcare |
+
+De aceea un fragment chemat (`📑 Wounded Pride`) își scrie pașii cu `➡️`: corpul lui e corpul
+unei entități, unde stau și parametrii `📥`. Iar în ramurile unui `🔀`, un `🧬 RECALL` nu cere
+`➡️`, dar un apel `➡️ @F` da: fără el, `@F` s-ar desface acolo ca șablon.
 
 ## 4. Vocabular
 
@@ -270,6 +283,11 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | `on` | `la` | pe ce rulează selecția (INPUT, un eveniment) |
 | `best` | `cel_mai_potrivit`, `cea_mai_potrivita` | dintre ramurile adevărate o alege pe cea cu scorul ≈ cel mai bun (o potrivire exactă bate orice ≈) |
 | `random` | `aleator`, `la_intamplare` | dintre ramurile adevărate alege una la întâmplare (zarul sesiunii, cu seed) |
+| `once` | `o_data`, `o_singura_data` | ancora rulează o singură dată pe sesiune (decoratorul Once) |
+| `cooldown` | `pauza` | după ce a rulat, ancora așteaptă atâtea ture (@TURN) până poate rula din nou |
+| `chance` | `sansa` | probabilitatea (0–1) ca ancora să ruleze când condiția e adevărată (zarul sesiunii) |
+| `until` | `pana_cand` | 🔁 se oprește cu succes când condiția devine adevărată (verificată după fiecare tură) |
+| `while` | `cat_timp` | 🔁 repetă cât timp condiția e adevărată (verificată înaintea fiecărei ture) |
 | `fallthrough` | `mai_departe`, `cascada` | o ramură care eșuează lasă loc următoarei (Selector clasic) |
 | `listener` | `canal` | canalul de evenimente 🛰️ |
 | `intent` | `intentie` | intenția / tonul |
@@ -387,6 +405,36 @@ colecție: fiecare concept cu secțiunea lui.
    | Utility selector | `🔀(best: true)` |
    | Random selector | `🔀(random: true)` |
    | Parallel | un eveniment cu mai mulți ascultători (`📡`, `REPLY`) |
+   | Conditional | `⚓️(condition: …)` (o gardă într-un `🔀`, sau o regulă care observă starea) |
+   | Once, Cooldown, Chance | `⚓️(once:, cooldown:, chance:)` (mai jos) |
+   | Repeat, RepeatUntil, RepeatWhile | `🔁(max:)`, `🔁(until:, max:)`, `🔁(while:, max:)` |
+   | Inverter | `not` în condiție |
+
+   **Decoratorii unei ancore.** Pe orice `⚓️` (o ramură, o regulă, un `⚓️(event:)`), după ce
+   condiția e adevărată:
+   - `once: true` (`o_data`): rulează o singură dată pe sesiune;
+   - `cooldown: 3` (`pauza`): după ce a rulat, așteaptă 3 ture (`@TURN`, un mesaj = o tură);
+   - `chance: 0.3` (`sansa`): rulează cu probabilitatea 0.3, cu zarul sesiunii (seed).
+
+   O ancoră oprită de un decorator e tratată ca falsă: `🔀` trece la ramura următoare, iar
+   `/trace` spune de ce („✗ cooldown: încă 2 ture”). Ce a rulat și când se salvează în sesiune;
+   `/run` le uită, ca pe restul stării.
+
+   ```kn
+   🔀(on: "REPLY") {
+       # Wade intervine cam o dată din trei, și nu mai des de o dată la 3 ture
+       ⚓️(condition: @EVENT::@FROM == @KRK_AGT_CYPHER, cooldown: 3, chance: 0.3) {
+           💬(type: "Heckle", to: @USER) { 📝[ "O glumă scurtă pe seama lui Cypher." ] }
+       }
+   }
+   ```
+
+   **Repetiții `🔁`.** `🔁(until: @SELF::@HP <= 0, max: 10) { … }` rulează pașii din corp până
+   când condiția devine adevărată (verificată după fiecare tură); `while:` repetă cât timp e
+   adevărată (verificată înainte); fără condiție, `🔁(max: 4)` rulează pașii de 4 ori. `max:` e
+   obligatoriu. Un pas care eșuează oprește repetiția cu eșec, la fel `max:` atins fără ca
+   `until:`/`while:` să se încheie. Un `💬` fără text fix `📂` într-un `🔁` cheamă LLM-ul la
+   fiecare tură: `genesis check` îl semnalează; locul lui e de obicei după `🔁`.
 6. **Moștenire `🔗`.** `🔗(type: "Inheritance") [ @TEMPLATE ]` copiază în agent declarațiile
    template-ului (identitatea) și regulile lui. Ce declară agentul are prioritate: o declarație
    proprie de același fel (aceeași primă cheie, ca `🧩(stance:)`, sau aceeași variabilă `📌`) o

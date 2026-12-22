@@ -175,6 +175,9 @@ export function sessionProgram(
   // tura și zarurile: o sesiune reluată aruncă mai departe exact ce ar fi aruncat
   if (rt.turn) attrs.push(["turn", rt.turn]);
   attrs.push(["seed", rt.rng.toString()]);
+  // decoratorii ⚓️ (once:, cooldown:): ce a rulat și când, ca reluarea să-i respecte
+  if (rt.marks.size)
+    attrs.push(["marks", JSON.stringify(Object.fromEntries(rt.marks))]);
   if (place.agent) attrs.push(["agent", ref(place.agent)]);
   // jucătorul care scria (`@PLAYER`), ca sesiunea reluată să continue cu el
   if (rt.player) attrs.push(["player", ref(rt.player)]);
@@ -382,8 +385,13 @@ export function restoreSession(
   rt.settle();
   const turn = getAttr(paper, "turn");
   const seed = Rng.parse(attrText(paper, "seed") ?? "");
+  const marks = attrText(paper, "marks");
   if (seed)
-    rt.setClock({ turn: typeof turn === "number" ? turn : 0, rng: seed });
+    rt.setClock({
+      turn: typeof turn === "number" ? turn : 0,
+      rng: seed,
+      ...(marks && { marks: JSON.parse(marks) as Record<string, number> }),
+    });
 
   const player = refOf(getAttr(paper, "player"));
   if (player && ws.players.has(player)) rt.setPlayer(player);

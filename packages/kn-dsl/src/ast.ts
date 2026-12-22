@@ -151,17 +151,17 @@ export function stripSpans<T>(value: T): T {
 }
 
 /** Acțiunile care, în corpul unei ancore `⚓️`, sunt pași și fără `➡️`. */
-const IMPLICIT_STEPS = new Set(["💬", "🧬", "📌", "📡", "🔀"]);
+const IMPLICIT_STEPS = new Set(["💬", "🧬", "📌", "📡", "🔀", "🔁"]);
 
 /**
- * În corpul unei ancore `⚓️` (o regulă sau o ramură), `💬 🧬 📌 📡 🔀` sunt pași și fără
+ * În corpul unei ancore `⚓️` (o regulă sau o ramură) și al unui `🔁`, `💬 🧬 📌 📡 🔀 🔁` sunt pași și fără
  * `➡️`: acolo nu au alt sens. Un `🔀(on: ...)` rămâne regulă; apelurile `@F` își păstrează
  * `➡️` (fără el, conținutul fragmentului se desface pe loc).
  */
 export function isImplicitStep(parent: Command, child: Node): boolean {
   const bare = (e: string) => e.replace(/\uFE0F/g, "");
   return (
-    bare(parent.emoji) === "⚓" &&
+    (bare(parent.emoji) === "⚓" || bare(parent.emoji) === "🔁") &&
     child.kind === "command" &&
     IMPLICIT_STEPS.has(bare(child.emoji)) &&
     !(child.emoji === "🔀" && getAttr(child, "on") !== undefined)

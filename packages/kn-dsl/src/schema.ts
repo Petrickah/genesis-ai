@@ -207,6 +207,26 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
     aliases: ["aleator", "la_intamplare"],
     doc: "dintre ramurile adevărate alege una la întâmplare (zarul sesiunii, cu seed)",
   },
+  once: {
+    aliases: ["o_data", "o_singura_data"],
+    doc: "ancora rulează o singură dată pe sesiune (decoratorul Once)",
+  },
+  cooldown: {
+    aliases: ["pauza"],
+    doc: "după ce a rulat, ancora așteaptă atâtea ture (@TURN) până poate rula din nou",
+  },
+  chance: {
+    aliases: ["sansa"],
+    doc: "probabilitatea (0–1) ca ancora să ruleze când condiția e adevărată (zarul sesiunii)",
+  },
+  until: {
+    aliases: ["pana_cand"],
+    doc: "🔁 se oprește cu succes când condiția devine adevărată (verificată după fiecare tură)",
+  },
+  while: {
+    aliases: ["cat_timp"],
+    doc: "🔁 repetă cât timp condiția e adevărată (verificată înaintea fiecărei ture)",
+  },
   fallthrough: {
     aliases: ["mai_departe", "cascada"],
     doc: "o ramură care eșuează lasă loc următoarei (Selector clasic)",
@@ -484,6 +504,21 @@ export const EMOJIS: readonly EmojiSpec[] = [
       a("event", "text"),
       a("anchor", "text"),
       a("listener", "ref"),
+      a("once", "bool"),
+      a("cooldown", "number"),
+      a("chance", "number"),
+    ],
+  },
+  {
+    emoji: "🔁",
+    name: "repeat",
+    runnable: true,
+    open: false,
+    doc: "repetă pașii din corp: până când (until:) sau cât timp (while:) o condiție, cel mult max: ori",
+    attrs: [
+      a("until", "expr"),
+      a("while", "expr"),
+      a("max", "number", { required: true }),
     ],
   },
   {

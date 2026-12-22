@@ -359,9 +359,13 @@ export interface RuntimeOptions {
 export interface Clock {
   turn: number;
   rng: RngState;
+  /** Decoratorii ⚓️ (once:, cooldown:): tura în care a rulat ultima oară fiecare ancoră. */
+  marks?: Record<string, number>;
 }
 
 export class Runtime {
+  /** Decoratorii ⚓️ (once:, cooldown:): tura în care a rulat ultima oară fiecare ancoră. */
+  marks = new Map<string, number>();
   readonly ws: Workspace;
   /** Variabilele `📌`, pe entitate (id) / agent (cheie). */
   readonly state = new Map<string, Map<string, StateValue>>();
@@ -424,6 +428,7 @@ export class Runtime {
    */
   reset(opts: { keepSession?: boolean } = {}): void {
     this.state.clear();
+    this.marks = new Map();
     if (!opts.keepSession) {
       this.journal.length = 0;
       this.chapters.splice(0, this.chapters.length, { title: FIRST_CHAPTER });
@@ -480,12 +485,64 @@ export class Runtime {
 
   /** Tura și poziția zarurilor, ca să le reia o sesiune salvată sau o simulare. */
   clock(): Clock {
-    return { turn: this.turn, rng: this.rng.snapshot() };
+    return {
+      turn: this.turn,
+      rng: this.rng.snapshot(),
+      ...(this.marks.size && { marks: Object.fromEntries(this.marks) }),
+    };
   }
 
   setClock(c: Clock): void {
     this.turn = c.turn;
     this.rng.restore(c.rng);
+    this.marks = new Map(Object.entries(c.marks ?? {}));
+  }
+
+  /** Cheia unei ancore pentru decoratori: cine o rulează, unde e scrisă și condiția ei. */
+  private markKey(anchor: Command, ctx: Ctx): string {
+    const condition = getAttr(anchor, "condition");
+    return [
+      ctx.self?.key ?? ctx.scope ?? "",
+      this.ws.where(anchor),
+      condition === undefined
+        ? (attrText(anchor, "event") ?? "")
+        : printExpr(condition),
+    ].join(" | ");
+  }
+
+  /**
+   * Decoratorii unei ancore adevărate: de ce nu rulează acum (`once:` a rulat deja,
+   * `cooldown:` încă așteaptă, `chance:` a ratat zarul), sau `undefined` dacă rulează.
+   */
+  private blocked(anchor: Command, ctx: Ctx): string | undefined {
+    const last = this.marks.get(this.markKey(anchor, ctx));
+    if (
+      last !== undefined &&
+      truthy(this.evaluate(getAttr(anchor, "once") ?? false, ctx))
+    )
+      return "once: a rulat deja";
+    const cooldown = getAttr(anchor, "cooldown");
+    if (cooldown !== undefined && last !== undefined) {
+      const left = Number(this.evaluate(cooldown, ctx)) - (this.turn - last);
+      if (left > 0)
+        return `cooldown: încă ${left} ${left === 1 ? "tură" : "ture"}`;
+    }
+    const chance = getAttr(anchor, "chance");
+    if (chance !== undefined) {
+      const p = Number(this.evaluate(chance, ctx));
+      const r = this.rng.next();
+      if (!(r < p)) return `chance: ${p} (zarul: ${r.toFixed(2)})`;
+    }
+    return undefined;
+  }
+
+  /** Ancora rulează acum: `once:` și `cooldown:` țin minte tura. */
+  private mark(anchor: Command, ctx: Ctx): void {
+    if (
+      getAttr(anchor, "once") !== undefined ||
+      getAttr(anchor, "cooldown") !== undefined
+    )
+      this.marks.set(this.markKey(anchor, ctx), this.turn);
   }
 
   /** Pornire (§5.2): comenzile de top cu `➡️` din `index.kn`. */
@@ -677,6 +734,7 @@ export class Runtime {
     const now = new Map([...this.state].map(([o, v]) => [o, new Map(v)]));
     const journal = [...this.journal];
     const fired = this.fired;
+    const marks = this.marks;
     const chapters = this.chapters.map((c) => ({ ...c }));
     this.reset();
     const initial = new Map(
@@ -687,6 +745,7 @@ export class Runtime {
     for (const [o, v] of now) this.state.set(o, v);
     this.journal.push(...journal);
     this.fired = fired;
+    this.marks = marks;
     this.chapters.splice(0, this.chapters.length, ...chapters);
     return initial;
   }
@@ -816,6 +875,8 @@ export class Runtime {
         return this.select(cmd, ctx);
       case E.anchor:
         return this.react(cmd, ctx);
+      case E.repeat:
+        return this.repeat(cmd, ctx);
       default:
         // o fațetă cu cod (🧱 facet:, file:): ➡️ 🩺(...) o rulează
         if (this.ws.language.facet(cmd.emoji)?.file)
@@ -1406,6 +1467,12 @@ export class Runtime {
         this.log(ctx, `⚓️ ${who}${label} ✗${this.approxNote(condition, ctx)}`);
       return "failure";
     }
+    const why = this.blocked(rule, ctx);
+    if (why) {
+      if (!quiet(ctx))
+        this.log(ctx, `⚓️ ${who}${label || "fără condiție"} ✗ ${why}`);
+      return "failure";
+    }
     if (this.active.has(rule)) {
       // o reacție care s-ar trezi din propriul efect (de ex. REPLY la propriul mesaj)
       this.log(ctx, `⚓️ ${who}${label}: rulează deja, nu o repet`);
@@ -1415,6 +1482,7 @@ export class Runtime {
       ctx,
       `⚓️ ${who}${label || "fără condiție"} ✓${condition === undefined ? "" : this.approxNote(condition, ctx)}`,
     );
+    this.mark(rule, ctx);
     this.active.add(rule);
     try {
       return await this.nested(ctx, () =>
@@ -1485,6 +1553,12 @@ export class Runtime {
             );
           continue;
         }
+        const why = this.blocked(anchor, ctx);
+        if (why) {
+          this.log(ctx, `🔀${who}: ramura ${i + 1}/${anchors.length} ✗ ${why}`);
+          continue;
+        }
+        this.mark(anchor, ctx);
         const status = await run(i, "");
         if (status !== "failure" || !fallthrough) return status;
         this.log(ctx, `🔀${who}: ramura ${i + 1} a eșuat, încerc următoarea`);
@@ -1523,12 +1597,56 @@ export class Runtime {
       ...anchors.flatMap((a, i) => (conditionOf(a) === undefined ? [i] : [])),
     ];
     const label = best ? "cea mai potrivită, " : "la întâmplare, ";
-    for (const [k, i] of order.entries()) {
-      const status = await run(i, k === 0 ? label : "");
+    let first = true;
+    for (const i of order) {
+      const why = this.blocked(anchors[i]!, ctx);
+      if (why) {
+        this.log(ctx, `🔀${who}: ramura ${i + 1}/${anchors.length} ✗ ${why}`);
+        continue;
+      }
+      this.mark(anchors[i]!, ctx);
+      const status = await run(i, first ? label : "");
+      first = false;
       if (status !== "failure" || !fallthrough) return status;
       this.log(ctx, `🔀${who}: ramura ${i + 1} a eșuat, încerc următoarea`);
     }
     if (!quiet(ctx)) this.log(ctx, `🔀${who}: nicio ramură potrivită`);
+    return "failure";
+  }
+
+  /**
+   * `🔁(until:|while:, max:)`: decoratorul Repeat. Pașii din corp rulează în ordine, de cel
+   * mult `max:` ori: cu `while:`, cât timp condiția e adevărată (verificată înainte); cu
+   * `until:`, până devine adevărată (verificată după). Un pas care eșuează oprește repetiția
+   * cu eșec; `max:` atins fără ca `until:`/`while:` să se încheie e tot un eșec. Fără
+   * condiție, `🔁(max: N)` rulează pașii de N ori.
+   */
+  private async repeat(cmd: Command, ctx: Ctx): Promise<Status> {
+    const until = getAttr(cmd, "until");
+    const whilst = getAttr(cmd, "while");
+    const max = Number(this.evaluate(getAttr(cmd, "max") ?? 0, ctx));
+    const holds = async (expr: Expr) => {
+      await this.prepare([{ expr, ctx }], ctx);
+      return truthy(this.evaluate(expr, ctx));
+    };
+    const body = this.ws.children(cmd);
+    for (let i = 1; i <= max; i++) {
+      if (whilst !== undefined && !(await holds(whilst))) {
+        this.log(ctx, `🔁 while: ${printExpr(whilst)} e fals, după ${i - 1}`);
+        return "success";
+      }
+      this.log(ctx, `🔁 tura ${i}/${max}`);
+      if ((await this.nested(ctx, () => this.steps(body, ctx))) === "failure") {
+        this.log(ctx, `🔁 tura ${i} a eșuat: mă opresc`);
+        return "failure";
+      }
+      if (until !== undefined && (await holds(until))) {
+        this.log(ctx, `🔁 until: ${printExpr(until)}, după ${i}`);
+        return "success";
+      }
+    }
+    if (until === undefined && whilst === undefined) return "success";
+    this.log(ctx, `🔁 max: ${max} atins, fără să se încheie`);
     return "failure";
   }
 

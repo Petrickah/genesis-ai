@@ -262,7 +262,7 @@ describe("funcții și tabele", () => {
           `    📌(set: "RANG", value: "Gold")
     🔀(on: "INPUT") {
         ⚓️(condition: @REPLY::@FROM == @USER or @INPUT has @T_CON_NIMIC or @RANG == "Gold") {
-            ➡️ 🔁(each: @W) {
+            ➡️ 🎡(each: @W) {
                 ➡️ 💬(type: "Reply", to: @USER) { 📝[ "x" ] }
             }
             ➡️ 🚀(action: "pas narativ, fără pași în el")
@@ -277,7 +277,7 @@ describe("funcții și tabele", () => {
       [
         "condition: has @T_CON_NIMIC nu există (legătură ruptă)",
         "condition: în @REPLY::@FROM, @REPLY nu există (legătură ruptă)",
-        "pașii ➡️ din 🔁 nu rulează: runtime-ul intră doar în 👤 📄 📑 🧠 📌 📡 💬 🧬 🔀 ⚓",
+        "pașii ➡️ din 🎡 nu rulează: runtime-ul intră doar în 👤 📄 📑 🧠 📌 📡 💬 🧬 🔀 ⚓ 🔁",
       ],
     );
   });
