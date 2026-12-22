@@ -1,6 +1,7 @@
 // Constructorul de prompt (docs/kn-dsl.md §7, varianta B): un text descriptiv,
 // construit determinist din șabloane, cu un bloc de date la final.
 // Comentariile, pașii ➡️ și pozițiile din fișier nu intră niciodată în prompt.
+import { headOf, sectionKey } from "./sections.ts";
 import {
   canonicalKey,
   getAttr,
@@ -259,10 +260,24 @@ export function buildPrompt(p: PromptInput): string {
   const labels = new Map(p.labels);
   for (const s of standing)
     if (s.label && !labels.has(s.entity.id)) labels.set(s.entity.id, s.label);
-  const context = [
+  // o declarație din fișă legată de un fișier (⚖️(intent:, file: "#")): rândul din .kn e
+  // instrucțiunea, textul din fișier intră în cunoștințe, ca detaliu al ei
+  const attached = attachedContent(p.ws, [
+    ...p.agent.declarations(p.ws),
+    ...(p.role ? declarationsOf(p.role.cmd, p.ws) : []),
+  ]);
+  for (const a of attached)
+    if (a.label && !labels.has(a.entity.id)) labels.set(a.entity.id, a.label);
+  const first = [
     ...standing.map((s) => s.entity),
-    ...p.context.filter((e) => !standing.some((s) => s.entity === e)),
-  ].filter((e) => !known.has(e.cmd));
+    ...attached.map((a) => a.entity),
+  ].filter((e, i, all) => all.indexOf(e) === i);
+  const context = [
+    ...first.filter(
+      (e) => !known.has(e.cmd) || attached.some((a) => a.entity === e),
+    ),
+    ...p.context.filter((e) => !first.includes(e) && !known.has(e.cmd)),
+  ];
   // cunoștințele (RECALL) sunt text, câte o secțiune pe intrare, nu JSON: modelul le
   // citește ca pe o notă, iar id-urile nu ajung la el
   const knowledge = context.map((e) => {
@@ -277,7 +292,7 @@ export function buildPrompt(p: PromptInput): string {
     const text = entityText(e, p.ws)
       .replace(/^(#{1,4}) /gm, "##$1 ")
       .replace(/^#{3,6} (.+)\n+/m, (line, h: string) =>
-        h.trim() === name ? "" : line,
+        sameTitle(h, name) ? "" : line,
       );
     const label = labels.get(e.id);
     return `## ${label ? `${label}: ` : ""}${name}\n${text.trim()}`;
@@ -544,6 +559,37 @@ export function standingRecalls(
     out.push({ cmd, entity, ...(label && { label }) });
   }
   return out;
+}
+
+/** Două titluri spun același lucru: „1. **PROTECȚIA INFORMAȚIEI (…)**” și „Protecția Informației”. */
+function sameTitle(a: string, b: string): boolean {
+  return sectionKey(headOf(a)) === sectionKey(headOf(b));
+}
+
+/** Cum se numește, în titlul secțiunii, textul din fișier al unei declarații. */
+const ATTACHED_LABEL: Record<string, string> = {
+  "⚖": "Principiu",
+  "☢": "Important",
+  "🧩": "Atitudine",
+};
+
+/**
+ * Declarațiile din fișă cu text din fișier (`file:`): intrările lor, cu felul declarației
+ * ca label. Rândul din fișă rămâne cum e; textul vine în cunoștințe.
+ */
+function attachedContent(
+  ws: Workspace,
+  decls: readonly Command[],
+): { entity: Entity; label?: string }[] {
+  return decls.flatMap((cmd) => {
+    if (cmd.step || isHidden(cmd) || cmd.emoji === E.op) return [];
+    if (getAttr(cmd, "file") === undefined) return [];
+    const id = getId(cmd);
+    const entity = id ? ws.entities.get(id) : undefined;
+    if (!entity?.content) return [];
+    const label = ATTACHED_LABEL[cmd.emoji.replace(/\uFE0F/g, "")];
+    return [{ entity, ...(label && { label }) }];
+  });
 }
 
 /** Fațetele cu schemă care apar în prompt: în identitate, în context și în mesaj. */

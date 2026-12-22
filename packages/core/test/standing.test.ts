@@ -151,3 +151,40 @@ describe("fațetele fără schemă", () => {
     assert.deepEqual(ws.problems, []);
   });
 });
+
+describe("o declarație din fișă legată de fișier", () => {
+  it("rândul din .kn e instrucțiunea; secțiunea din .md intră în cunoștințe", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "genesis-attached-"));
+    writeFileSync(
+      join(dir, "Legi.md"),
+      "# Legi\n\n## 1. **POARTA (RESPECT THE GATE)**\n\nNimeni nu trece fără acord; porțile țin minte cine a trecut.\n\n## 2. **ALTCEVA**\n\nAlt text.\n",
+    );
+    writeFileSync(
+      join(dir, "index.kn"),
+      `📄(paper: "Krakoa", id: @KRK) {
+    📄(paper: "Legi", id: @KRK_PAP_LEGI, file: "Legi.md") {
+        ⚖️(id: @KRK_LEG_POARTA, intent: "Poarta", value: "Respect the gate", file: "#") [ "Nimeni nu trece fără acord." ]
+    }
+    👤(agent: "Storm", id: @KRK_AGT_STORM) {
+        🔗(type: "Inheritance") [ @KRK_PAP_LEGI ]
+    }
+}
+`,
+    );
+    const ws = await loadWorkspace(dir);
+    assert.deepEqual(ws.problems, []);
+    const rt = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
+    await rt.start();
+    const r = await rt.input(ws.findAgent("Storm")!, "salut");
+    const s = r.prompts[0]!.messages[0]!.content;
+    assert.match(
+      s,
+      /\nPrincipiu „Poarta” \(„Respect the gate”\): Nimeni nu trece fără acord\.\n/,
+    );
+    assert.match(
+      s,
+      /\n## Principiu: Poarta\nNimeni nu trece fără acord; porțile țin minte cine a trecut\.(\n|$)/,
+    );
+    assert.doesNotMatch(s, /\*\*POARTA|Alt text/);
+  });
+});

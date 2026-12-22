@@ -11,9 +11,18 @@ export interface Section {
   end: number;
 }
 
-/** Cum se compară titlurile: fără spații în plus și fără majuscule. */
+/**
+ * Cum se compară titlurile: fără spații în plus, fără majuscule, fără markdown
+ * (`**`, `__`, `` ` ``) și fără numerotare („1.”, „IV.”), ca `intent: "Protecția Informației"`
+ * să găsească „## 1. **PROTECȚIA INFORMAȚIEI**”.
+ */
 export function sectionKey(title: string): string {
-  return title.replace(/\s+/g, " ").trim().toLowerCase();
+  return title
+    .replace(/\*\*|__|`/g, "")
+    .replace(/^\s*(?:\d+|[IVXLC]+)[.)]\s+/u, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
 }
 
 /**
@@ -49,9 +58,12 @@ export function sectionsOf(md: string): Section[] {
   });
 }
 
-/** Titlul fără subtitlu: „Cognitive Model — how it works” → „Cognitive Model”. */
+/**
+ * Titlul fără subtitlu: „Cognitive Model — how it works” → „Cognitive Model”,
+ * „Protecția Informației (Respect the sacred land)” → „Protecția Informației”.
+ */
 export function headOf(title: string): string {
-  return title.split(/\s+[—–-]\s+|:\s+/u)[0]!;
+  return title.split(/\s+[—–-]\s+|:\s+|\s+\(/u)[0]!;
 }
 
 /**

@@ -305,9 +305,11 @@ heading-ul „Titlu” (orice nivel, `#` … `######`; majusculele și spațiile
 următorul heading de același nivel sau mai sus. Fără cale, `file: "#Titlu"` caută în fișierul
 celui mai apropiat bloc-părinte legat de un `.md` (și peste importuri: un `📄(file: "x.kn")`
 dintr-un bloc legat de `USER.md` caută tot în `USER.md`), iar `file: "#"` caută heading-ul cu
-titlul comenzii. Un heading cu subtitlu se potrivește după partea dinainte de „ — ”, „ - ” sau
-„: ”: `#Cognitive Model` găsește `## Cognitive Model — how it works`. Așa un fișier mare devine
-o colecție: fiecare concept cu secțiunea lui.
+titlul comenzii. Un heading cu subtitlu se potrivește după partea dinainte de „ — ”, „ - ”, „: ”
+sau „ (”: `#Cognitive Model` găsește `## Cognitive Model — how it works`. Numerotarea („1.”,
+„IV.”) și markdown-ul (`**`, `` ` ``) nu contează: `intent: "Protecția Informației"` găsește
+`## 1. **PROTECȚIA INFORMAȚIEI (RESPECT THE SACRED LAND)**`. Așa un fișier mare devine o
+colecție: fiecare concept cu secțiunea lui.
 
 ```kn
 📄(paper: "About Me", id: @ME_PAP_ABOUT, file: "USER.md") {
@@ -326,6 +328,12 @@ o colecție: fiecare concept cu secțiunea lui.
   conține subsecțiunea `###` luată de alt concept.
 - `RECALL target: @ME_CON_COGNITIVE` și `RECALL query: @INPUT, from: @ME_PAP_ABOUT` aduc doar
   secțiunea. Un heading care nu există e o eroare la încărcare.
+- **În fișa unui agent** (proprie sau moștenită), o declarație cu id și `file:` își păstrează
+  rândul în identitate, iar textul din fișier intră în cunoștințe, ca detaliu: un
+  `⚖️(id: @X, intent: "Protecția Informației", file: "#") [ "regula scurtă" ]` dă
+  „Principiu „Protecția Informației”: regula scurtă.” și, la cunoștințe, „## Principiu:
+  Protecția Informației” cu secțiunea din `.md`. Esențialul stă în `.kn` (instrucțiunea),
+  explicația în fișier (cunoștința).
 - În editor, hover pe `@ID` sau pe `file:` arată primele rânduri ale secțiunii și de unde vine
   (`USER.md#Cognitive Model · rândul 12`); Ctrl+click pe `file:` duce la heading.
 
