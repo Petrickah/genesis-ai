@@ -793,7 +793,11 @@ export class Workspace {
           for (const [ref, what] of exprRefs(a.value))
             report(node, ref, `${a.key}: ${what}`);
       // pașii ➡️ dintr-o fațetă nu rulează: runtime-ul nu intră în ea
-      if (!RUNNABLE.has(node.emoji)) {
+      // (afară de schema unei fațete: pașii ei rulează când fațeta e chemată)
+      if (
+        !RUNNABLE.has(node.emoji) &&
+        !(node.emoji === "🧱" && getAttr(node, "facet") !== undefined)
+      ) {
         const inner = this.children(node).find((n) => n.step);
         if (inner)
           this.report(
@@ -897,6 +901,8 @@ export class Workspace {
 
   recallsOnCall(cmd: Command): boolean {
     if (this.agentOf(cmd) || isTemplate(cmd)) return false;
+    // o fațetă cu schemă, chemată, face ce spune schema (vezi Runtime.call)
+    if (this.language.facet(cmd.emoji)) return false;
     if (cmd.emoji === E.paper || cmd.emoji === E.fragment) return false;
     return !this.children(cmd).some((n) => n.kind === "call" || n.step);
   }
@@ -913,12 +919,16 @@ export class Workspace {
         const entity = this.entities.get(id);
         if (!entity || node.target.ref.length > 1) continue;
         // argumentele date, sau parametrii obligatorii ai unui program chemat fără ele
+        const facet = this.language.facet(entity.cmd.emoji);
         if (
           node.args?.length ||
+          facet ||
           ((entity.cmd.emoji === E.paper || this.actorOf(entity.cmd)) &&
             this.paramsOf(entity.cmd).length)
         )
           this.checkCallArgs(node, entity, file);
+        // o fațetă cu schemă face ce spune schema (sau un speech, implicit)
+        if (facet) continue;
         const agent = this.agentOf(entity.cmd);
         const steps = agent
           ? agent.steps(this)
@@ -958,6 +968,30 @@ export class Workspace {
     const where = `${file}:${node.span?.line ?? "?"}`;
     const { emoji } = entity.cmd;
     if (emoji === E.fragment) return;
+    // o fațetă cu schemă se cheamă cu parametrii de apel ai schemei (📥(call: true))
+    const facet = this.language.facet(emoji);
+    if (facet) {
+      const allowed = new Map(facet.callParams.map((p) => [p.name, p]));
+      const given = new Set<string>();
+      for (const a of node.args ?? []) {
+        const k = canonicalKey(a.key);
+        given.add(k);
+        if (!allowed.has(k))
+          this.report(
+            `${where}: ${facet.display} „${facet.name}” nu are parametrul de apel «${a.key}» (are: ${[...allowed.keys()].join(", ") || "niciunul"}; îl declari în schemă cu 📥(param: "${a.key}", call: true))`,
+            "error",
+            { token: `@${entity.id}` },
+          );
+      }
+      for (const p of facet.callParams)
+        if (p.required && !given.has(p.name))
+          this.report(
+            `${where}: ${facet.display} „${facet.name}” cere la apel parametrul «${p.name}»`,
+            "error",
+            { token: `@${entity.id}` },
+          );
+      return;
+    }
     const role = !!this.actorOf(entity.cmd);
     const protocol = this.isProtocol(entity.cmd);
     if ((emoji !== E.paper && !role && !protocol) || this.agentOf(entity.cmd)) {

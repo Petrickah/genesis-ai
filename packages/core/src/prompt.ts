@@ -723,7 +723,7 @@ function messageLines(message: Command): string[] {
   return lines;
 }
 
-/** `🎭(intent: "STERN", blaze: true)` → „Ton: stern (blaze).” */
+/** `🎭(intent: "STERN", blaze: true) [ "scurt" ]` → „Ton: stern (blaze) — scurt.” */
 function tone(cmd: Command): string {
   const intent = attrText(cmd, "intent")?.toLowerCase() ?? "—";
   const extra = (cmd.attrs ?? [])
@@ -731,7 +731,8 @@ function tone(cmd: Command): string {
     .map((a) =>
       a.value === true ? a.key : `${a.key}: ${plain(a.value as Value)}`,
     );
-  return `Ton: ${intent}${extra.length ? ` (${extra.join(", ")})` : ""}.`;
+  const how = (cmd.data ?? []).map((d) => plain(d)).filter(Boolean);
+  return `Ton: ${intent}${extra.length ? ` (${extra.join(", ")})` : ""}${how.length ? ` — ${how.join(" ").replace(/\.$/, "")}` : ""}.`;
 }
 
 // ── Utilitare ────────────────────────────────────────────────────────────

@@ -30,6 +30,8 @@ export interface AttrSpec {
    * (o valoare din afara listei e avertisment; cu `strict`, eroare).
    */
   schema?: boolean;
+  /** Un parametru de apel al unei fațete (`📥(call: true)`), nu un atribut al ei. */
+  call?: boolean;
   strict?: boolean;
   /** Ce face, într-un rând (implicit, descrierea cheii din `KEYS`). */
   doc?: string;
@@ -80,6 +82,10 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
   template: {
     aliases: ["sablon"],
     doc: "un model: se moștenește (🔗 Inheritance), nu rulează și nu apare în căutări",
+  },
+  call: {
+    aliases: ["apel"],
+    doc: "📥 dintr-o schemă de fațetă: parametrul vine la apel, nu la declarare",
   },
   hide: {
     aliases: ["ascunde"],
@@ -355,6 +361,9 @@ export const EMOJIS: readonly EmojiSpec[] = [
       a("required", "bool"),
       a("doc", "text"),
       a("label", "text"),
+      a("call", "bool", {
+        doc: "într-o schemă de fațetă: parametrul vine la apel (➡️ @FATETA(reply: …)), nu se scrie pe fațetă",
+      }),
     ],
   },
   {

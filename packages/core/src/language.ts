@@ -78,6 +78,10 @@ export interface FacetSchema {
   text?: string;
   /** `prompt: false`: fațeta e metadată (⏱️, 🛡️), nu intră în prompt nicăieri. */
   hidden?: boolean;
+  /** `📥(param:, call: true)`: ce primește fațeta când e chemată (`➡️ @ID(reply: …)`). */
+  callParams: AttrSpec[];
+  /** Pașii `➡️` ai schemei: ce face fațeta chemată. Fără ei, un speech către utilizator. */
+  steps: Node[];
 }
 
 /** Un câmp de stare al unei fațete: `📌(set: "READY_AT", value: 0)` în schemă. */
@@ -200,7 +204,7 @@ export class Language {
           !cmd.step &&
           getAttr(cmd, "template") !== true
         )
-          lang.add(cmd, bodyOf(cmd));
+          lang.add(cmd, bodyOf(cmd), children(cmd));
         walk(children(cmd));
       }
     };
@@ -222,7 +226,7 @@ export class Language {
     });
   }
 
-  private add(cmd: Command, body: Node[]): void {
+  private add(cmd: Command, body: Node[], own: Node[] = body): void {
     const kind = schemaKind(cmd);
     if (!kind) {
       this.problem(
@@ -232,7 +236,7 @@ export class Language {
       );
       return;
     }
-    if (kind === "facet") this.addFacet(cmd, body);
+    if (kind === "facet") this.addFacet(cmd, body, own);
     else if (kind === "op") this.addOp(cmd, body);
     else if (kind === "dice") this.addDice(cmd, body);
     else if (kind === "function") this.addFunction(cmd, body);
@@ -430,6 +434,7 @@ export class Language {
         schema: true,
         strict,
         ...(getAttr(p, "required") === true && { required: true }),
+        ...(getAttr(p, "call") === true && { call: true }),
         ...(doc !== undefined && { doc }),
         ...(values.length && { values }),
         ...(Object.keys(docs).length && { docs }),
@@ -438,7 +443,7 @@ export class Language {
     return { attrs, ...(data && { data }) };
   }
 
-  private addFacet(cmd: Command, body: Node[]): void {
+  private addFacet(cmd: Command, body: Node[], own: Node[]): void {
     const name = attrText(cmd, "facet") ?? "";
     const display = attrText(cmd, "emoji");
     if (!display) {
@@ -469,7 +474,12 @@ export class Language {
       return;
     }
     const strict = getAttr(cmd, "strict") === true;
-    const { attrs, data } = this.params(cmd, body, strict);
+    const { attrs: all, data } = this.params(cmd, body, strict);
+    // 📥(call: true): parametrii apelului (➡️ @FATETA(reply: …)), nu ai declarației
+    const attrs = all.filter((x) => !x.call);
+    const callParams = all.filter((x) => x.call);
+    // pașii ➡️ ai schemei: ce face fațeta când e chemată (cei scriși pe ea, nu moșteniți)
+    const steps = own.filter((n) => n.kind === "call" || n.step);
     const nameAttr = attrText(cmd, "name");
     const key = nameAttr === undefined ? undefined : canonicalKey(nameAttr);
     if (key !== undefined && !attrs.some((x) => x.name === key))
@@ -512,6 +522,8 @@ export class Language {
       ...(this.codeOf(cmd) && { file: this.codeOf(cmd) }),
       ...(attrText(cmd, "text") && { text: attrText(cmd, "text") }),
       ...(getAttr(cmd, "prompt") === false && { hidden: true }),
+      callParams,
+      steps,
     });
   }
 

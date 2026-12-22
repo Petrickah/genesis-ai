@@ -31,7 +31,7 @@ import {
   type RngState,
 } from "./dice.ts";
 import { camelName } from "./code.ts";
-import { withParams, type FunctionSpec } from "./language.ts";
+import { withParams, type FacetSchema, type FunctionSpec } from "./language.ts";
 import {
   facetName,
   memberKey,
@@ -903,6 +903,10 @@ export class Runtime {
       this.log(ctx, `➡️ @${id}: e un model (template), nu rulează`);
       return "success";
     }
+    // o fațetă cu schemă, chemată: atributele ei și argumentele apelului intră în @ARGS,
+    // apoi rulează pașii schemei (sau, fără ei, un speech cu textul fațetei)
+    const facet = this.ws.language.facet(entity.cmd.emoji);
+    if (facet) return this.callFacet(node, entity, facet, ctx);
     // un program 📄: argumentele intră în context, scena rulează așa cum e scrisă
     if (entity.cmd.emoji === E.paper) {
       this.log(
@@ -1026,6 +1030,83 @@ export class Runtime {
     } finally {
       ctx.run.where = where;
     }
+  }
+
+  /**
+   * `➡️ @FATETA(reply: "…")`: o fațetă cu schemă face ce spune schema ei. În `@ARGS` sunt
+   * atributele fațetei (`@ARGS::@ROLE`) și argumentele apelului (`@ARGS::@REPLY`, din
+   * `📥(call: true)`). Vorbește agentul care deține fațeta, altfel cel care cheamă.
+   */
+  private async callFacet(
+    node: Call,
+    entity: Entity,
+    facet: FacetSchema,
+    ctx: Ctx,
+  ): Promise<Status> {
+    const id = entity.id;
+    const args = new Map<string, StateValue>();
+    for (const a of entity.cmd.attrs ?? []) {
+      const k = canonicalKey(a.key);
+      if (k === "id") continue;
+      const v = this.evaluate(a.value, ctx);
+      if (v !== undefined) args.set(k, v);
+    }
+    for (const p of facet.callParams) {
+      const given = node.args?.find((a) => canonicalKey(a.key) === p.name);
+      if (given) {
+        const v = this.evaluate(given.value, ctx);
+        if (v !== undefined) args.set(p.name, v);
+      } else if (p.required) {
+        this.log(ctx, `⚠ @${id}: ${facet.name} cere la apel «${p.name}»`);
+        return "failure";
+      }
+    }
+    for (const a of node.args ?? [])
+      if (!facet.callParams.some((p) => p.name === canonicalKey(a.key))) {
+        this.log(
+          ctx,
+          `⚠ @${id}: ${facet.name} nu are parametrul de apel «${a.key}»`,
+        );
+        return "failure";
+      }
+    this.log(
+      ctx,
+      `➡️ @${id}${node.args?.length ? `(${node.args.map((a) => `${a.key}: ${shorten(printExpr(a.value), 40)}`).join(", ")})` : ""} · ${facet.display} ${facet.name}`,
+    );
+    const speaker = this.ws.speakerOf(id);
+    const inner: Ctx = {
+      ...ctx,
+      ...(speaker && { self: speaker, scope: speaker.key }),
+      args,
+    };
+    // fără pași în schemă: un speech către utilizator, cu textul fațetei și argumentele
+    const steps: Node[] = facet.steps.length
+      ? facet.steps
+      : [
+          {
+            kind: "command",
+            step: true,
+            emoji: E.message,
+            attrs: [
+              { key: "type", value: "Reply" },
+              { key: "to", value: { ref: ["USER"] } },
+            ],
+            body: [
+              {
+                kind: "command",
+                step: false,
+                emoji: E.note,
+                data: [
+                  facetText(entity.cmd, this.ws),
+                  ...facet.callParams
+                    .filter((p) => args.has(p.name))
+                    .map((p) => ({ ref: ["ARGS", p.name.toUpperCase()] })),
+                ],
+              },
+            ],
+          },
+        ];
+    return this.nested(inner, () => this.steps(steps, inner));
   }
 
   /** `📌(set: "X", value: ...)`: schimbă o variabilă (implicit a entității curente). */

@@ -113,7 +113,8 @@ Aceeași comandă are două sensuri, după cum are sau nu `➡️`:
 - **Cu `➡️`**: comanda e un **pas**. Pașii dintr-un corp rulează în ordine, ca un `sequence`.
 - **`➡️ @ID`** face ce e `@ID`: rulează pașii unui fragment `📑` (ca un apel de funcție), ai
   unui program `📄` sau ai unui protocol `🧠` cu pași; un agent `👤(agent:)` vorbește; un rol
-  cu id (`👤(actor: @AGENT, id: @ROL)`) rulează pașii lui cu vocea agentului; o **cunoaștere**
+  cu id (`👤(actor: @AGENT, id: @ROL)`) rulează pașii lui cu vocea agentului; o fațetă cu
+  schemă rulează pașii schemei ei (vezi „Fațete chemabile”); o **cunoaștere**
   (un `🧠` fără pași, o fișă, un rol fără pași) intră în context, ca
   `🧬(op: "RECALL", target: @ID)`. Cu argumente, `➡️ @ID(unghi: "rece")`. Așa un fragment poate
   chema cheia unui rând, `➡️ @ARGS::@KEY`, fără să știe ce e.
@@ -228,6 +229,7 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | `file` | `fisier` | conținutul vine dintr-un fișier .md, .kn sau un dosar |
 | `paper` | `foaie` | titlul unei foi 📄 |
 | `template` | `sablon` | un model: se moștenește (🔗 Inheritance), nu rulează și nu apare în căutări |
+| `call` | `apel` | 📥 dintr-o schemă de fațetă: parametrul vine la apel, nu la declarare |
 | `hide` | `ascunde` | coloanele unui tabel 🗂️ care nu intră în prompt, despărțite prin virgulă |
 | `player` | `jucator` | un jucător: personajul unui om (fără LLM); @PLAYER e cel care scrie acum |
 | `actor` | `rol` | rolul unui agent într-o scenă (@ID-ul agentului) |
@@ -1116,6 +1118,43 @@ el, ca să nu se piardă nimic; o fațetă cu text nu mai apare în legendă.
 ```
 
 Pentru un text calculat rămâne `text(facet)` în codul fațetei (mai jos).
+
+**Fațete chemabile.** O fațetă cu `id:` se cheamă ca un program: `➡️ @FOURTH_WALL(reply: "…")`.
+Schema spune ce primește apelul și ce face:
+
+- `📥(param: "reply", call: true)` e un parametru **de apel**: nu se scrie pe fațetă, ci la
+  `➡️ @FATETA(reply: …)`. Cu `required: true`, apelul fără el e eroare; un parametru de apel
+  necunoscut, la fel.
+- pașii `➡️` din corpul schemei rulează la apel. În `@ARGS` sunt atributele fațetei
+  (`@ARGS::@ROLE`, `@ARGS::@ENGINE`) și parametrii apelului (`@ARGS::@REPLY`).
+- vorbește agentul care are fațeta (în fișa lui, în 🔓-ul lui), cu vocea lui.
+- fără pași în schemă, apelul e un speech către utilizator: textul fațetei, apoi parametrii
+  de apel ca instrucțiuni.
+
+```kn
+🧱(facet: "Atribuție", emoji: "🗡️", text: "{role} Motorul: {engine}.") {
+    📥(param: "engine", required: true)
+    📥(param: "role", required: true)
+    📥(param: "reply", call: true)
+    ➡️ 💬(type: "Heckle", to: @USER) {
+        🎭(intent: "THEATRICAL") [ @ARGS::@ROLE ]   # „Ton: theatrical — <role>.”
+        📝[ @ARGS::@REPLY ]
+    }
+}
+👤(agent: "Deadpool", id: @KRK_AGT_DEADPOOL) {
+    🔓(asset: "Wade Gear") {
+        🗡️(id: @BORING_BUG, engine: "BORING_BUG", role: "Eliberarea Arhitectului de stres.")
+    }
+    🔀(on: "INPUT") {
+        ⚓️(condition: @INPUT ~ "bug") {
+            ➡️ @BORING_BUG(reply: "Spune că bug-urile sunt surprize de design.")
+        }
+    }
+}
+```
+
+Cheia unui rând de tabel poate fi id-ul unei fațete: un fragment cu `each:` peste tabel
+cheamă `➡️ @ARGS::@KEY(reply: @ARGS::@REPLICA)` pe fiecare rând care se potrivește.
 
 **Corpul unei fațete.** Ce scrii în corpul unei fațete cu schemă (un tabel, un concept, alte
 fațete) intră în prompt sub ea. Un tabel apare ca listă: un rând cu o singură coloană devine
