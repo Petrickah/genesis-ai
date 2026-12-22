@@ -385,6 +385,7 @@ export class Workspace {
     ws.checkReferences(ws.body);
     ws.checkLostRecalls(ws.body, false);
     ws.checkEmptyCalls(ws.body);
+    ws.checkUnknownFacets();
     ws.checkTypes();
     for (const entity of ws.habitatEntities) {
       ws.checkHabitatSteps(entity);
@@ -592,6 +593,36 @@ export class Workspace {
             { token: `@${target.id}` },
           );
     }
+  }
+
+  /**
+   * Fațetele fără schemă (nici ale limbajului, nici `🧱(facet:)` din workspace): merg, dar
+   * în prompt apar în forma generică, iar atributele lor nu se verifică. O sugestie pe emoji,
+   * la primul loc, cu numărul de folosiri.
+   */
+  private checkUnknownFacets(): void {
+    const found = new Map<string, { cmd: Command; count: number }>();
+    const seen = new Set<Node>();
+    const visit = (nodes: readonly Node[]) => {
+      for (const node of nodes) {
+        if (node.kind !== "command" || seen.has(node)) continue;
+        seen.add(node);
+        if (!this.language.emojiSpec(node.emoji)) {
+          const key = node.emoji.replace(/\uFE0F/g, "");
+          const f = found.get(key);
+          if (f) f.count++;
+          else found.set(key, { cmd: node, count: 1 });
+        }
+        visit(this.children(node));
+      }
+    };
+    visit(this.body);
+    for (const { cmd, count } of found.values())
+      this.report(
+        `${this.where(cmd)}: ${cmd.emoji} nu are schemă${count > 1 ? ` (${count} folosiri)` : ""}: în prompt apare în forma generică, iar atributele nu se verifică; o definești cu 🧱(facet: "…", emoji: "${cmd.emoji}")`,
+        "hint",
+        { token: cmd.emoji },
+      );
   }
 
   /**

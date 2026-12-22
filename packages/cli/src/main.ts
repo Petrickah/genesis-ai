@@ -58,7 +58,7 @@ const USAGE = `Folosire:
   genesis types [dosar]    scrie genesis.d.ts: tipurile pentru codul .ts al workspace-ului
                            (ce primesc fațetele, funcțiile, zarurile și operațiile din 🧱)
   genesis check [cale]     verifică programele, fără LLM (un fișier .kn sau un workspace);
-                           --hints arată și sugestiile (aliasuri românești ale cheilor)
+                           --hints arată și sugestiile (aliasuri românești, fațete fără schemă)
   genesis split <cale…>    din notițe .md (fișiere sau dosare) face schelete .kn alături,
                            fără LLM: un 📄 legat de fișier, un 🧠 pe fiecare secțiune;
                            --dry doar arată, --strip scoate frontmatter-ul mutat în KN,

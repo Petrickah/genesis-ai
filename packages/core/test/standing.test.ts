@@ -131,3 +131,23 @@ describe("o fațetă-metadată: 🧱(facet:, prompt: false)", () => {
     assert.doesNotMatch(s, /Timp|2026-12-22|Ce înseamnă fațetele/);
   });
 });
+
+describe("fațetele fără schemă", () => {
+  it("o sugestie pe emoji, la primul loc, cu numărul de folosiri", async () => {
+    const ws = await loadWorkspace(
+      workspace(
+        STORM.replace(
+          '🔗(type: "Concepte")',
+          '🌀(power: "Weather") [ "Vremea." ]\n        🌀(power: "Rain")\n        🔗(type: "Concepte")',
+        ),
+      ),
+    );
+    const hints = ws.issues
+      .filter((i) => i.severity === "hint")
+      .map((i) => i.message);
+    assert.deepEqual(hints, [
+      '🌀 nu are schemă (2 folosiri): în prompt apare în forma generică, iar atributele nu se verifică; o definești cu 🧱(facet: "…", emoji: "🌀")',
+    ]);
+    assert.deepEqual(ws.problems, []);
+  });
+});
