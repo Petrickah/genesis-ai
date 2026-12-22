@@ -76,6 +76,8 @@ export interface FacetSchema {
   file?: string;
   /** Cum apare în prompt: șablonul `text: "{role} … {data}"`. */
   text?: string;
+  /** `prompt: false`: fațeta e metadată (⏱️, 🛡️), nu intră în prompt nicăieri. */
+  hidden?: boolean;
 }
 
 /** Un câmp de stare al unei fațete: `📌(set: "READY_AT", value: 0)` în schemă. */
@@ -509,6 +511,7 @@ export class Language {
       cmd,
       ...(this.codeOf(cmd) && { file: this.codeOf(cmd) }),
       ...(attrText(cmd, "text") && { text: attrText(cmd, "text") }),
+      ...(getAttr(cmd, "prompt") === false && { hidden: true }),
     });
   }
 

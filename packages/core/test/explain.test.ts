@@ -79,9 +79,9 @@ describe("moștenirea și /explică", () => {
     const text = explain(ws, "Selene")!.join("\n");
     assert.match(
       text,
-      /🔗 Masa → @KRK_CON_GALA_TABLE {3}← din Oaspete la gală/,
+      /🔗 Masa → @KRK_CON_GALA_TABLE {3}\(doar numele\) {3}← din Oaspete la gală/,
     );
-    assert.match(text, /🔗 Rivală → @KRK_CON_GALA_TABLE\n/);
+    assert.match(text, /🔗 Rivală → @KRK_CON_GALA_TABLE {3}\(doar numele\)\n/);
     assert.match(text, /🧩 stance: "Politicos".*→ înlocuit de rândul/);
     assert.match(text, /pașii ➡️ nu se moștenesc\):\n {2}➡️ 🔀 \{ 1 rând \}/);
     assert.match(text, /🔀 on: INPUT .*\n {4}1\. @INPUT ~ "gală" → 💬 Reply/);

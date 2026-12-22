@@ -698,6 +698,20 @@ Alias-urile contează peste tot unde contează numele: în glosar (`@INPUT has @
       🧠(concept: "Cypher: Execution Constraints", id: @KRK_CON_CYPHER_EXECUTION) { … }
   }
   ```
+- **Un RECALL în fișă** (fără `➡️`, în agent sau în modelul lui) ține o intrare **mereu** în
+  contextul agentului. Așa datele au o singură sursă (o constituție, un regulament), iar agenții
+  le citesc de acolo, fără copii. Scris în model, îl primesc toți cei care îl moștenesc.
+  `label:` spune scopul: intrarea apare în prompt ca „## Policy: Fundamental Laws”. Merge și pe
+  un RECALL de pe o ramură. Un `🔗` dă doar numele intrării; conținutul îl aduce un RECALL.
+
+  ```kn
+  👤(template: "Krakoan Agent", id: @KRK_TPL_KRAKOAN) {
+      🧬(op: "RECALL", target: @GEN_TBL_LAWS, label: "Policy")   # legile, din Constituție
+  }
+  ```
+
+  `/explică <agent>` le arată la „Mereu în context (RECALL în fișă)”. O intrare adusă și din
+  fișă, și de pe o ramură apare o singură dată.
 - **Un rol cu id propriu**, `👤(actor: @NEX_AGT_WUYA, id: @NEX_ACT_WUYA)`, se cheamă singur:
   `➡️ @NEX_ACT_WUYA` rulează pașii rolului cu vocea agentului (logica rolului, nu tot agentul);
   un rol fără pași aduce în context rolul și fișa agentului. Id-ul rolului nu se ciocnește cu
@@ -1063,6 +1077,9 @@ nu se pot redefini.
   Fără el, numele vine din primul atribut-text.
 - `symbol: "vital"`: `\vital` + Tab scrie `🩺`, în editor și în consolă.
 - `strict: true`: o valoare din afara listei e eroare. Altfel e avertisment.
+- `prompt: false`: fațeta e o metadată (`⏱️` data, `🛡️` securitatea). Nu intră în prompt
+  nicăieri: nici în fișă, nici în textul intrărilor, nici în legendă. Programul o citește în
+  continuare (`@X::@TIME::@DAY`).
 
 Cu schemă, fațeta e verificată ca o comandă a limbajului: un atribut necunoscut, unul cerut
 care lipsește, o valoare de alt tip sau o listă nepermisă sunt erori. Editorul completează

@@ -12,7 +12,7 @@ import {
   type Node,
 } from "@genesis/kn-dsl";
 import { isRule, lineageOf, type Agent } from "./agent.ts";
-import { heirsOf, isTemplate, sourcesOf } from "./inherit.ts";
+import { heirsOf, isInheritance, isTemplate, sourcesOf } from "./inherit.ts";
 import {
   childName,
   memberOf,
@@ -55,8 +55,30 @@ function explainAgent(ws: Workspace, agent: Agent): string[] {
     lines.push(`Moștenește din: ${templates.map(name).join(", ")}`);
 
   lines.push("", "Fișa (ce intră în prompt):");
-  for (const { cmd, from } of lineage.kept.filter((k) => !isRule(k.cmd)))
-    lines.push(`  ${label(cmd)}${from ? `   ← din ${name(from)}` : ""}`);
+  const recalls = lineage.kept.filter(
+    (k) => k.cmd.emoji === E.op && !k.cmd.step,
+  );
+  for (const { cmd, from } of lineage.kept.filter(
+    (k) => !isRule(k.cmd) && !recalls.includes(k),
+  )) {
+    // 🔗 dă doar numele: conținutul îl aduce un RECALL (aici sau pe o ramură)
+    const note =
+      cmd.emoji === E.link && !isInheritance(cmd) ? "   (doar numele)" : "";
+    lines.push(`  ${label(cmd)}${note}${from ? `   ← din ${name(from)}` : ""}`);
+  }
+  if (recalls.length) {
+    lines.push("", "Mereu în context (RECALL în fișă):");
+    for (const { cmd, from } of recalls) {
+      const target = getAttr(cmd, "target");
+      const entity = isRef(target)
+        ? ws.entities.get(target.ref.at(-1)!)
+        : undefined;
+      const tag = attrText(cmd, "label");
+      lines.push(
+        `  ${tag ? `${tag}: ` : ""}${entity ? `${titleOf(entity.cmd)} (@${entity.id})` : `${label(cmd)} — ținta nu există`}${from ? `   ← din ${name(from)}` : ""}`,
+      );
+    }
+  }
   if (lineage.replaced.length) {
     lines.push("", "Din template, înlocuite de ale agentului:");
     for (const r of lineage.replaced)

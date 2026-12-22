@@ -590,13 +590,16 @@ export const EMOJIS: readonly EmojiSpec[] = [
 export const OPS: readonly OpSpec[] = [
   {
     name: "RECALL",
-    doc: "aduce o intrare (sau un câmp: @X::@C) în context; ori caută după cuvinte/sens",
+    doc: "aduce o intrare (sau un câmp: @X::@C) în context; ori caută după cuvinte/sens. În fișa unui agent sau a unui model (fără ➡️): mereu în context",
     attrs: [
       a("target", "ref"),
       a("query", "any"),
       a("from", "ref"),
       a("limit", "number"),
       a("semantic", "bool"),
+      a("label", "text", {
+        doc: "scopul intrării aduse, în titlul ei din prompt: „Policy: Fundamental Laws”",
+      }),
     ],
   },
   {

@@ -158,7 +158,9 @@ export const ops = new Map<string, OpHandler>([
               )
               .slice(0, Number(args.limit ?? 5));
       const limit = Number(args.limit ?? 0) || undefined;
-      const found = ids.filter((id) => ctx.recall(id, limit));
+      // label: scopul RECALL-ului, în titlul secțiunii din prompt („Policy: Fundamental Laws”)
+      const label = args.label === undefined ? undefined : String(args.label);
+      const found = ids.filter((id) => ctx.recall(id, limit, label));
       if (found.length)
         ctx.log(`în context: ${found.map((id) => `@${id}`).join(", ")}`);
       return found.length ? "success" : "failure";
@@ -285,6 +287,8 @@ interface Run {
   /** Agentul căruia i-a scris utilizatorul (la `INPUT`). */
   addressee?: Agent;
   context: Entity[];
+  /** `RECALL(label: "Policy")`: scopul fiecărei intrări aduse, după id. */
+  labels?: Map<string, string>;
   trace: string[];
   messages: Message[];
   prompts: PromptRecord[];
@@ -1534,6 +1538,7 @@ export class Runtime {
           to: recipient,
           ...(role && { role }),
           context: ctx.run.context,
+          ...(ctx.run.labels && { labels: ctx.run.labels }),
           // o variabilă care ține un id (de ex. HOLDING = @NEX_AST_FAN) ajunge cu numele lui
           state: Object.fromEntries(
             Object.entries(this.stateOf(agent.key)).map(([k, v]) => [
@@ -2062,7 +2067,7 @@ export class Runtime {
         this.changed(ctx, o, key, value, "  ");
         await this.checkConditions(ctx.run);
       },
-      recall: (id, limit) => {
+      recall: (id, limit, label) => {
         if (id.replace(/^@/, "") === "SCENE") {
           ctx.run.sceneRecalled = true;
           return true;
@@ -2074,6 +2079,7 @@ export class Runtime {
         const entity = this.ws.entities.get(id.replace(/^@/, ""));
         if (!entity) return false;
         if (!ctx.run.context.includes(entity)) ctx.run.context.push(entity);
+        if (label) (ctx.run.labels ??= new Map()).set(entity.id, label);
         return true;
       },
       find: (text, scope) =>

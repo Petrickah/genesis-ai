@@ -49,6 +49,8 @@ export interface PromptInput {
   to: Recipient;
   /** Intrările aduse cu `🧬(op: "RECALL")`. */
   context: Entity[];
+  /** Scopul intrărilor aduse cu `RECALL(label: …)`, după id. */
+  labels?: ReadonlyMap<string, string>;
   /** Starea `📌` a agentului. */
   state: Record<string, StateValue>;
   /** Scena de până acum, dacă a fost adusă cu `RECALL @SCENE`. */
@@ -252,7 +254,15 @@ export function buildPrompt(p: PromptInput): string {
     ...p.agent.declarations(p.ws),
     ...(library && !library.semantic ? library.entries.map((e) => e.cmd) : []),
   ]);
-  const context = p.context.filter((e) => !known.has(e.cmd));
+  // RECALL-urile din fișă (fără ➡️, și din modele): intrările vin la fiecare mesaj
+  const standing = standingRecalls(p.ws, p.agent);
+  const labels = new Map(p.labels);
+  for (const s of standing)
+    if (s.label && !labels.has(s.entity.id)) labels.set(s.entity.id, s.label);
+  const context = [
+    ...standing.map((s) => s.entity),
+    ...p.context.filter((e) => !standing.some((s) => s.entity === e)),
+  ].filter((e) => !known.has(e.cmd));
   // cunoștințele (RECALL) sunt text, câte o secțiune pe intrare, nu JSON: modelul le
   // citește ca pe o notă, iar id-urile nu ajung la el
   const knowledge = context.map((e) => {
@@ -269,7 +279,8 @@ export function buildPrompt(p: PromptInput): string {
       .replace(/^#{3,6} (.+)\n+/m, (line, h: string) =>
         h.trim() === name ? "" : line,
       );
-    return `## ${name}\n${text.trim()}`;
+    const label = labels.get(e.id);
+    return `## ${label ? `${label}: ` : ""}${name}\n${text.trim()}`;
   });
   if (p.journal?.length) data.journal = p.journal;
   if (p.summary) data.summary = p.summary;
@@ -389,7 +400,8 @@ const IDENTITY: Record<string, Template> = {
 
 function identityLine(cmd: Command, ws: Workspace): string | null {
   // prompt: false: date de execuție (rutare, reguli), nu cunoaștere pentru agent
-  if (isRule(cmd) || isHidden(cmd)) return null;
+  if (isRule(cmd) || isHidden(cmd) || ws.language.facet(cmd.emoji)?.hidden)
+    return null;
   const schema = ws.language.facet(cmd.emoji);
   if (schema)
     return [schemaText(cmd, schema, ws), ...facetBody(cmd, ws)].join("\n");
@@ -503,6 +515,35 @@ function legendLine(f: FacetSchema): string {
       `${f.data.label ?? "datele"}: ${f.data.doc.replace(/[.]$/, "")}`,
     );
   return `- ${f.name}${f.doc ? `: ${sentence(f.doc)}` : "."}${attrs.length ? ` ${sentence(attrs.join("; "))}` : ""}`;
+}
+
+/**
+ * Un `🧬(op: "RECALL", target: @X, label: "Policy")` scris în fișa agentului (fără `➡️`),
+ * sau în modelul lui: intrarea e mereu în contextul agentului, cu scopul ei.
+ */
+export function standingRecalls(
+  ws: Workspace,
+  agent: Agent,
+): { cmd: Command; entity: Entity; label?: string }[] {
+  const out: { cmd: Command; entity: Entity; label?: string }[] = [];
+  for (const cmd of agent.declarations(ws)) {
+    if (cmd.emoji !== E.op || cmd.step) continue;
+    if (attrText(cmd, "op")?.toUpperCase() !== "RECALL") continue;
+    const target = getAttr(cmd, "target");
+    const entity = isRef(target)
+      ? ws.entities.get(target.ref.at(-1)!)
+      : undefined;
+    if (!entity) continue;
+    const label = attrText(cmd, "label");
+    // aceeași intrare de două ori: o dată, cu primul label dat
+    const seen = out.find((s) => s.entity === entity);
+    if (seen) {
+      if (!seen.label && label) seen.label = label;
+      continue;
+    }
+    out.push({ cmd, entity, ...(label && { label }) });
+  }
+  return out;
 }
 
 /** Fațetele cu schemă care apar în prompt: în identitate, în context și în mesaj. */
@@ -770,7 +811,11 @@ function structure(e: Entity, ws?: Workspace): string {
       return [
         `${m.name}: ${Array.isArray(m.value) ? m.value.map((v) => plain(v, ws)).join(", ") : plain(m.value as Value, ws)}`,
       ];
-    if (m.kind === "facet" && m.cmd) return [facetLine(m.cmd, ws)];
+    if (m.kind === "facet" && m.cmd) {
+      // metadatele (o schemă cu prompt: false, sau fațeta însăși) nu intră în text
+      if (isHidden(m.cmd) || ws.language.facet(m.cmd.emoji)?.hidden) return [];
+      return [facetLine(m.cmd, ws)];
+    }
     return [];
   });
   return parts.length ? `(${parts.join("; ")})` : "";

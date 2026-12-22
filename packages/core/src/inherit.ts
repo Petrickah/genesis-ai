@@ -60,6 +60,11 @@ function signature(cmd: Command, ws: Workspace): string | null {
     return param ? `${E.param}:${canonicalKey(param)}` : `${E.param}:[]`;
   }
   if (cmd.emoji === "🔹") return `🔹:${attrText(cmd, "key") ?? ""}`;
+  // un RECALL în fișă: câte unul pe țintă (al agentului îl înlocuiește pe al modelului)
+  if (cmd.emoji === E.op) {
+    const target = getAttr(cmd, "target");
+    return `${E.op}:${attrText(cmd, "op") ?? ""}:${isRef(target) ? target.ref.join("::") : String(target ?? "")}`;
+  }
   if (getId(cmd) || isRule(cmd) || cmd.emoji === E.anchor || cmd.emoji === "🎯")
     return null;
   // principiile, avertismentele și notele cu titlu sunt mai multe: se înlocuiesc după titlu

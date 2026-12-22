@@ -649,6 +649,8 @@ export class Workspace {
         !inAgent &&
         node.emoji === E.op &&
         attrText(node, "op")?.toUpperCase() === "RECALL" &&
+        // în fișa unui agent sau a unui model (fără ➡️), e o cunoaștere permanentă
+        !(!node.step && parent?.emoji === E.agent) &&
         !hasMessage(nodes.slice(i + 1))
       )
         this.report(

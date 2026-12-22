@@ -30,9 +30,10 @@ export interface OpContextApi<W = unknown, L = unknown, E = unknown> {
   set(key: string, value: StateValue, owner?: string): Promise<void>;
   /**
    * Aduce o intrare în contextul mesajelor următoare. `@SCENE` aduce scena,
-   * `@JOURNAL` ultimele `limit` intrări din jurnalul sesiunii.
+   * `@JOURNAL` ultimele `limit` intrări din jurnalul sesiunii. `label` e scopul ei, în
+   * titlul secțiunii din prompt („Policy: Fundamental Laws”).
    */
-  recall(id: string, limit?: number): boolean;
+  recall(id: string, limit?: number, label?: string): boolean;
   /** Id-urile intrărilor pe care glosarul le găsește în text (opțional, doar din `scope`). */
   find(text: string, scope?: string): string[];
   /**
