@@ -586,11 +586,15 @@ export class Runtime {
     ctx: Ctx,
     where: string,
   ): Map<string, StateValue> | "failure" | undefined {
-    if (cmd.emoji !== E.paper && !this.ws.actorOf(cmd)) {
+    if (
+      cmd.emoji !== E.paper &&
+      !this.ws.actorOf(cmd) &&
+      !this.ws.isProtocol(cmd)
+    ) {
       if (!attrs.length) return undefined;
       this.log(
         ctx,
-        `⚠ ${where}: doar un program 📄, un rol 👤(actor:) sau un fragment 📑 primește argumente`,
+        `⚠ ${where}: doar un program 📄, un protocol 🧠, un rol 👤(actor:) sau un fragment 📑 primește argumente`,
       );
       return "failure";
     }
@@ -951,6 +955,33 @@ export class Runtime {
       this.log(role, `➡️ @${id}: 👤 ${actor.name} (rol)`);
       return this.nested(role, () =>
         this.steps(this.ws.children(entity.cmd), role),
+      );
+    }
+    // un protocol (🧠 cu pași) cu parametri 📥: ca un program, argumentele intră în
+    // @ARGS::@…, iar pașii rulează cu vocea celui care cheamă
+    if (
+      this.ws.isProtocol(entity.cmd) &&
+      (node.args?.length || this.ws.paramsOf(entity.cmd).length)
+    ) {
+      this.log(
+        ctx,
+        `➡️ @${id}${node.args?.length ? `(${node.args.map((a) => `${a.key}: ${shorten(printExpr(a.value), 40)}`).join(", ")})` : ""}`,
+      );
+      const bound = this.programArgs(
+        entity.cmd,
+        node.args ?? [],
+        ctx,
+        `@${id}`,
+      );
+      if (bound === "failure") return "failure";
+      const speaker = this.ws.speakerOf(id);
+      const inner: Ctx = {
+        ...ctx,
+        ...(speaker && { self: speaker, scope: speaker.key }),
+        ...(bound && { args: bound }),
+      };
+      return this.nested(inner, () =>
+        this.steps(this.ws.children(entity.cmd), inner),
       );
     }
     // cunoștințe chemate (un 🧠 fără pași, o fișă): chemarea le aduce în context, ca un

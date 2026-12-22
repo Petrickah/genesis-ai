@@ -853,6 +853,15 @@ export class Workspace {
    * care nu e agent, program `📄`, fragment `📑` sau model. Chemarea o aduce în context,
    * ca `🧬(op: "RECALL", target: @X)`; un agent vorbește, un protocol sau un fragment rulează.
    */
+  /** Un protocol: un `🧠` cu pași `➡️`. Se cheamă ca un program, cu parametri `📥`. */
+  isProtocol(cmd: Command): boolean {
+    return (
+      cmd.emoji === E.concept &&
+      !isTemplate(cmd) &&
+      this.children(cmd).some((n) => n.kind === "call" || n.step)
+    );
+  }
+
   recallsOnCall(cmd: Command): boolean {
     if (this.agentOf(cmd) || isTemplate(cmd)) return false;
     if (cmd.emoji === E.paper || cmd.emoji === E.fragment) return false;
@@ -917,9 +926,10 @@ export class Workspace {
     const { emoji } = entity.cmd;
     if (emoji === E.fragment) return;
     const role = !!this.actorOf(entity.cmd);
-    if ((emoji !== E.paper && !role) || this.agentOf(entity.cmd)) {
+    const protocol = this.isProtocol(entity.cmd);
+    if ((emoji !== E.paper && !role && !protocol) || this.agentOf(entity.cmd)) {
       this.report(
-        `${where}: @${entity.id} nu primește argumente: doar un fragment 📑, un program 📄 sau un rol 👤(actor:) cu parametri 📥`,
+        `${where}: @${entity.id} nu primește argumente: doar un fragment 📑, un program 📄, un protocol 🧠 (cu pași) sau un rol 👤(actor:) cu parametri 📥`,
         "error",
         { token: `@${entity.id}` },
       );
@@ -931,7 +941,7 @@ export class Workspace {
     );
     if (args.length < given.length)
       this.report(
-        `${where}: each:/for: merg doar la fragmente 📑, nu la un program 📄 sau un rol`,
+        `${where}: each:/for: merg doar la fragmente 📑, nu la un program 📄, un protocol sau un rol`,
         "error",
         { token: `@${entity.id}` },
       );

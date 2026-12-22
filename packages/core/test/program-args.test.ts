@@ -101,9 +101,8 @@ describe("argumentele unui program 📄", () => {
     );
     assert.ok(
       texts.some((t) =>
-        /@KRK_CON_PORTI nu primește argumente: doar un fragment 📑, un program 📄 sau un rol/.test(
-          t,
-        ),
+        // un 🧠 cu pași e un protocol: primește argumente, dar doar cu parametri 📥
+        /@KRK_CON_PORTI nu are parametri 📥: declară-i în el/.test(t),
       ),
     );
     assert.ok(
