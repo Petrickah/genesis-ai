@@ -403,6 +403,7 @@ export class Workspace {
       ws.habitats.set(entity.id, new Habitat(ws, entity));
     }
     ws.checkMain();
+    ws.checkCalleeSelectors();
     ws.glossary = new Glossary(
       [...ws.entities.values()]
         .filter((e) => !isTemplate(e.cmd))
@@ -630,6 +631,57 @@ export class Workspace {
    * în prompt apar în forma generică, iar atributele lor nu se verifică. O sugestie pe emoji,
    * la primul loc, cu numărul de folosiri.
    */
+  /**
+   * Un `➡️ 🔀` fără ramură „altfel” în pașii a ceva chemat cu `➡️ @ID`: când nicio
+   * condiție nu se potrivește, 🔀 eșuează, iar ramura care l-a chemat nu încearcă alta
+   * (ramura aleasă a unui 🔀 e definitivă). De obicei, tăcere: nimeni nu răspunde.
+   */
+  private checkCalleeSelectors(): void {
+    const called = new Map<string, Call>();
+    const seen = new Set<Node>();
+    const visit = (nodes: readonly Node[]) => {
+      for (const node of nodes) {
+        if (seen.has(node)) continue;
+        seen.add(node);
+        if (node.kind === "call") {
+          if (node.step && node.target.ref.length === 1)
+            called.set(
+              node.target.ref[0]!,
+              called.get(node.target.ref[0]!) ?? node,
+            );
+          continue;
+        }
+        if (node.kind === "command") visit(this.children(node));
+      }
+    };
+    visit(this.body);
+    for (const id of called.keys()) {
+      const entity = this.entities.get(id);
+      if (!entity || this.agentOf(entity.cmd)) continue;
+      for (const sel of commandsOf(this.children(entity.cmd))) {
+        if (
+          !sel.step ||
+          sel.emoji !== E.select ||
+          getAttr(sel, "on") !== undefined
+        )
+          continue;
+        const anchors = commandsOf(this.children(sel)).filter(
+          (c) => c.emoji === E.anchor,
+        );
+        if (
+          !anchors.length ||
+          anchors.some((a) => getAttr(a, "condition") === undefined)
+        )
+          continue;
+        this.report(
+          `${this.where(sel)}: ➡️ 🔀 din „${titleOf(entity.cmd)}” (chemat cu ➡️ @${id}) n-are ramură altfel: dacă nicio condiție nu se potrivește, eșuează, iar ramura care l-a chemat nu mai încearcă alta; adaugă la final ⚓️ { … }`,
+          "hint",
+          { token: "🔀" },
+        );
+      }
+    }
+  }
+
   private checkUnknownFacets(): void {
     const found = new Map<string, { cmd: Command; count: number }>();
     const seen = new Set<Node>();

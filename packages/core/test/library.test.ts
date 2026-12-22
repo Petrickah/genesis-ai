@@ -252,6 +252,37 @@ describe("➡️ în fața unei reguli", () => {
     );
     assert.deepEqual(ok.problems, []);
   });
+
+  it("➡️ 🔀 fără ramură altfel în ceva chemat: sugestie, fiindcă ar tăcea", async () => {
+    const protocol = (
+      fallback: string,
+    ) => `    🧠(concept: "Porți vii", id: @KRK_CON_PORTI_VII) {
+        📥(param: "reply")
+        ➡️ 🔀 {
+            ⚓️(condition: @INPUT ~ "arakko") { 💬(type: "Reply", to: @USER) { 📝[ @ARGS::@REPLY ] } }
+            ${fallback}
+        }
+    }
+    ➡️ 👤(agent: "Cerebro", id: @KRK_AGT_CEREBRO) {
+        🔀(on: "INPUT") {
+            ⚓️(condition: @INPUT ~ "poart") { ➡️ @KRK_CON_PORTI_VII(reply: "Spune ce poartă.") }
+            ⚓️ { 💬(type: "Reply", to: @USER) }
+        }
+    }`;
+    const hints = async (fallback: string) =>
+      (await loadWorkspace(workspace(protocol(fallback)))).issues
+        .filter((i) => i.severity === "hint" && /🔀/.test(i.message))
+        .map((i) => i.message);
+    assert.deepEqual(await hints(""), [
+      "➡️ 🔀 din „Porți vii” (chemat cu ➡️ @KRK_CON_PORTI_VII) n-are ramură altfel: dacă nicio condiție nu se potrivește, eșuează, iar ramura care l-a chemat nu mai încearcă alta; adaugă la final ⚓️ { … }",
+    ]);
+    assert.deepEqual(
+      await hints(
+        '⚓️ { 💬(type: "Reply", to: @USER) { 📝[ @ARGS::@REPLY ] } }',
+      ),
+      [],
+    );
+  });
 });
 
 describe("ce nu se vede nu se plătește și nu se explică", () => {

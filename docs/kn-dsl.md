@@ -2148,6 +2148,10 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 
 ### Greșeli frecvente
 
+- **Un protocol care tace.** Ramura aleasă de un `🔀` e definitivă: dacă eșuează (de pildă
+  un `➡️ 🔀` din protocolul chemat n-are nicio ramură potrivită), `🔀` de deasupra nu mai
+  încearcă alta și nu răspunde nimeni. Un `➡️ 🔀` din ceva chemat cu `➡️ @ID` are nevoie de o
+  ramură `⚓️ { … }` la final; `genesis check --hints` o cere.
 - **Un `📡` scris ca ascultător.** `📡(event: "X") { 💬 … }` emite evenimentul X, iar corpul
   lui nu rulează niciodată. Ca să reacționezi la X scrie `🔀(on: "X") { ⚓️ … }` sau
   `⚓️(event: "X") { … }`. `genesis check` îl semnalează.
