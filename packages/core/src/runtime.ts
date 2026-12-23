@@ -14,7 +14,6 @@ import {
   getId,
   isRef,
   parse as parseKn,
-  printNode,
   type Attribute,
   type Call,
   type Command,
@@ -26,8 +25,10 @@ import { Agent, isRule } from "./agent.ts";
 import { declarationsOf, isHidden, isTemplate } from "./inherit.ts";
 import { carve } from "./carve.ts";
 import {
-  sheetOf,
-  sheetValue,
+  inspectValue,
+  nodeHead,
+  sheetVariables,
+  stateVariables,
   type DebugFrame,
   type DebugHooks,
   type DebugScope,
@@ -3118,13 +3119,7 @@ export class Runtime {
     messages?: readonly ChatMessage[],
   ): Promise<void> {
     if (!this.debug) return;
-    const text =
-      label ??
-      printNode(node.kind === "command" ? { ...node, body: undefined } : node)
-        .split("\n")
-        .map((l) => l.trim())
-        .find((l) => l && !l.startsWith("#")) ??
-      "";
+    const text = label ?? nodeHead(node);
     await this.debug.pause({
       node,
       file: this.ws.fileOf(node),
@@ -3133,6 +3128,7 @@ export class Runtime {
       label: text.length > 80 ? `${text.slice(0, 79)}…` : text,
       kind,
       handle: ctx,
+      runtime: this,
       ...(messages && { messages }),
     });
   }
@@ -3155,20 +3151,16 @@ export class Runtime {
   }
 
   /** Ce arată panoul de variabile la o pauză: stare, argumente, eveniment, fișa, promptul. */
+  /** O valoare (watch, REPL) ca variabilă: o referință se desface în entitatea ei. */
+  debugInspect(name: string, value: StateValue | undefined): DebugVariable {
+    return inspectValue(this, name, value);
+  }
+
+  /** Ce arată panoul de variabile la o pauză: stare, argumente, eveniment, fișa, promptul. */
   debugScopes(frame: DebugFrame): DebugScope[] {
     const ctx = frame.handle as Ctx;
-    const value = (v: StateValue | undefined): string => {
-      if (v === undefined) return "—";
-      if (Array.isArray(v)) return `[ ${v.map((x) => value(x)).join(", ")} ]`;
-      if (
-        typeof v === "string" &&
-        (this.ws.entities.has(v) || this.ws.agents.has(v))
-      )
-        return `@${v} (${this.nameOf(v)})`;
-      return typeof v === "string" ? JSON.stringify(v) : String(v);
-    };
     const vars = (record: Record<string, StateValue | undefined>) =>
-      Object.entries(record).map(([name, v]) => ({ name, value: value(v) }));
+      Object.entries(record).map(([name, v]) => inspectValue(this, name, v));
     const scopes: DebugScope[] = [];
     if (frame.messages)
       scopes.push({
@@ -3185,12 +3177,12 @@ export class Runtime {
     if (scope)
       scopes.push({
         name: `Stare (@${scope})`,
-        variables: vars(this.stateOf(scope)),
+        variables: stateVariables(this, scope),
       });
     if (ctx.self && ctx.self.key !== scope)
       scopes.push({
         name: `Stare (@SELF: ${ctx.self.name})`,
-        variables: vars(this.stateOf(ctx.self.key)),
+        variables: stateVariables(this, ctx.self.key),
       });
     if (ctx.args?.size)
       scopes.push({
@@ -3204,31 +3196,26 @@ export class Runtime {
         { name: "@INPUT", value: JSON.stringify(ctx.run.input) },
         { name: "eveniment", value: ctx.run.event },
         { name: "@TURN", value: String(this.turn) },
-        { name: "@SELF", value: ctx.self?.name ?? "—" },
+        ctx.self
+          ? inspectValue(this, "@SELF", ctx.self.key)
+          : { name: "@SELF", value: "—" },
         { name: "adâncime", value: String(frame.depth) },
       ],
     });
-    const sheet = (cmd: Command): DebugVariable[] =>
-      sheetOf(this.ws, cmd).map((e) => ({
-        name: `rând ${e.node.span?.line ?? "?"} · ${printNode(
-          e.node.kind === "command" ? { ...e.node, body: undefined } : e.node,
-        )
-          .split("\n")[0]!
-          .trim()
-          .slice(0, 60)}${e.from ? ` ← ${titleOf(e.from)}` : ""}`,
-        value: sheetValue(e),
-      }));
     if (ctx.self)
       scopes.push({
         name: `Fișa (${ctx.self.name})`,
-        variables: sheet(ctx.self.cmd),
+        variables: sheetVariables(this, ctx.self.cmd),
       });
     if (ctx.role)
-      scopes.push({ name: "Fișa rolului", variables: sheet(ctx.role.cmd) });
+      scopes.push({
+        name: "Fișa rolului",
+        variables: sheetVariables(this, ctx.role.cmd),
+      });
     scopes.push({
       name: "Context",
       variables: ctx.run.context.map((e) => ({
-        name: `@${e.id}`,
+        ...inspectValue(this, `@${e.id}`, e.id),
         value: `${titleOf(e.cmd)}${ctx.run.labels?.get(e.id) ? ` (${ctx.run.labels.get(e.id)})` : ""}`,
       })),
     });
@@ -3253,7 +3240,7 @@ export class Runtime {
       variables: all.map(([owner, m]) => ({
         name: `@${owner}`,
         value: `${m.size} variabile`,
-        children: vars(Object.fromEntries(m)),
+        children: () => stateVariables(this, owner),
       })),
     });
     return scopes;

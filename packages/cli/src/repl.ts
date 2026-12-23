@@ -21,6 +21,7 @@ import {
   type Agent,
   type Beat,
   type Composer,
+  type DebugHooks,
   type Habitat,
   type LlmProvider,
   type Message,
@@ -31,6 +32,13 @@ import {
   type Workspace,
 } from "@genesis/core";
 import { play, saveSong, stop } from "./player.ts";
+
+/** Ce se poate schimba la o sesiune: clasificatorul `≈` și debugger-ul (VS Code). */
+export interface SessionOptions {
+  matcher?: LlmProvider;
+  matchModel?: string;
+  debug?: DebugHooks;
+}
 
 /** Starea unei sesiuni REPL. */
 export class Session {
@@ -52,13 +60,23 @@ export class Session {
   readonly matchModel: string | undefined;
   /** Cine cântă un `💬(format: "song")` (Lyria prin OpenRouter); fără el, doar versurile. */
   readonly composer: Composer | undefined;
+  /** Debugger-ul din VS Code: se oprește în orice runtime al sesiunii, și în simulări. */
+  readonly debug: DebugHooks | undefined;
 
-  private constructor(ws: Workspace, llm: LlmProvider, defaultModel: string) {
+  private constructor(
+    ws: Workspace,
+    llm: LlmProvider,
+    defaultModel: string,
+    options: SessionOptions = {},
+  ) {
     this.ws = ws;
     this.llm = llm;
     this.defaultModel = defaultModel;
-    this.matcher = createMatcher(llm);
-    this.matchModel = process.env.GENESIS_TRIAGE_MODEL?.trim() || undefined;
+    this.matcher = options.matcher ?? createMatcher(llm);
+    this.matchModel =
+      options.matchModel ??
+      (process.env.GENESIS_TRIAGE_MODEL?.trim() || undefined);
+    this.debug = options.debug;
     // fără cheie reală (mock), nici muzică: un cântec ar costa fără ca agenții să vorbească
     this.composer = llm.name === "mock" ? undefined : createComposer();
     this.runtime = this.createRuntime();
@@ -69,11 +87,13 @@ export class Session {
     root: string,
     llm: LlmProvider,
     defaultModel: string,
+    options: SessionOptions = {},
   ): Promise<Session> {
     return new Session(
       await loadWorkspace(root, { code: true }),
       llm,
       defaultModel,
+      options,
     );
   }
 
@@ -192,6 +212,7 @@ export class Session {
       defaultModel: this.defaultModel,
       matcher: this.matcher,
       ...(this.matchModel && { matchModel: this.matchModel }),
+      ...(this.debug && { debug: this.debug }),
     });
     rt.habitat = this.habitat?.id;
     // aceeași tură și aceleași zaruri ca sesiunea: simularea le consumă pe o copie
@@ -250,6 +271,7 @@ export class Session {
       matcher: this.matcher,
       ...(this.matchModel && { matchModel: this.matchModel }),
       ...(this.composer && { composer: this.composer }),
+      ...(this.debug && { debug: this.debug }),
     });
   }
 
@@ -445,8 +467,8 @@ export function completer(line: string, ws?: Workspace): [string[], string] {
   return [[], line];
 }
 
-/** Bucla principală: comenzi `/...` sau text liber trimis agentului activ. */
-export async function startRepl(session: Session): Promise<void> {
+/** Pornirea sesiunii: problemele workspace-ului, LLM-ul și programul de start din index.kn. */
+export async function startSession(session: Session): Promise<void> {
   reportProblems(session);
   const llmNote =
     session.llm.name === "mock"
@@ -460,6 +482,11 @@ export async function startRepl(session: Session): Promise<void> {
   await showResult(session, await session.runtime.start());
   // salutul programului de pornire nu e o conversație: fără nimic altceva, nu se salvează
   session.settled();
+}
+
+/** Bucla principală: comenzi `/...` sau text liber trimis agentului activ. */
+export async function startRepl(session: Session): Promise<void> {
+  await startSession(session);
 
   const rl = createInterface({
     input: process.stdin,
@@ -504,7 +531,11 @@ async function autosave(session: Session): Promise<void> {
   }
 }
 
-async function handle(session: Session, line: string): Promise<"exit" | void> {
+/** Un rând din consolă: o comandă `/...` sau un mesaj (cu adresare, ca în terminal). */
+export async function handle(
+  session: Session,
+  line: string,
+): Promise<"exit" | void> {
   if (line.startsWith("/")) {
     const [name = "", ...args] = line.slice(1).split(/\s+/);
     // „/explică” și „/explica”: comenzile sunt scrise fără diacritice

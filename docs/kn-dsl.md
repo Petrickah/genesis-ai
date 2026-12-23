@@ -2110,9 +2110,9 @@ Dacă vrei unul, configurarea `genesis` primește:
 | Cheie | Ce face |
 | ----- | ------- |
 | `workspace` | dosarul cu `index.kn` (implicit, cel al fișierului deschis) |
-| `run` | un program, o scenă sau un agent (`@ID`) rulat cu `input` ca `@INPUT`, ca `/run @ID text`; un agent cu `🔀(on: "INPUT")` primește `input` ca mesaj și rămâne agentul activ |
-| `input` | fără `run`, mesajul către agent; `${command:genesis.askInput}` îl cere la pornire |
-| `agent` | cui îi vorbesc mesajele (implicit agentul `main`) |
+| `run` | ținta: un program sau o scenă înseamnă `/run @ID input`; un agent cu `🔀(on: "INPUT")` devine agentul activ și îi scrii `input` |
+| `input` | primul rând scris în consolă: un mesaj sau o comandă (`/dry run @ID text`); `${command:genesis.askInput}` îl cere la pornire |
+| `agent` | agentul activ la pornire, ca `/agent` (implicit agentul `main`) |
 | `llm` | chatul `💬`: `mock` (implicit, fără cost) sau `live` |
 | `matcher` | clasificatorul `≈`: `live` (implicit, ieftin), ca ramurile să se aleagă ca în realitate, sau `mock` |
 | `stopOnEntry` | oprește la primul pas |
@@ -2122,10 +2122,15 @@ Clasificatorul folosește aceleași setări ca la consolă (`GENESIS_TRIAGE_DECI
 `GENESIS_TRIAGE_URL`, `GENESIS_TRIAGE_MODEL`, din `.env`-ul workspace-ului). La pornire,
 Debug Console spune ce rulează: „chat: mock · clasificator ≈: …”.
 
-**Unde se oprește.** Înaintea fiecărui pas, pe ramura aleasă de un `🔀` (după ce condiția s-a
+Sub debugger rulează chiar sesiunea consolei: ce face o țintă sau un input e exact ce ar face
+același rând scris în terminal.
+
+**Unde se oprește.** Doar în ce se execută. Înaintea fiecărui pas, pe ramura aleasă de un `🔀` (după ce condiția s-a
 evaluat), pe o regulă `⚓️` care se declanșează și pe promptul unui `💬`, chiar înainte să plece
 la LLM. Un breakpoint condițional primește o expresie KN (`@SELF::@HP < 10`), iar un logpoint
-primește un text cu expresii între acolade (`HP: {@SELF::@HP}`).
+primește un text cu expresii între acolade (`HP: {@SELF::@HP}`). Declarațiile (`🧩`, `🔑`,
+`📌` de pornire, `🔗`) nu se execută: un breakpoint pe ele apare gri, neverificat. Ce fac ele
+se vede în **Fișa**, la orice oprire în agent.
 
 | Buton | În arbore |
 | ----- | --------- |
@@ -2136,22 +2141,26 @@ primește un text cu expresii între acolade (`HP: {@SELF::@HP}`).
 Stiva arată drumul prin arbore: `➡️ @FRAGMENT › 🔀 ramura 2/3 › 📌(set: "ATAC", …)`.
 
 **Variabilele.**
-- **Stare:** `📌` ale entității și ale agentului (`@SELF`).
+- **Stare:** `📌` ale entității și ale agentului (`@SELF`). O valoare care e o referință (`@NEX_AST_WADE_GEAR`) se desface în entitatea ei: unde e declarată, starea ei și fișa.
 - **`@ARGS`** și **`@EVENT`**.
 - **Rulare:** `@INPUT`, `@TURN`.
-- **Fișa:** fiecare declarație a agentului, cu ce face în prompt. Fie intră, cu textul exact, fie e înlocuită de rândul N, ascunsă (`prompt: false`), doar regulă, variabilă, sau pas din model care nu se moștenește.
+- **Fișa:** fiecare declarație a agentului, cu ce face în prompt. Fie intră, cu textul exact, fie e înlocuită de rândul N, ascunsă (`prompt: false`), doar regulă, variabilă, sau pas din model care nu se moștenește. Deschisă, o declarație arată unde e scrisă, modelul din care se moștenește (cu fișierul și rândul), declarația care o înlocuiește, textul întreg și referințele ei, fiecare desfăcută.
 - **Context:** ce au adus `RECALL`-urile până acum.
 - **Prompt:** la oprirea pe promptul unui `💬`, mesajele exacte care pleacă la LLM. După pas, ultimul prompt și răspunsul.
 - **Workspace:** toate variabilele.
 
-Watch acceptă expresii KN.
+Watch acceptă expresii KN; o referință (`@ACTIVE_EQUIPMENT`) se desface în entitate, ca în
+Stare. O variabilă cu loc cunoscut (un `📌`, o declarație din fișă) are **Go to declaration**
+(din meniul ei), care deschide rândul din fișier.
 
-**Debug Console.**
-- Ce scrii e un mesaj către agent, cu adresare ca în consolă.
-- `/run @ID text` rulează un program.
-- `/agent Nume` alege cui îi vorbești.
-- `/prompt` afișează promptul întreg.
+**Debug Console** e consola `genesis`: aceleași comenzi (`/run`, `/dry`, `/agent`, `/explică`,
+`/state`, `/trace`…), aceeași adresare (`Deadpool, …`), aceleași afișări. În plus:
+- `/prompt`, cât execuția e oprită, afișează promptul de la locul opririi;
 - `= expresie` evaluează o expresie KN acolo unde e oprită execuția.
+
+Cât execuția e oprită, merg doar comenzile care citesc (`/explică`, `/state`, `/trace`…);
+un mesaj nou așteaptă să continui. Sesiunea de depanare nu se salvează singură la ieșire:
+`/session save` o salvează.
 
 **Codul `.ts`.** Un breakpoint în fișierul `.ts` al unei scheme (`reguli.ts`) se oprește când
 un pas KN îl cheamă. Cu step over pe un pas cu `modificator(…)`, te trezești în `modificator`.

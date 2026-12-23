@@ -212,10 +212,12 @@
     "package": "node build.ts && vsce package --no-dependencies --skip-license --out genesis-kn.vsix"
   },
   "dependencies": {
+    "@genesis/cli": "workspace:*",
     "@genesis/core": "workspace:*",
     "@genesis/kn-dsl": "workspace:*",
     "@vscode/debugadapter": "^1.68.0",
     "@vscode/debugprotocol": "^1.68.0",
+    "chalk": "^5.4.1",
     "vscode-languageclient": "^12.0.0",
     "vscode-languageserver": "^11.0.2",
     "vscode-languageserver-textdocument": "^1.0.16"

@@ -4,12 +4,15 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { stripVTControlCharacters } from "node:util";
 import { describe, it } from "node:test";
 import { GenesisDebugSession } from "../src/debug.ts";
 
 const INDEX = `📄(paper: "Krakoa", id: @KRK) {
     👤(agent: "Storm", id: @KRK_AGT_STORM, main: true) {
         📌(set: "HP", value: 12)
+        # poarta pe care o păzește
+        📌(set: "GATE", value: @KRK_GATE)
         🔀(on: "INPUT") {
             ⚓️(condition: @INPUT ~ "furtună") {
                 📌(set: "HP", value: @SELF::@HP - 2)
@@ -19,6 +22,16 @@ const INDEX = `📄(paper: "Krakoa", id: @KRK) {
     }
     🧠(concept: "Patrula", id: @KRK_CON_PATRULA) {
         ➡️ 📌(set: "TURE", value: 1)
+    }
+    📦(asset: "Poarta Krakoa", id: @KRK_GATE) {
+        📌(set: "OPEN", value: true)
+    }
+    👤(agent: "Kurt", id: @KRK_AGT_KURT) {
+        🔀(on: "INPUT") {
+            ⚓️(condition: @INPUT ~ "teleport") {
+                💬(to: @USER)
+            }
+        }
     }
 }
 `;
@@ -90,7 +103,12 @@ function client() {
   };
   const stopped = (after: number) => wait((m) => m.event === "stopped", after);
   const output = (re: RegExp) =>
-    wait((m) => m.event === "output" && re.test(String(m.body?.output)));
+    wait(
+      (m) =>
+        m.event === "output" &&
+        // fără culorile consolei (chalk)
+        re.test(stripVTControlCharacters(String(m.body?.output))),
+    );
   return { send, stopped, output, seen };
 }
 
@@ -139,10 +157,65 @@ describe("adaptorul de depanare (DAP)", () => {
     const vars = await c.send("variables", {
       variablesReference: state.variablesReference,
     });
-    assert.deepEqual(vars.body?.variables, [
-      { name: "HP", value: "12", variablesReference: 0 },
-    ]);
-    assert.ok(list.some((s) => s.name.startsWith("Fișa")));
+    const shown = vars.body?.variables as {
+      name: string;
+      value: string;
+      variablesReference: number;
+      declarationLocationReference?: number;
+    }[];
+    assert.deepEqual(
+      shown.map((v) => [v.name, v.value]),
+      [
+        ["HP", "12"],
+        ["GATE", "@KRK_GATE (Poarta Krakoa)"],
+      ],
+    );
+    // unde e declarată HP: rândul 📌 din fișier
+    const loc = await c.send("locations", {
+      locationReference: shown[0]!.declarationLocationReference,
+    });
+    assert.equal(loc.body?.line, lineOf('set: "HP"'));
+    assert.equal((loc.body?.source as { path: string }).path, file);
+    // o referință se desface în entitate: unde e, starea ei, fișa
+    const gate = await c.send("variables", {
+      variablesReference: shown[1]!.variablesReference,
+    });
+    const inside = gate.body?.variables as { name: string; value: string }[];
+    assert.match(inside[0]!.value, /📦\(asset: "Poarta Krakoa".*index\.kn:\d+/);
+    assert.ok(inside.some((v) => /OPEN/.test(v.name)));
+    // fișa: rândul cu declarația (fără comentariul de deasupra) și detaliile la deschidere
+    const sheet = list.find((s) => s.name.startsWith("Fișa"))!;
+    const rows = (
+      await c.send("variables", {
+        variablesReference: sheet.variablesReference,
+      })
+    ).body?.variables as {
+      name: string;
+      value: string;
+      variablesReference: number;
+    }[];
+    const gateRow = rows.find((r) => r.name.includes('set: "GATE"'))!;
+    assert.match(
+      gateRow.name,
+      new RegExp(`^rând ${lineOf('set: "GATE"')} · 📌`),
+    );
+    const details = (
+      await c.send("variables", {
+        variablesReference: gateRow.variablesReference,
+      })
+    ).body?.variables as { name: string; value: string }[];
+    assert.deepEqual(
+      details.map((d) => d.name),
+      ["declarat", "text", "@KRK_GATE"],
+    );
+    // un watch pe o referință: entitatea, nu doar id-ul
+    const watch = await c.send("evaluate", {
+      expression: "@GATE",
+      frameId: frames[0]!.id,
+      context: "watch",
+    });
+    assert.equal(watch.body?.result, "@KRK_GATE (Poarta Krakoa)");
+    assert.ok(Number(watch.body?.variablesReference) > 0);
     const hp = await c.send("evaluate", {
       expression: "@SELF::@HP + 1",
       frameId: frames[0]!.id,
@@ -165,7 +238,13 @@ describe("adaptorul de depanare (DAP)", () => {
     });
     await c.send("configurationDone");
     await launch;
-    await c.output(/Gata\./);
+    await c.output(/Debug Console e consola genesis/);
+    // comenzile consolei merg la fel ca în terminal
+    await c.send("evaluate", {
+      expression: "/explică @KRK_GATE",
+      context: "repl",
+    });
+    await c.output(/Poarta Krakoa/);
     const mark = c.seen.length;
     await c.send("evaluate", {
       expression: "/run @KRK_CON_PATRULA",
@@ -179,6 +258,65 @@ describe("adaptorul de depanare (DAP)", () => {
     });
     assert.match(String(busy.body?.result), /o rulare e în curs/);
     await c.send("next", { threadId: 1 });
+    await c.send("disconnect");
+  });
+});
+
+describe("adaptorul: ținte și breakpoints", () => {
+  it("un breakpoint pe o declarație e neverificat; unul pe un pas, verificat", async () => {
+    const dir = workspace();
+    const c = client();
+    await c.send("initialize", { adapterID: "genesis" });
+    const launch = c.send("launch", { workspace: dir, matcher: "mock" });
+    await c.send("configurationDone");
+    await launch;
+    await c.output(/Debug Console e consola genesis/);
+    const set = await c.send("setBreakpoints", {
+      source: { path: join(dir, "index.kn") },
+      breakpoints: [
+        { line: lineOf('set: "HP"') },
+        { line: lineOf('set: "TURE"') },
+      ],
+    });
+    const bps = set.body?.breakpoints as {
+      verified: boolean;
+      message?: string;
+    }[];
+    assert.equal(bps[0]!.verified, false);
+    assert.match(bps[0]!.message!, /Declarație/);
+    assert.equal(bps[1]!.verified, true);
+    await c.send("disconnect");
+  });
+
+  it("un agent ca țintă primește inputul ca mesaj (🔀 on INPUT)", async () => {
+    const dir = workspace();
+    const c = client();
+    await c.send("initialize", { adapterID: "genesis" });
+    const launch = c.send("launch", {
+      workspace: dir,
+      run: "@KRK_AGT_KURT",
+      input: "teleportează-te",
+      matcher: "mock",
+    });
+    await c.send("setBreakpoints", {
+      source: { path: join(dir, "index.kn") },
+      // 💬-ul lui Kurt: ultimul din fișier
+      breakpoints: [
+        {
+          line:
+            INDEX.split("\n").findLastIndex((l) =>
+              l.includes("💬(to: @USER)"),
+            ) + 1,
+        },
+      ],
+    });
+    const mark = c.seen.length;
+    await c.send("configurationDone");
+    await launch;
+    const stop = await c.stopped(mark);
+    assert.equal(stop.body?.reason, "breakpoint");
+    await c.send("continue", { threadId: 1 });
+    await c.output(/Kurt/);
     await c.send("disconnect");
   });
 });

@@ -1,8 +1,16 @@
 // Depanarea: ce vede debugger-ul din VS Code (packages/vscode/src/debug.ts) când oprește
 // execuția. Runtime-ul cheamă `pause` înaintea fiecărui pas, la ramura aleasă de un `🔀`,
 // la o regulă care se declanșează și chiar înainte să trimită un prompt la LLM.
-import { getAttr, isRef, type Command, type Node } from "@genesis/kn-dsl";
+import {
+  getAttr,
+  isRef,
+  printNode,
+  type Command,
+  type Node,
+  type Value as KnValue,
+} from "@genesis/kn-dsl";
 import { isRule } from "./agent.ts";
+import type { StateValue } from "./api.ts";
 import { isHidden, lineageOf } from "./inherit.ts";
 import type { ChatMessage } from "./llm.ts";
 import { identityLine } from "./prompt.ts";
@@ -26,6 +34,16 @@ export interface DebugFrame {
   readonly handle: unknown;
   /** La `prompt`: exact mesajele care pleacă la LLM. */
   messages?: readonly ChatMessage[];
+  /** Runtime-ul care s-a oprit (o simulare `/dry` are runtime-ul ei). */
+  runtime: DebugRuntime;
+}
+
+/** Ce poate întreba debugger-ul runtime-ul oprit. */
+export interface DebugRuntime {
+  debugEval(text: string, frame: DebugFrame): Promise<StateValue | undefined>;
+  debugScopes(frame: DebugFrame): DebugScope[];
+  /** O valoare (din watch sau din REPL), ca variabilă: o referință se desface în entitate. */
+  debugInspect(name: string, value: StateValue | undefined): DebugVariable;
 }
 
 /** Cârligele debugger-ului (`RuntimeOptions.debug`). Fără ele, runtime-ul nu se oprește. */
@@ -36,11 +54,22 @@ export interface DebugHooks {
   log?(line: string): void;
 }
 
-/** O variabilă din panoul debugger-ului; `children` o face expandabilă. */
+/** Un loc dintr-un fișier .kn (cale absolută, rând de la 1). */
+export interface DebugLocation {
+  file: string;
+  line: number;
+}
+
+/**
+ * O variabilă din panoul debugger-ului; `children` o face expandabilă (o funcție: se
+ * calculează doar la deschidere, ca referințele care se cheamă una pe alta să nu cicleze).
+ * `location`: unde e declarată.
+ */
 export interface DebugVariable {
   name: string;
   value: string;
-  children?: DebugVariable[];
+  children?: DebugVariable[] | (() => DebugVariable[]);
+  location?: DebugLocation;
 }
 
 export interface DebugScope {
@@ -296,4 +325,250 @@ export class DebugController implements DebugHooks {
   requestPause(): void {
     if (!this.current) this.mode = { kind: "pause" };
   }
+}
+
+// ── Ce vede debugger-ul într-o declarație ──────────────────────────────────
+
+/** Rândul unei declarații, fără corp și fără comentariile de deasupra: `🧩(stance: "Calm")`. */
+export function nodeHead(node: Node, max = 80): string {
+  const text = printNode(
+    node.kind === "command"
+      ? { ...node, body: undefined, comments: undefined }
+      : node,
+  )
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l && !l.startsWith("#"));
+  if (!text) return "";
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** Unde e un nod (fișierul lui și rândul), dacă se știe. */
+export function locationOf(
+  ws: Workspace,
+  node: Node,
+): DebugLocation | undefined {
+  const file = ws.fileOf(node);
+  const line = node.span?.line;
+  return file && line ? { file, line } : undefined;
+}
+
+/**
+ * Rândurile dintr-un fișier pe care debugger-ul se poate opri: pașii (`➡️`, cei impliciți din
+ * corpul unui `⚓️`/`🔁`, apelurile `➡️ @F`) și `⚓️` (ramura aleasă, regula declanșată).
+ * Declarațiile (`🧩`, `🔑`, `📌` de pornire, `🔗`) nu se execută: intră în fișă și în prompt.
+ */
+export function executableLines(ws: Workspace, file: string): Set<number> {
+  const lines = new Set<number>();
+  const seen = new Set<Node>();
+  const visit = (nodes: readonly Node[] | undefined) => {
+    for (const node of nodes ?? []) {
+      if (seen.has(node)) continue;
+      seen.add(node);
+      const line = node.span?.line;
+      if (line && ws.fileOf(node) === file)
+        if (
+          (node.kind === "call" && node.step) ||
+          (node.kind === "command" && (node.step || node.emoji === "⚓️"))
+        )
+          lines.add(line);
+      if (node.kind === "command") visit(ws.children(node));
+    }
+  };
+  visit(ws.body);
+  return lines;
+}
+
+/** Sursa pentru desfacerea valorilor: workspace-ul și starea curentă. */
+export interface Inspect {
+  ws: Workspace;
+  stateOf(owner: string): Record<string, StateValue>;
+}
+
+/** Comanda unei entități sau a unui agent, după id. */
+function commandOf(ws: Workspace, id: string): Command | undefined {
+  return ws.entities.get(id)?.cmd ?? ws.agents.get(id)?.cmd;
+}
+
+/** Id-ul unei comenzi (`id: @NEX_TPL_WADE`), dacă are. */
+function idOf(cmd: Command): string | undefined {
+  const v = getAttr(cmd, "id");
+  if (isRef(v)) return v.ref.at(-1);
+  return typeof v === "string" ? v.replace(/^@/, "") : undefined;
+}
+
+/** O referință (`NEX_AST_WADE_GEAR`) spre ceva declarat, sau nimic. */
+export function referenced(ws: Workspace, v: unknown): string | undefined {
+  return typeof v === "string" && commandOf(ws, v) ? v : undefined;
+}
+
+/** `scenes/x.kn:21`, relativ la workspace. */
+function where(ws: Workspace, loc: DebugLocation | undefined): string {
+  return loc ? `${ws.rel(loc.file)}:${loc.line}` : "—";
+}
+
+/** O valoare de stare ca variabilă: o referință se desface în entitatea ei. */
+export function inspectValue(
+  src: Inspect,
+  name: string,
+  v: StateValue | undefined,
+  location?: DebugLocation,
+): DebugVariable {
+  const { ws } = src;
+  const id = referenced(ws, v);
+  if (id) {
+    const cmd = commandOf(ws, id)!;
+    return {
+      name,
+      value: `@${id} (${titleOf(cmd)})`,
+      children: () => entityVariables(src, id),
+      ...(location && { location }),
+    };
+  }
+  if (Array.isArray(v))
+    return {
+      name,
+      value: `[ ${v.map((x) => inspectValue(src, "", x).value).join(", ")} ]`,
+      ...(v.some((x) => referenced(ws, x) || Array.isArray(x)) && {
+        children: () => v.map((x, i) => inspectValue(src, `[${i}]`, x)),
+      }),
+      ...(location && { location }),
+    };
+  return {
+    name,
+    value:
+      v === undefined
+        ? "—"
+        : typeof v === "string"
+          ? JSON.stringify(v)
+          : String(v),
+    ...(location && { location }),
+  };
+}
+
+/** Unde e declarată variabila `name` a unei entități (`📌(set: name)`, și din modele). */
+function stateDeclaration(
+  ws: Workspace,
+  owner: string,
+  name: string,
+): DebugLocation | undefined {
+  const cmd = commandOf(ws, owner);
+  if (!cmd) return undefined;
+  for (const { cmd: c } of lineageOf(cmd, ws).kept)
+    if (c.emoji === E.state && attrText(c, "set") === name)
+      return locationOf(ws, c);
+  return undefined;
+}
+
+/** Variabilele unei entități, fiecare cu locul unde e declarată și desfăcută dacă e referință. */
+export function stateVariables(src: Inspect, owner: string): DebugVariable[] {
+  return Object.entries(src.stateOf(owner)).map(([name, v]) =>
+    inspectValue(src, name, v, stateDeclaration(src.ws, owner, name)),
+  );
+}
+
+/** Referințele dintr-o declarație (atribute și listă, fără corp): `🔗 [ @MODEL ]`, `value: @X`. */
+function refsOf(node: Node): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown) => {
+    if (isRef(v as KnValue)) out.push((v as { ref: string[] }).ref[0]!);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object")
+      for (const [k, x] of Object.entries(v))
+        if (k !== "span" && k !== "body") walk(x);
+  };
+  if (node.kind === "command") {
+    walk(node.attrs);
+    walk(node.data);
+  } else walk(node);
+  return [...new Set(out)];
+}
+
+/** Fișa unei entități în panou: fiecare declarație cu rândul, statutul și detaliile la deschidere. */
+export function sheetVariables(src: Inspect, cmd: Command): DebugVariable[] {
+  const { ws } = src;
+  return sheetOf(ws, cmd).map((e) => {
+    const location = locationOf(ws, e.node);
+    return {
+      name: `rând ${e.node.span?.line ?? "?"} · ${nodeHead(e.node, 60)}${e.from ? ` ← ${titleOf(e.from)}` : ""}`,
+      value: sheetValue(e),
+      ...(location && { location }),
+      children: () => declarationDetails(src, e, location),
+    };
+  });
+}
+
+function declarationDetails(
+  src: Inspect,
+  e: SheetEntry,
+  location: DebugLocation | undefined,
+): DebugVariable[] {
+  const { ws } = src;
+  const out: DebugVariable[] = [
+    {
+      name: "declarat",
+      value: where(ws, location),
+      ...(location && { location }),
+    },
+  ];
+  if (e.from) {
+    const at = locationOf(ws, e.from);
+    const id = idOf(e.from);
+    out.push({
+      name: "moștenit din",
+      value: `${titleOf(e.from)}${id ? ` (@${id})` : ""} · ${where(ws, at)}`,
+      ...(at && { location: at }),
+      ...(id &&
+        commandOf(ws, id) && { children: () => entityVariables(src, id) }),
+    });
+  }
+  if (e.by) {
+    const at = locationOf(ws, e.by);
+    out.push({
+      name: "înlocuit de",
+      value: `${nodeHead(e.by, 60)} · ${where(ws, at)}`,
+      ...(at && { location: at }),
+    });
+  }
+  const text = printNode(
+    e.node.kind === "command" ? { ...e.node, comments: undefined } : e.node,
+  ).trimEnd();
+  const lines = text.split("\n");
+  out.push({
+    name: "text",
+    value: lines.length > 1 ? `${lines[0]!.trim()} …` : text,
+    ...(lines.length > 1 && {
+      children: lines.map((l, i) => ({ name: String(i + 1), value: l })),
+    }),
+  });
+  for (const id of refsOf(e.node))
+    if (commandOf(ws, id)) out.push(inspectValue(src, `@${id}`, id));
+  const own = e.node.kind === "command" ? idOf(e.node) : undefined;
+  if (own && commandOf(ws, own) && !refsOf(e.node).includes(own))
+    out.push(inspectValue(src, `@${own}`, own));
+  return out;
+}
+
+/** O entitate (sau un agent) desfăcută: unde e, starea ei și fișa, declarație cu declarație. */
+export function entityVariables(src: Inspect, id: string): DebugVariable[] {
+  const { ws } = src;
+  const cmd = commandOf(ws, id);
+  if (!cmd) return [];
+  const at = locationOf(ws, cmd);
+  const out: DebugVariable[] = [
+    {
+      name: "declarat",
+      value: `${nodeHead(cmd, 60)} · ${where(ws, at)}`,
+      ...(at && { location: at }),
+    },
+  ];
+  const state = stateVariables(src, id);
+  if (state.length)
+    out.push({
+      name: "stare",
+      value: `${state.length} variabile`,
+      children: state,
+    });
+  out.push(...sheetVariables(src, cmd));
+  return out;
 }

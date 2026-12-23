@@ -4,6 +4,9 @@
   "private": true,
   "description": "Consola GenesisAI (comanda `genesis`).",
   "type": "module",
+  "exports": {
+    "./repl": "./src/repl.ts"
+  },
   "bin": {
     "genesis": "./src/main.ts"
   },

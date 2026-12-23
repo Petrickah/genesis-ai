@@ -1,10 +1,13 @@
-// Adaptorul de depanare (Debug Adapter Protocol) pentru programele KN. Încarcă workspace-ul și
-// un Runtime în același proces, iar DebugController (core/debug.ts) decide unde se oprește.
-// VS Code îl pornește printr-o sesiune Node (js-debug), ca breakpoint-urile din codul .ts al
-// schemelor să meargă în același proces (vezi extension.ts și docs/kn-dsl.md §7).
+// Adaptorul de depanare (Debug Adapter Protocol) pentru programele KN. Sub el rulează chiar
+// sesiunea consolei (packages/cli/src/repl.ts): Debug Console e terminalul `genesis`, cu
+// aceleași comenzi și aceeași adresare, iar DebugController (core/debug.ts) decide unde se
+// oprește. VS Code îl pornește printr-o sesiune Node (js-debug), ca breakpoint-urile din codul
+// .ts al schemelor să meargă în același proces (vezi debugging.ts și docs/kn-dsl.md §7).
 import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { format } from "node:util";
 import {
+  BreakpointEvent,
   Handles,
   InitializedEvent,
   OutputEvent,
@@ -17,20 +20,20 @@ import {
   DebugSession,
 } from "@vscode/debugadapter";
 import type { DebugProtocol } from "@vscode/debugprotocol";
+import chalk from "chalk";
+import { handle, Session, startSession } from "@genesis/cli/repl";
 import {
   createMatcher,
   createProvider,
   DebugController,
-  loadWorkspace,
+  executableLines,
   MockProvider,
-  Runtime,
   Agent,
   type DebugFrame,
+  type DebugLocation,
   type DebugVariable,
   type Entity,
   type LlmProvider,
-  type RunResult,
-  type Workspace,
 } from "@genesis/core";
 
 /** Ce primește `launch` din configurarea `genesis` (package.json, contributes.debuggers). */
@@ -38,11 +41,11 @@ export interface GenesisLaunchArgs
   extends DebugProtocol.LaunchRequestArguments {
   /** Dosarul workspace-ului (cu index.kn). */
   workspace: string;
-  /** Cui îi vorbește inputul (numele sau @ID); implicit agentul `main`. */
+  /** Agentul activ (numele sau @ID), ca `/agent`; implicit agentul `main`. */
   agent?: string;
-  /** Un program, o scenă sau un agent de rulat cu `input` ca @INPUT (`/run @ID text`). */
+  /** Ținta: un program sau o scenă (`/run @ID input`), ori un agent (îi scrii `input`). */
   run?: string;
-  /** Mesajul de test: cu `run`, e @INPUT-ul lui; fără, e mesajul către agent. */
+  /** Primul rând scris în consolă: un mesaj sau o comandă (`/dry run @ID text`). */
   input?: string;
   stopOnEntry?: boolean;
   /** Chatul (💬): implicit mock, pasul scump. */
@@ -53,18 +56,42 @@ export interface GenesisLaunchArgs
 
 const THREAD = 1;
 const DEFAULT_MODEL = "openai/gpt-6-luna";
+/** Comenzile care doar citesc: merg și cât execuția e oprită. */
+const READ_ONLY = new Set([
+  "help",
+  "explica",
+  "explică",
+  "state",
+  "entries",
+  "glossary",
+  "agents",
+  "habitats",
+  "programe",
+  "journal",
+  "trace",
+  "prompt",
+  "cost",
+  "card",
+  "types",
+  "index",
+]);
+
+type Children = DebugVariable[] | (() => DebugVariable[]);
 
 export class GenesisDebugSession extends DebugSession {
-  private ws: Workspace | undefined;
-  private rt: Runtime | undefined;
+  private session: Session | undefined;
   private readonly dbg = new DebugController();
-  private agent: Agent | undefined;
-  private readonly vars = new Handles<DebugVariable[]>();
+  private readonly vars = new Handles<Children>();
+  private readonly locations = new Handles<DebugLocation>();
   private configured!: () => void;
   private readonly ready = new Promise<void>((r) => (this.configured = r));
-  /** O rulare în curs (un mesaj, un program): alt mesaj așteaptă să se termine. */
-  private busy = false;
+  /** Rândurile din Debug Console, unul după altul. */
+  private queue: Promise<void> = Promise.resolve();
   private readonly exitOnDisconnect: boolean;
+  /** Breakpoint-urile cerute înainte de încărcare: se verifică după (BreakpointEvent). */
+  private readonly early = new Map<string, DebugProtocol.Breakpoint[]>();
+  private nextId = 1;
+  private readonly restore: (() => void)[] = [];
 
   constructor({
     exitOnDisconnect = true,
@@ -75,6 +102,7 @@ export class GenesisDebugSession extends DebugSession {
     this.setDebuggerColumnsStartAt1(true);
     this.dbg.onStop = (_frame, reason) => {
       this.vars.reset();
+      this.locations.reset();
       this.sendEvent(new StoppedEvent(reason, THREAD));
     };
     this.dbg.onLog = (line) => this.print(line, "console");
@@ -82,6 +110,22 @@ export class GenesisDebugSession extends DebugSession {
 
   private print(text: string, category = "stdout"): void {
     this.sendEvent(new OutputEvent(`${text}\n`, category));
+  }
+
+  /** Ce scrie consola (`console.log`) ajunge în Debug Console, cu culori. */
+  private captureConsole(): void {
+    const c = console as unknown as Record<string, (...a: unknown[]) => void>;
+    for (const [name, category] of [
+      ["log", "stdout"],
+      ["info", "stdout"],
+      ["warn", "stderr"],
+      ["error", "stderr"],
+    ] as const) {
+      const original = c[name]!;
+      c[name] = (...a: unknown[]) => this.print(format(...a), category);
+      this.restore.push(() => (c[name] = original));
+    }
+    chalk.level = 1;
   }
 
   protected override initializeRequest(
@@ -127,28 +171,18 @@ export class GenesisDebugSession extends DebugSession {
     const matcher =
       args.matcher === "mock" ? new MockProvider() : createMatcher(real);
     const matchModel = process.env.GENESIS_TRIAGE_MODEL?.trim() || model;
-    this.ws = await loadWorkspace(root, { code: true });
-    for (const p of this.ws.problems) this.print(p, "stderr");
-    this.rt = new Runtime(this.ws, {
-      llm,
-      defaultModel: model,
+    this.captureConsole();
+    const session = await Session.open(root, llm, model, {
       matcher,
       matchModel,
       debug: this.dbg,
     });
-    this.rt.habitat =
-      this.ws.mainHabitats()[0]?.id ??
-      this.ws.habitats.values().next().value?.id;
-    this.dbg.evaluate = (text, frame) => this.rt!.debugEval(text, frame);
-    const agents = [...this.ws.agents.values()];
-    this.agent =
-      (args.agent
-        ? (this.ws.agents.get(args.agent.replace(/^@/, "")) ??
-          this.ws.findAgent(args.agent.replace(/^@/, "")))
-        : undefined) ??
-      this.ws.mainAgents()[0] ??
-      agents.find((a) => a.events(this.ws!).includes("INPUT")) ??
-      agents[0];
+    this.session = session;
+    if (args.agent) {
+      const agent = this.find(args.agent);
+      if (agent instanceof Agent) session.agent = agent;
+    }
+    this.verifyEarly();
     this.print(
       `chat: ${llm.name === "mock" ? "mock" : model} · clasificator ≈: ${matcher.name === "mock" ? "mock" : matchModel}${matcher.name === "mock" && args.matcher !== "mock" ? " (fără cheie: ramurile cu ≈ nu se judecă real)" : ""}`,
       "console",
@@ -156,82 +190,103 @@ export class GenesisDebugSession extends DebugSession {
     this.sendResponse(response);
     await this.ready;
     if (args.stopOnEntry) this.dbg.stopAtNext();
-    await this.exec(() => this.rt!.start());
+    await this.exec(() => startSession(session));
     const input = args.input?.trim() ?? "";
+    let line = input;
     if (args.run) {
       const target = this.find(args.run);
       if (!target) this.print(`nu găsesc ${args.run}`, "stderr");
+      // un agent care răspunde la mesaje: devine agentul activ și îi scrii inputul
       else if (
         target instanceof Agent &&
-        target.events(this.ws).includes("INPUT")
+        target.events(session.ws).includes("INPUT")
       ) {
-        // un agent care răspunde la mesaje: inputul îi e scris lui, ca în consolă
-        // (🔀(on: "INPUT")), și rămâne agentul activ din Debug Console
-        this.agent = target;
+        session.agent = target;
         this.print(`👤 vorbești cu ${target.name}`, "console");
-        if (input) await this.exec(() => this.rt!.input(target, input));
-      } else await this.exec(() => this.rt!.run(target, input));
-    } else if (input) await this.message(input);
-    if (!args.run)
-      this.print(
-        "Breakpoint-urile se ating doar în ce rulează: o scenă sau un program pornește cu «▷ Depanează» de deasupra lui, cu «run» în launch.json sau cu /run @ID aici.",
-        "console",
-      );
+      } else
+        line =
+          `/run @${target instanceof Agent ? target.key : target.id} ${input}`.trim();
+    }
+    if (line) {
+      this.print(`› ${line}`, "console");
+      await this.line(line);
+    }
     this.print(
-      "Gata. Scrie aici un mesaj, /run @ID [text], /agent Nume, /prompt sau = expresie.",
+      "Debug Console e consola genesis: un mesaj, /run @ID [text], /dry …, /agent Nume, /explică @ID; = expresie îți arată o valoare.",
       "console",
     );
   }
 
   /** Un agent sau o intrare, după @ID sau nume. */
   private find(query: string): Agent | Entity | undefined {
-    const ws = this.ws!;
+    const ws = this.session!.ws;
     const id = query.replace(/^@/, "");
-    return (
-      ws.agents.get(id) ??
-      ws.entities.get(id) ??
-      ws.findAgent(query.replace(/^@/, ""))
-    );
+    return ws.agents.get(id) ?? ws.entities.get(id) ?? ws.findAgent(id);
   }
 
-  /** Un mesaj către agent, cu adresare (`Kurt, …`, `@KRK_AGT_KURT …`), ca în consolă. */
-  private async message(text: string): Promise<void> {
-    const to = this.ws!.addressed(text);
-    const agent = to?.agent ?? this.agent;
-    if (!agent) {
-      this.print("niciun agent în workspace", "stderr");
-      return;
-    }
-    await this.exec(() => this.rt!.input(agent, to?.text ?? text));
+  /** Un rând de consolă, ca în terminal; `/exit` încheie depanarea. Rândurile se iau la rând. */
+  private line(text: string): Promise<void> {
+    const run = async () => {
+      const result: { value?: "exit" | void } = {};
+      await this.exec(async () => {
+        result.value = await handle(this.session!, text);
+      });
+      if (result.value === "exit") this.sendEvent(new TerminatedEvent());
+    };
+    this.queue = this.queue.then(run, run);
+    return this.queue;
   }
 
-  private async exec(fn: () => Promise<RunResult>): Promise<void> {
-    this.busy = true;
+  private async exec(fn: () => Promise<unknown>): Promise<void> {
     try {
-      const result = await fn();
-      for (const m of result.messages)
-        this.print(`👤 ${m.from} → ${m.to}: ${m.text}`);
+      await fn();
     } catch (err) {
       this.print(`eroare: ${(err as Error).message}`, "stderr");
-    } finally {
-      this.busy = false;
     }
+  }
+
+  /** Un breakpoint pe o declarație (🧩, 🔑, 📌 de pornire) nu se atinge: îl spun. */
+  private verify(path: string, bps: DebugProtocol.Breakpoint[]): void {
+    const lines = executableLines(this.session!.ws, path);
+    for (const b of bps)
+      if (b.line !== undefined && !lines.has(b.line)) {
+        b.verified = false;
+        b.message =
+          "Declarație: nu se execută, deci nu se oprește aici. O vezi în «Fișa» la o oprire în agent.";
+      } else {
+        b.verified = true;
+        delete b.message;
+      }
+  }
+
+  private verifyEarly(): void {
+    for (const [path, bps] of this.early) {
+      this.verify(path, bps);
+      for (const b of bps) this.sendEvent(new BreakpointEvent("changed", b));
+    }
+    this.early.clear();
   }
 
   protected override setBreakPointsRequest(
     response: DebugProtocol.SetBreakpointsResponse,
     args: DebugProtocol.SetBreakpointsArguments,
   ): void {
-    const path = args.source.path;
+    const path = args.source.path ? resolve(args.source.path) : undefined;
     const bps = (args.breakpoints ?? []).map((b) => ({
       line: b.line,
       ...(b.condition && { condition: b.condition }),
       ...(b.logMessage !== undefined && { logMessage: b.logMessage }),
     }));
-    if (path) this.dbg.breakpoints.set(resolve(path), bps);
-    response.body = {
-      breakpoints: bps.map((b) => ({ verified: true, line: b.line })),
-    };
+    if (path) this.dbg.breakpoints.set(path, bps);
+    const out: DebugProtocol.Breakpoint[] = bps.map((b) => ({
+      id: this.nextId++,
+      verified: true,
+      line: b.line,
+      ...(path && { source: { path } }),
+    }));
+    if (path && this.session) this.verify(path, out);
+    else if (path) this.early.set(path, out);
+    response.body = { breakpoints: out };
     this.sendResponse(response);
   }
 
@@ -272,7 +327,7 @@ export class GenesisDebugSession extends DebugSession {
     args: DebugProtocol.ScopesArguments,
   ): void {
     const frame = this.frame(args.frameId);
-    const scopes = frame && this.rt ? this.rt.debugScopes(frame) : [];
+    const scopes = frame ? frame.runtime.debugScopes(frame) : [];
     response.body = {
       scopes: scopes.map(
         (s) => new Scope(s.name, this.vars.create(s.variables), false),
@@ -281,19 +336,49 @@ export class GenesisDebugSession extends DebugSession {
     this.sendResponse(response);
   }
 
+  /** O variabilă pentru VS Code: copiii se cer la deschidere, locul e „Go to declaration”. */
+  private variable(v: DebugVariable): DebugProtocol.Variable {
+    const children =
+      typeof v.children === "function" || v.children?.length
+        ? this.vars.create(v.children!)
+        : 0;
+    return {
+      name: v.name,
+      value: v.value,
+      variablesReference: children,
+      ...(v.location && {
+        declarationLocationReference: this.locations.create(v.location),
+      }),
+    };
+  }
+
   protected override variablesRequest(
     response: DebugProtocol.VariablesResponse,
     args: DebugProtocol.VariablesArguments,
   ): void {
-    const list = this.vars.get(args.variablesReference) ?? [];
+    const found = this.vars.get(args.variablesReference);
+    const list = typeof found === "function" ? found() : (found ?? []);
+    response.body = { variables: list.map((v) => this.variable(v)) };
+    this.sendResponse(response);
+  }
+
+  /** `locations` (DAP 1.68): unde e declarată o variabilă. */
+  protected override customRequest(
+    command: string,
+    response: DebugProtocol.Response,
+    args: { locationReference?: number },
+  ): void {
+    const loc =
+      command === "locations" && args.locationReference !== undefined
+        ? this.locations.get(args.locationReference)
+        : undefined;
+    if (!loc) {
+      this.sendErrorResponse(response, 2, `necunoscut: ${command}`);
+      return;
+    }
     response.body = {
-      variables: list.map((v) => ({
-        name: v.name,
-        value: v.value,
-        variablesReference: v.children?.length
-          ? this.vars.create(v.children)
-          : 0,
-      })),
+      source: new Source(basename(loc.file), loc.file),
+      line: loc.line,
     };
     this.sendResponse(response);
   }
@@ -334,59 +419,57 @@ export class GenesisDebugSession extends DebugSession {
     args: DebugProtocol.EvaluateArguments,
   ): Promise<void> {
     const text = args.expression.trim();
-    const reply = (result: string) => {
-      response.body = { result, variablesReference: 0 };
+    const reply = (result: string, v?: DebugVariable) => {
+      const shown = v ? this.variable(v) : undefined;
+      response.body = {
+        result: shown?.value ?? result,
+        variablesReference: shown?.variablesReference ?? 0,
+      };
       this.sendResponse(response);
     };
+    // o expresie KN la locul oprit; o referință se desface în entitatea ei
     const evaluate = async (expr: string) => {
       const frame = this.frame(args.frameId);
       if (!frame || !this.dbg.current)
-        return "expresiile se evaluează doar cât execuția e oprită";
+        return reply("expresiile se evaluează doar cât execuția e oprită");
       try {
-        const v = await this.rt!.debugEval(expr, frame);
-        return v === undefined ? "—" : JSON.stringify(v);
+        const v = await frame.runtime.debugEval(expr, frame);
+        reply("", frame.runtime.debugInspect(expr, v));
       } catch (err) {
-        return `eroare: ${(err as Error).message}`;
+        reply(`eroare: ${(err as Error).message}`);
       }
     };
-    if (args.context !== "repl") return reply(await evaluate(text));
-    if (text.startsWith("=")) return reply(await evaluate(text.slice(1)));
-    if (text === "/prompt") {
-      const frame = this.frame(args.frameId);
-      const prompt = (frame && this.rt ? this.rt.debugScopes(frame) : []).find(
-        (s) => s.name === "Prompt" || s.name === "Ultimul prompt",
-      );
+    if (args.context !== "repl") return evaluate(text);
+    if (text.startsWith("=")) return evaluate(text.slice(1));
+    const frame = this.dbg.current && this.frame(args.frameId);
+    if (text === "/prompt" && frame) {
+      const prompt = frame.runtime
+        .debugScopes(frame)
+        .find((s) => s.name === "Prompt" || s.name === "Ultimul prompt");
       return reply(
         prompt
           ? prompt.variables.map((v) => `── ${v.name}\n${v.value}`).join("\n")
           : "niciun prompt încă (oprește-te pe un 💬 cu step into)",
       );
     }
-    if (this.busy)
+    if (!this.session) return reply("sesiunea nu a pornit");
+    // oprit pe un breakpoint: doar comenzile care citesc (altfel ar porni o rulare în rulare)
+    const command = /^\/(\S+)/u.exec(text)?.[1];
+    const readOnly = command !== undefined && READ_ONLY.has(command);
+    if (this.dbg.current && !readOnly)
       return reply(
-        "o rulare e în curs: continuă (F5) până se termină, apoi scrie",
+        "o rulare e în curs: continuă (F5) până se termină; între timp merg = expresie, /prompt, /explică, /state, /trace",
       );
-    const agent = /^\/agent\s+(.+)$/u.exec(text);
-    if (agent) {
-      const found = this.ws?.findAgent(agent[1]!.replace(/^@/, ""));
-      if (found) this.agent = found;
-      return reply(
-        found ? `vorbești cu ${found.name}` : `nu găsesc ${agent[1]}`,
-      );
-    }
-    const run = /^\/run\s+(@\S+)\s*([\s\S]*)$/u.exec(text);
     reply("");
-    if (run) {
-      const target = this.find(run[1]!);
-      if (!target) this.print(`nu găsesc ${run[1]}`, "stderr");
-      else await this.exec(() => this.rt!.run(target, run[2] ?? ""));
-    } else await this.message(text);
+    if (this.dbg.current) await handle(this.session, text);
+    else await this.line(text);
   }
 
   protected override disconnectRequest(
     response: DebugProtocol.DisconnectResponse,
   ): void {
     this.dbg.detach();
+    for (const r of this.restore.splice(0)) r();
     this.sendResponse(response);
     this.sendEvent(new TerminatedEvent());
     if (this.exitOnDisconnect) setTimeout(() => process.exit(0), 50);
