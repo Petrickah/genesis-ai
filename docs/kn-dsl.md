@@ -2450,6 +2450,34 @@ calculează în KN și în `.ts`, cu seed. GM-ul primește rezultatele ca fapte 
 }
 ```
 
+Un zar cu nume devine o funcție în expresii: `d20("atac")` aruncă și întoarce totalul, iar
+ultimul argument, opțional, e eticheta din trace și din fapte. Parametrii `📥` ai zarului vin
+înaintea etichetei, în ordine, și intră în notație cu `{nume}`. O verificare „atribut +
+abilitate + 1d10 contra DV” se scrie așa:
+
+```kn
+🧱(dice: "check", roll: "1d10+{stat}+{skill}") {
+    📥(param: "stat", type: "number")
+    📥(param: "skill", type: "number")
+    🎯(on: 10, then: "+1d10", label: "critic")
+    🎯(on: 1, then: "-1d10", label: "eșec critic")
+}
+```
+
+```kn
+📌(set: "REZULTAT", value: check(@PLAYER::@TECH, @PLAYER::@ELECTRONICS, "spargere"))
+🔀 {
+    ⚓️(condition: @SELF::@REZULTAT >= @SELF::@DV) { … }
+    ⚓️ { … }
+}
+```
+
+Aruncă întâi, într-un `📌`, apoi compară. Așa rezultatul ajunge în fapte („🎲 spargere:
+1d10+6+4: 7 = 17”), iar zarul se aruncă o singură dată. O condiție se poate evalua de mai
+multe ori, iar un zar scris în ea ar arunca la fiecare evaluare. Regulile `🎯` se uită la
+primul grup de zaruri (`1d10`), nu la total. Când atributul și abilitatea vin direct de pe
+fișă, ajunge o adunare; o funcție `.ts` (ca `modificator`) e pentru un calcul.
+
 Un sistem cu alt zar (2d6, un pool de d10) schimbă doar `roll:` și regulile `🎯`. Ce nu se poate
 scrie declarativ (o abilitate cu cooldown, un calcul) merge în `reguli.ts` (§5, „Cod din
 workspace”).
@@ -2504,7 +2532,68 @@ corpul `📄`-ului, care rulează singură când condiția devine adevărată:
 Un NPC-agent (Cyclops în exemplu) ascultă `REPLY` și intervine doar când o condiție pe stare e
 adevărată.
 
-### Pasul 5. Verifică și joacă
+### Pasul 5. O misiune: stări și tranziții
+
+O misiune scrisă ca diagramă de stări (un FSM: „din Downtime, la indiciu, mergi la bar”) se
+scrie cu piese pe care le ai deja:
+
+| FSM | KN |
+| --- | --- |
+| o stare | un `📄`: textul scenei, NPC-ii ei, `🔗(type: "Next")` spre stările următoare |
+| starea activă | o variabilă a GM-ului: `📌(set: "ACTIVE_MISSION", value: @STARE)` |
+| o tranziție | `🔀(on: "EVENIMENT")` cu o condiție pe starea de plecare |
+| acțiunea la intrare | `➡️ @STARE`: pașii `➡️` ai scenei rulează o dată, la tranziție, cu vocea GM-ului |
+| ce știe GM-ul cât stă în stare | `RECALL` pe variabilă: aduce starea activă întreagă |
+
+```kn
+📄(paper: "Downtime", id: @MSN_DOWNTIME) {
+    📝[ "Echipa se odihnește. Un fixer sună cu un pont." ]
+    🔗(type: "Next") [ @MSN_BAR ]
+}
+📄(paper: "La bar", id: @MSN_BAR) {
+    📝[ "Barul e plin; o bandă rivală așteaptă la masa din colț." ]
+    🔗(type: "Next") [ @MSN_DOWNTIME ]
+    # la intrare: cine cheamă scena (GM-ul) descrie locul
+    ➡️ 🧬(op: "RECALL", target: @MSN_BAR)
+    ➡️ 💬(to: @USER) { 📝[ "Descrie intrarea echipei în bar." ] }
+}
+👤(agent: "GM", id: @GM) {
+    📌(set: "ACTIVE_MISSION", value: @MSN_DOWNTIME)
+    # tranziția: Downtime --FOLLOW_CLUE--> La bar
+    🔀(on: "FOLLOW_CLUE") {
+        ⚓️(condition: @SELF::@ACTIVE_MISSION == @MSN_DOWNTIME) {
+            📌(set: "ACTIVE_MISSION", value: @MSN_BAR)
+            ➡️ @MSN_BAR
+        }
+    }
+    🔀(on: "INPUT") {
+        ⚓️(condition: @SELF::@ACTIVE_MISSION == @MSN_DOWNTIME and @INPUT ≈ "urmăm indiciul") {
+            📡(event: "FOLLOW_CLUE")
+        }
+        ⚓️ {
+            🧬(op: "RECALL", target: @GM::@ACTIVE_MISSION)
+            💬(to: @USER)
+        }
+    }
+}
+```
+
+- **Evenimentul singur nu e tranziția.** Tranziția e perechea „stare de plecare +
+  eveniment”: condiția pe `ACTIVE_MISSION` face ca `FOLLOW_CLUE` să nu mai mute nimic după ce
+  ești la bar.
+- **Evenimentul îl emite harness-ul, nu LLM-ul.** O ramură `🔀(on: "INPUT")` recunoaște
+  intenția jucătorului și emite `📡`; LLM-ul doar povestește ce s-a schimbat.
+- **`RECALL @GM::@ACTIVE_MISSION`** aduce textul stării active și legăturile ei („Legătură
+  (Next): Downtime”): GM-ul știe unde e echipa și ce poate urma.
+- **NPC-ii reacționează doar în starea lor**: pune aceeași condiție pe reacțiile lor
+  (`@GM::@ACTIVE_MISSION == @MSN_BAR`). Altfel, un `⚓️(event:)` ascultă în orice stare.
+- **Multe tranziții:** scrie-le ca rânduri într-un tabel `🗂️` (`🔹(key: …, from: @…, event:
+  "…", to: @…)`) și aplică-le cu un singur fragment, în loc de câte o `⚓️` pentru fiecare.
+
+`/trace` arată drumul: `📡 FOLLOW_CLUE`, ramura aleasă, `📌 GM::ACTIVE_MISSION = "MSN_BAR"` și
+`în context: @MSN_BAR (din @GM::@ACTIVE_MISSION)`.
+
+### Pasul 6. Verifică și joacă
 
 `genesis check docs/ttrpg` verifică schemele, tipurile, apelurile și exporturile din `.ts`.
 `/dry Danger Room, atac` arată ramura și aruncările fără să le consume. Un test cu seed fix (vezi
