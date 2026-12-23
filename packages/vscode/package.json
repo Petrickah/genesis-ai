@@ -162,6 +162,10 @@
                 "description": "Clasificatorul ≈: live (implicit, ieftin) ca ramurile să se aleagă ca în realitate, sau mock.",
                 "default": "live"
               },
+              "envFile": {
+                "type": "string",
+                "description": "Un .env în plus (relativ la workspace), citit după .env-ul workspace-ului: cheile lui le suprascriu. Chatul rămâne pe mock fără \"llm\": \"live\"."
+              },
               "typescript": {
                 "type": "boolean",
                 "description": "Pornește adaptorul sub debugger-ul Node, ca breakpoint-urile din codul .ts să meargă.",

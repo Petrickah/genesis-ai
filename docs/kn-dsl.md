@@ -2115,6 +2115,7 @@ Dacă vrei unul, configurarea `genesis` primește:
 | `agent` | agentul activ la pornire, ca `/agent` (implicit agentul `main`) |
 | `llm` | chatul `💬`: `mock` (implicit, fără cost) sau `live` |
 | `matcher` | clasificatorul `≈`: `live` (implicit, ieftin), ca ramurile să se aleagă ca în realitate, sau `mock` |
+| `envFile` | un `.env` în plus (relativ la workspace), citit după `.env`-ul workspace-ului: cheile lui le suprascriu. Chatul rămâne pe mock fără `"llm": "live"` |
 | `stopOnEntry` | oprește la primul pas |
 | `typescript` | `true` (implicit): breakpoint-urile din codul `.ts` al schemelor merg în același proces |
 

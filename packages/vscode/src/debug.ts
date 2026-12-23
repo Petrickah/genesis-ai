@@ -3,9 +3,9 @@
 // aceleași comenzi și aceeași adresare, iar DebugController (core/debug.ts) decide unde se
 // oprește. VS Code îl pornește printr-o sesiune Node (js-debug), ca breakpoint-urile din codul
 // .ts al schemelor să meargă în același proces (vezi debugging.ts și docs/kn-dsl.md §7).
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { format } from "node:util";
+import { format, parseEnv } from "node:util";
 import {
   BreakpointEvent,
   Handles,
@@ -52,6 +52,8 @@ export interface GenesisLaunchArgs
   llm?: "mock" | "live";
   /** Clasificatorul ≈: implicit live (ieftin), ca ramurile să se aleagă ca în realitate. */
   matcher?: "mock" | "live";
+  /** Un .env în plus (relativ la workspace), citit după al workspace-ului: îi suprascrie cheile. */
+  envFile?: string;
 }
 
 const THREAD = 1;
@@ -165,6 +167,16 @@ export class GenesisDebugSession extends DebugSession {
     // ca în consolă: .env-ul workspace-ului (cheile nu se afișează niciodată)
     const env = join(root, ".env");
     if (existsSync(env)) process.loadEnvFile(env);
+    if (args.envFile) {
+      const extra = resolve(root, args.envFile);
+      if (!existsSync(extra)) {
+        this.sendErrorResponse(response, 1, `envFile nu există: ${extra}`);
+        return;
+      }
+      // suprascrie: ce scrie aici câștigă față de .env-ul workspace-ului și de mediu
+      Object.assign(process.env, parseEnv(readFileSync(extra, "utf8")));
+      this.print(`env: ${extra}`, "console");
+    }
     const model = process.env.GENESIS_MODEL?.trim() || DEFAULT_MODEL;
     const real = createProvider();
     const llm: LlmProvider = args.llm === "live" ? real : new MockProvider();
@@ -346,9 +358,11 @@ export class GenesisDebugSession extends DebugSession {
       name: v.name,
       value: v.value,
       variablesReference: children,
-      ...(v.location && {
-        declarationLocationReference: this.locations.create(v.location),
-      }),
+      ...(v.location &&
+        ((ref) => ({
+          declarationLocationReference: ref,
+          valueLocationReference: ref,
+        }))(this.locations.create(v.location))),
     };
   }
 

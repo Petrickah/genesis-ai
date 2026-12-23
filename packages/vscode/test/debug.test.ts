@@ -263,6 +263,35 @@ describe("adaptorul de depanare (DAP)", () => {
 });
 
 describe("adaptorul: ținte și breakpoints", () => {
+  it("envFile suprascrie .env-ul workspace-ului; unul lipsă e o eroare", async () => {
+    const dir = workspace();
+    writeFileSync(join(dir, ".env"), "GENESIS_TEST_DEBUG_ENV=workspace\n");
+    writeFileSync(join(dir, "live.env"), "GENESIS_TEST_DEBUG_ENV=live\n");
+    try {
+      const c = client();
+      await c.send("initialize", { adapterID: "genesis" });
+      const launch = c.send("launch", {
+        workspace: dir,
+        envFile: "live.env",
+        matcher: "mock",
+      });
+      await c.send("configurationDone");
+      assert.equal((await launch).success, true);
+      assert.equal(process.env.GENESIS_TEST_DEBUG_ENV, "live");
+      await c.send("disconnect");
+      const d = client();
+      await d.send("initialize", { adapterID: "genesis" });
+      const missing = await d.send("launch", {
+        workspace: dir,
+        envFile: "nu-exista.env",
+      });
+      assert.equal(missing.success, false);
+      await d.send("disconnect");
+    } finally {
+      delete process.env.GENESIS_TEST_DEBUG_ENV;
+    }
+  });
+
   it("un breakpoint pe o declarație e neverificat; unul pe un pas, verificat", async () => {
     const dir = workspace();
     const c = client();
