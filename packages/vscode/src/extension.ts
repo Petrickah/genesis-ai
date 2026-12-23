@@ -4,6 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { window, workspace, type ExtensionContext } from "vscode";
+import { registerDebugging } from "./debugging.ts";
 import {
   LanguageClient,
   TransportKind,
@@ -46,6 +47,11 @@ export async function activate(context: ExtensionContext): Promise<void> {
     initializationOptions: { trusted: workspace.isTrusted },
   };
   client = new LanguageClient("kn", "KN-DSL", server, options);
+  registerDebugging(
+    context,
+    () => client,
+    () => runtime,
+  );
   await client.start();
   context.subscriptions.push(
     workspace.onDidGrantWorkspaceTrust(() => void client?.restart()),

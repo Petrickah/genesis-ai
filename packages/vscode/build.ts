@@ -15,6 +15,7 @@ await build({
   entryPoints: {
     extension: here("src/extension.ts"),
     server: here("src/server.ts"),
+    debug: here("src/debug-main.ts"),
   },
   outdir: here("dist"),
   outExtension: { ".js": ".cjs" },

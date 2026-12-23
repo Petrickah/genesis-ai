@@ -19,7 +19,12 @@
     "Linters"
   ],
   "main": "./dist/extension.cjs",
-  "activationEvents": [],
+  "activationEvents": [
+    "onDebugResolve:genesis",
+    "onDebugDynamicConfigurations:genesis",
+    "onCommand:genesis.debug",
+    "onCommand:genesis.askInput"
+  ],
   "contributes": {
     "languages": [
       {
@@ -72,6 +77,136 @@
           ]
         }
       }
+    ],
+    "breakpoints": [
+      {
+        "language": "kn"
+      }
+    ],
+    "commands": [
+      {
+        "command": "genesis.debug",
+        "title": "Depanează…",
+        "category": "Genesis",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "genesis.askInput",
+        "title": "Inputul de test",
+        "category": "Genesis"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "genesis.askInput",
+          "when": "false"
+        }
+      ],
+      "editor/title/run": [
+        {
+          "command": "genesis.debug",
+          "when": "resourceLangId == kn"
+        }
+      ]
+    },
+    "debuggers": [
+      {
+        "type": "genesis",
+        "label": "Genesis KN",
+        "languages": [
+          "kn"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "workspace"
+            ],
+            "properties": {
+              "workspace": {
+                "type": "string",
+                "description": "Dosarul workspace-ului (cu index.kn).",
+                "default": "${workspaceFolder}"
+              },
+              "run": {
+                "type": "string",
+                "description": "Un program, o scenă sau un agent de rulat (@ID), cu «input» ca @INPUT: ca /run @ID text."
+              },
+              "input": {
+                "type": "string",
+                "description": "Mesajul de test. Cu «run»: @INPUT-ul lui; fără: mesajul către agent. ${command:genesis.askInput} îl cere la pornire.",
+                "default": "${command:genesis.askInput}"
+              },
+              "agent": {
+                "type": "string",
+                "description": "Cui îi vorbesc mesajele (numele sau @ID); implicit agentul main."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Oprește la primul pas.",
+                "default": false
+              },
+              "llm": {
+                "type": "string",
+                "enum": [
+                  "mock",
+                  "live"
+                ],
+                "description": "Chatul (💬): mock (implicit, fără cost) sau modelul real.",
+                "default": "mock"
+              },
+              "matcher": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "mock"
+                ],
+                "description": "Clasificatorul ≈: live (implicit, ieftin) ca ramurile să se aleagă ca în realitate, sau mock.",
+                "default": "live"
+              },
+              "typescript": {
+                "type": "boolean",
+                "description": "Pornește adaptorul sub debugger-ul Node, ca breakpoint-urile din codul .ts să meargă.",
+                "default": true
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "genesis",
+            "request": "launch",
+            "name": "Genesis: depanează",
+            "workspace": "${workspaceFolder}",
+            "input": "${command:genesis.askInput}"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Genesis: un mesaj",
+            "description": "Un mesaj de test către agentul principal",
+            "body": {
+              "type": "genesis",
+              "request": "launch",
+              "name": "Genesis: mesaj",
+              "workspace": "^\"\\${workspaceFolder}\"",
+              "input": "^\"\\${command:genesis.askInput}\""
+            }
+          },
+          {
+            "label": "Genesis: un program",
+            "description": "/run @ID cu un input de test",
+            "body": {
+              "type": "genesis",
+              "request": "launch",
+              "name": "Genesis: program",
+              "workspace": "^\"\\${workspaceFolder}\"",
+              "run": "@",
+              "input": "^\"\\${command:genesis.askInput}\""
+            }
+          }
+        ]
+      }
     ]
   },
   "scripts": {
@@ -81,6 +216,8 @@
   "dependencies": {
     "@genesis/core": "workspace:*",
     "@genesis/kn-dsl": "workspace:*",
+    "@vscode/debugadapter": "^1.68.0",
+    "@vscode/debugprotocol": "^1.68.0",
     "vscode-languageclient": "^12.0.0",
     "vscode-languageserver": "^11.0.2",
     "vscode-languageserver-textdocument": "^1.0.16"

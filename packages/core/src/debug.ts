@@ -280,6 +280,18 @@ export class DebugController implements DebugHooks {
     this.go({ kind: "out", depth: this.current?.depth ?? 0 });
   }
 
+  /** Oprește la primul loc care urmează (stopOnEntry). */
+  stopAtNext(): void {
+    this.entry = true;
+  }
+
+  /** Debugger-ul pleacă: fără breakpoints, execuția oprită merge mai departe. */
+  detach(): void {
+    this.breakpoints.clear();
+    this.entry = false;
+    this.go({ kind: "run" });
+  }
+
   /** Oprește la următorul loc (butonul Pause). */
   requestPause(): void {
     if (!this.current) this.mode = { kind: "pause" };

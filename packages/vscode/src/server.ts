@@ -22,6 +22,7 @@ import { canRunTypeScript, loadWorkspace, type Workspace } from "@genesis/core";
 import {
   codeDefinition,
   complete,
+  debugTargets,
   definition,
   linkDefinition,
   diagnostics,
@@ -146,6 +147,7 @@ connection.onInitialize(({ initializationOptions }) => {
       referencesProvider: true,
       documentSymbolProvider: true,
       codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
+      codeLensProvider: { resolveProvider: false },
       signatureHelpProvider: { triggerCharacters: ["(", ","] },
       semanticTokensProvider: {
         legend: { tokenTypes: [...TOKEN_TYPES], tokenModifiers: [] },
@@ -314,6 +316,34 @@ connection.onDocumentSymbol(async ({ textDocument }) => {
     };
   };
   return symbols(ws, pathOf(textDocument.uri), text).map(toLsp);
+});
+
+// „▷ Depanează” deasupra fiecărui agent și program din fișier (extensia pornește sesiunea)
+connection.onCodeLens(async ({ textDocument }) => {
+  const ws = await workspaceOf(textDocument.uri);
+  if (!ws) return [];
+  return debugTargets(ws, pathOf(textDocument.uri)).map((t) => ({
+    range: {
+      start: { line: t.line, character: 0 },
+      end: { line: t.line, character: 0 },
+    },
+    command: {
+      title: "▷ Depanează",
+      command: "genesis.debug",
+      arguments: [{ target: `@${t.id}`, workspace: ws.root }],
+    },
+  }));
+});
+
+// lista țintelor, pentru comanda „Genesis: Depanează…”
+connection.onRequest("genesis/targets", async ({ uri }: { uri: string }) => {
+  const ws = await workspaceOf(uri);
+  return ws
+    ? {
+        workspace: ws.root,
+        targets: debugTargets(ws).map((t) => ({ id: t.id, label: t.label })),
+      }
+    : undefined;
 });
 
 // sugestiile cu reparație: aliasul românesc → numele limbajului; ce lipsește → adăugat

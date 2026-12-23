@@ -2099,6 +2099,65 @@ ideea de „cod TypeScript interpretabil la execuție” **fără** ca KN să de
 TypeScript. Un superset ar însemna să parsăm tot TypeScript-ul, ceea ce e enorm, iar fișierele
 `.kn` ar deveni greu de citit. Așa, KN descrie structura și deciziile, iar TypeScript face calculul.
 
+### Depanare în VS Code
+
+Extensia (`packages/vscode`) are un debugger pentru programele KN. Pui un breakpoint pe un rând
+`.kn` și apeși F5, sau dai click pe **▷ Depanează** deasupra unui agent ori a unui program. Ca la
+`/dry run @ID text`, pornirea îți cere un **input de test**: ultimul e completat deja, iar cele
+recente sunt în listă. Cu Enter pe gol, pornești fără input. Un `launch.json` nu e necesar.
+Dacă vrei unul, configurarea `genesis` primește:
+
+| Cheie | Ce face |
+| ----- | ------- |
+| `workspace` | dosarul cu `index.kn` (implicit, cel al fișierului deschis) |
+| `run` | un program, o scenă sau un agent (`@ID`) rulat cu `input` ca `@INPUT`, ca `/run @ID text` |
+| `input` | fără `run`, mesajul către agent; `${command:genesis.askInput}` îl cere la pornire |
+| `agent` | cui îi vorbesc mesajele (implicit agentul `main`) |
+| `llm` | chatul `💬`: `mock` (implicit, fără cost) sau `live` |
+| `matcher` | clasificatorul `≈`: `live` (implicit, ieftin), ca ramurile să se aleagă ca în realitate, sau `mock` |
+| `stopOnEntry` | oprește la primul pas |
+| `typescript` | `true` (implicit): breakpoint-urile din codul `.ts` al schemelor merg în același proces |
+
+Clasificatorul folosește aceleași setări ca la consolă (`GENESIS_TRIAGE_DECISIONS`,
+`GENESIS_TRIAGE_URL`, `GENESIS_TRIAGE_MODEL`, din `.env`-ul workspace-ului). La pornire,
+Debug Console spune ce rulează: „chat: mock · clasificator ≈: …”.
+
+**Unde se oprește.** Înaintea fiecărui pas, pe ramura aleasă de un `🔀` (după ce condiția s-a
+evaluat), pe o regulă `⚓️` care se declanșează și pe promptul unui `💬`, chiar înainte să plece
+la LLM. Un breakpoint condițional primește o expresie KN (`@SELF::@HP < 10`), iar un logpoint
+primește un text cu expresii între acolade (`HP: {@SELF::@HP}`).
+
+| Buton | În arbore |
+| ----- | --------- |
+| Step over | următorul pas de pe același nivel: un fragment chemat, o ramură sau un `🔁` rulează întregi |
+| Step into | intră în fragmentul chemat, în ramura aleasă și în promptul unui `💬` |
+| Step out | iese din fragment sau din ramură, la pasul de după |
+
+Stiva arată drumul prin arbore: `➡️ @FRAGMENT › 🔀 ramura 2/3 › 📌(set: "ATAC", …)`.
+
+**Variabilele.**
+- **Stare:** `📌` ale entității și ale agentului (`@SELF`).
+- **`@ARGS`** și **`@EVENT`**.
+- **Rulare:** `@INPUT`, `@TURN`.
+- **Fișa:** fiecare declarație a agentului, cu ce face în prompt. Fie intră, cu textul exact, fie e înlocuită de rândul N, ascunsă (`prompt: false`), doar regulă, variabilă, sau pas din model care nu se moștenește.
+- **Context:** ce au adus `RECALL`-urile până acum.
+- **Prompt:** la oprirea pe promptul unui `💬`, mesajele exacte care pleacă la LLM. După pas, ultimul prompt și răspunsul.
+- **Workspace:** toate variabilele.
+
+Watch acceptă expresii KN.
+
+**Debug Console.**
+- Ce scrii e un mesaj către agent, cu adresare ca în consolă.
+- `/run @ID text` rulează un program.
+- `/agent Nume` alege cui îi vorbești.
+- `/prompt` afișează promptul întreg.
+- `= expresie` evaluează o expresie KN acolo unde e oprită execuția.
+
+**Codul `.ts`.** Un breakpoint în fișierul `.ts` al unei scheme (`reguli.ts`) se oprește când
+un pas KN îl cheamă. Cu step over pe un pas cu `modificator(…)`, te trezești în `modificator`.
+Apar două sesiuni în Call Stack: „Genesis” (KN) și „Genesis · TypeScript” (Node). Cât timp
+execuția e oprită în `.ts`, sesiunea KN așteaptă: tot procesul stă, și reia când continui.
+
 ## 8. Simboluri rezervate
 
 | Simbol     | Sens                                          |

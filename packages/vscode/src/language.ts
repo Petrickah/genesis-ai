@@ -1424,3 +1424,42 @@ export function semanticTokens(ws: Workspace, text: string): SemanticToken[] {
   });
   return out;
 }
+
+// ── Depanare: ce se poate porni ────────────────────────────────────────
+
+/** O țintă pentru „▷ Depanează”: un agent sau o intrare cu pași (un program, o scenă). */
+export interface DebugTarget {
+  id: string;
+  label: string;
+  file: string;
+  /** Rândul (de la 0) pe care stă comanda. */
+  line: number;
+}
+
+/**
+ * Ce se poate depana: agenții (nu modelele) și intrările cu pași `➡️` (ca la `/programe`).
+ * Cu `file`, doar cele scrise în fișierul acela (pentru CodeLens).
+ */
+export function debugTargets(ws: Workspace, file?: string): DebugTarget[] {
+  const out: DebugTarget[] = [];
+  const seen = new Set<Command>();
+  for (const entity of ws.entities.values()) {
+    const cmd = entity.cmd;
+    if (seen.has(cmd) || isTemplate(cmd)) continue;
+    seen.add(cmd);
+    if (file !== undefined && ws.fileOf(cmd) !== file) continue;
+    const agent = ws.agentOf(cmd);
+    const steps = agent
+      ? agent.steps(ws).length > 0 || agent.rules(ws).length > 0
+      : attrText(cmd, "file") === undefined &&
+        ws.children(cmd).some((n) => n.kind === "call" || n.step);
+    if (!steps) continue;
+    out.push({
+      id: entity.id,
+      label: `${displayEmoji(cmd.emoji)} ${titleOf(cmd)} · @${entity.id}`,
+      file: ws.fileOf(cmd),
+      line: Math.max(0, (cmd.span?.line ?? 1) - 1),
+    });
+  }
+  return out;
+}
