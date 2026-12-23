@@ -429,7 +429,8 @@ const IDENTITY: Record<string, Template> = {
   [E.op]: () => null,
 };
 
-function identityLine(cmd: Command, ws: Workspace): string | null {
+/** Rândul cu care intră o declarație în fișa din prompt, sau `null` dacă nu intră. */
+export function identityLine(cmd: Command, ws: Workspace): string | null {
   // prompt: false: date de execuție (rutare, reguli), nu cunoaștere pentru agent
   if (isRule(cmd) || isHidden(cmd) || ws.language.facet(cmd.emoji)?.hidden)
     return null;

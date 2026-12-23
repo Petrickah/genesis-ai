@@ -373,7 +373,7 @@ export class Workspace {
   glossary = new Glossary([]);
 
   private readonly imports = new WeakMap<Command, Node[]>();
-  private readonly files = new WeakMap<Command, string>();
+  private readonly files = new WeakMap<Node, string>();
   private readonly contents = new WeakMap<Command, Content>();
   /** Secțiunile luate din fiecare .md: intrarea legată de tot fișierul nu le mai repetă. */
   private readonly claimed = new Map<
@@ -1178,9 +1178,9 @@ export class Workspace {
     return imported ? [...(cmd.body ?? []), ...imported] : (cmd.body ?? []);
   }
 
-  /** Fișierul .kn în care e scrisă o comandă. */
-  fileOf(cmd: Command): string {
-    return this.files.get(cmd) ?? join(this.root, INDEX_FILE);
+  /** Fișierul .kn în care e scrisă o comandă (sau un apel `➡️ @F`). */
+  fileOf(node: Node): string {
+    return this.files.get(node) ?? join(this.root, INDEX_FILE);
   }
 
   agentOf(cmd: Command): Agent | undefined {
@@ -2034,6 +2034,8 @@ export class Workspace {
     /** Fișierul .md al celui mai apropiat bloc-părinte: `file: "#Titlu"` caută în el. */
     md?: string,
   ): Promise<void> {
+    for (const node of nodes)
+      if (node.kind === "call") this.files.set(node, file);
     for (const cmd of commandsOf(nodes)) {
       this.files.set(cmd, file);
       const link = attrText(cmd, "file");
@@ -2474,6 +2476,7 @@ export class Workspace {
           target: isRef(target) ? target : node.target,
         };
         if (node.args) copy.args = attrs(node.args);
+        this.files.set(copy, this.fileOf(node));
         return copy;
       }
       const copy: Command = { ...node };

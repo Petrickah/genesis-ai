@@ -188,6 +188,7 @@ export {
 export * from "./merge.ts";
 export * from "./memory.ts";
 export * from "./semantic.ts";
+export * from "./debug.ts";
 export {
   commonTagsOf,
   houseOf,

@@ -1,0 +1,287 @@
+// Depanarea: ce vede debugger-ul din VS Code (packages/vscode/src/debug.ts) când oprește
+// execuția. Runtime-ul cheamă `pause` înaintea fiecărui pas, la ramura aleasă de un `🔀`,
+// la o regulă care se declanșează și chiar înainte să trimită un prompt la LLM.
+import { getAttr, isRef, type Command, type Node } from "@genesis/kn-dsl";
+import { isRule } from "./agent.ts";
+import { isHidden, lineageOf } from "./inherit.ts";
+import type { ChatMessage } from "./llm.ts";
+import { identityLine } from "./prompt.ts";
+import { attrText, E, titleOf, type Workspace } from "./workspace.ts";
+
+/** Unde s-a oprit: un pas, ramura aleasă de `🔀`, o regulă `⚓️`, sau un prompt gata de trimis. */
+export type PauseKind = "step" | "branch" | "rule" | "prompt";
+
+/** Un loc din execuție, așa cum îl vede debugger-ul. */
+export interface DebugFrame {
+  node: Node;
+  /** Fișierul .kn (cale absolută) și rândul (de la 1). */
+  file: string;
+  line: number;
+  /** Adâncimea în arbore (`ctx.run.depth`): step over / out se uită la ea. */
+  depth: number;
+  /** Ce scrie în call stack: `📌(set: "ATAC", …)`, `🔀 ramura 2/3 (…)`. */
+  label: string;
+  kind: PauseKind;
+  /** Contextul execuției (opac): îl primesc înapoi `debugEval` și `debugScopes`. */
+  readonly handle: unknown;
+  /** La `prompt`: exact mesajele care pleacă la LLM. */
+  messages?: readonly ChatMessage[];
+}
+
+/** Cârligele debugger-ului (`RuntimeOptions.debug`). Fără ele, runtime-ul nu se oprește. */
+export interface DebugHooks {
+  /** Înaintea fiecărui loc din execuție; execuția așteaptă promise-ul. */
+  pause(frame: DebugFrame): void | Promise<void>;
+  /** Fiecare rând din trace, pe loc. */
+  log?(line: string): void;
+}
+
+/** O variabilă din panoul debugger-ului; `children` o face expandabilă. */
+export interface DebugVariable {
+  name: string;
+  value: string;
+  children?: DebugVariable[];
+}
+
+export interface DebugScope {
+  name: string;
+  variables: DebugVariable[];
+}
+
+/** Ce se întâmplă cu o declarație a unei entități, în prompt. */
+export type SheetStatus =
+  | "in"
+  | "replaced"
+  | "hidden"
+  | "rule"
+  | "recall"
+  | "state"
+  | "out"
+  | "ignored";
+
+export interface SheetEntry {
+  node: Node;
+  /** Modelul din care vine, sau `null` dacă e proprie. */
+  from: Command | null;
+  status: SheetStatus;
+  /** `in`: textul cu care intră în prompt; `recall`: ce aduce. */
+  text?: string;
+  /** `replaced`: declarația proprie care o înlocuiește. */
+  by?: Command;
+}
+
+/**
+ * Fișa unei entități (un agent, un rol), declarație cu declarație: dacă intră în prompt și
+ * cu ce text (același randator ca `buildPrompt`), ce e înlocuit, ascuns sau doar regulă.
+ */
+export function sheetOf(ws: Workspace, cmd: Command): SheetEntry[] {
+  const lineage = lineageOf(cmd, ws);
+  const out: SheetEntry[] = [];
+  for (const { cmd: c, from } of lineage.kept) {
+    if (c === cmd || c.emoji === E.link) continue;
+    if (isRule(c)) out.push({ node: c, from, status: "rule" });
+    else if (
+      c.emoji === E.op &&
+      attrText(c, "op")?.toUpperCase() === "RECALL"
+    ) {
+      const target = getAttr(c, "target");
+      const entity = isRef(target)
+        ? ws.entities.get(target.ref.at(-1)!)
+        : undefined;
+      out.push({
+        node: c,
+        from,
+        status: "recall",
+        text: entity
+          ? `${titleOf(entity.cmd)} (@${entity.id})`
+          : "ținta nu există",
+      });
+    } else if (c.emoji === E.state)
+      out.push({ node: c, from, status: "state", text: attrText(c, "set") });
+    else if (isHidden(c) || ws.language.facet(c.emoji)?.hidden)
+      out.push({ node: c, from, status: "hidden" });
+    else {
+      const text = identityLine(c, ws);
+      out.push(
+        text
+          ? { node: c, from, status: "in", text }
+          : { node: c, from, status: "out" },
+      );
+    }
+  }
+  for (const r of lineage.replaced)
+    out.push({ node: r.cmd, from: r.from, status: "replaced", by: r.by });
+  for (const i of lineage.ignored)
+    out.push({ node: i.node, from: i.from, status: "ignored" });
+  return out;
+}
+
+/** Valoarea unei intrări din fișă, cum o arată debugger-ul. */
+export function sheetValue(e: SheetEntry): string {
+  switch (e.status) {
+    case "in":
+      return `intră: ${e.text}`;
+    case "replaced":
+      return `înlocuit de rândul ${e.by?.span?.line ?? "?"}`;
+    case "hidden":
+      return "ascuns (prompt: false): nu intră";
+    case "rule":
+      return "regulă: decide, nu intră în prompt";
+    case "recall":
+      return `mereu în context: ${e.text}`;
+    case "ignored":
+      return "pas ➡️ din model: nu se moștenește";
+    case "state":
+      return `variabilă: intră la stare, cu valoarea curentă (${e.text ?? "?"})`;
+    case "out":
+      return e.node.kind === "command" && e.node.emoji === "🧩"
+        ? "nu intră: 🧩 fără stance:"
+        : "nu intră";
+  }
+}
+
+// ── Controlerul: breakpoints și pași ────────────────────────────────────
+
+/** Un breakpoint pe un rând: cu o condiție KN, sau un logpoint (`{expresie}` în text). */
+export interface Breakpoint {
+  line: number;
+  condition?: string;
+  logMessage?: string;
+}
+
+/** De ce s-a oprit: ca în DAP (`stopped.reason`). */
+export type StopReason = "breakpoint" | "step" | "entry" | "pause";
+
+type Mode =
+  | { kind: "run" }
+  | { kind: "in" }
+  | { kind: "over"; depth: number }
+  | { kind: "out"; depth: number }
+  | { kind: "pause" };
+
+type Value = string | number | boolean | Value[];
+
+const truthy = (v: Value | undefined): boolean =>
+  Array.isArray(v)
+    ? v.length > 0
+    : v !== undefined && v !== false && v !== 0 && v !== "";
+
+/**
+ * Debugger-ul, fără VS Code: ține breakpoint-urile și stiva, decide unde se oprește și
+ * așteaptă să fie lăsat mai departe. Adaptorul DAP (packages/vscode/src/debug.ts) îl
+ * învelește: `onStop` devine un eveniment `stopped`, `continue()`/`next()` vin din editor.
+ *
+ * Stiva: un cadru pe adâncime. Ramura aleasă de un `🔀` și o regulă stau între pasul care le-a
+ * pornit și pașii din corpul lor. Step over se oprește la următorul loc de pe aceeași
+ * adâncime sau mai sus, step into la următorul loc oricare (și la promptul unui `💬`), step out
+ * la primul loc mai sus. Promptul unui `💬` oprește doar la step into (sau la pauză).
+ */
+export class DebugController implements DebugHooks {
+  /** Breakpoint-urile, după fișier (cale absolută). */
+  readonly breakpoints = new Map<string, Breakpoint[]>();
+  /** Stiva, de la rădăcină la locul curent. */
+  frames: DebugFrame[] = [];
+  /** Unde e oprit acum, dacă e oprit. */
+  current: DebugFrame | undefined;
+  /** Se cheamă la fiecare oprire. */
+  onStop: (frame: DebugFrame, reason: StopReason) => void = () => {};
+  /** Trace-ul și logpoint-urile. */
+  onLog: (line: string) => void = () => {};
+  /** Evaluează o expresie KN la un loc (Runtime.debugEval), pentru condiții și logpoints. */
+  evaluate: (text: string, frame: DebugFrame) => Promise<Value | undefined> =
+    async () => undefined;
+  private mode: Mode;
+  private entry: boolean;
+  private resume: (() => void) | undefined;
+
+  constructor({ stopOnEntry = false }: { stopOnEntry?: boolean } = {}) {
+    this.entry = stopOnEntry;
+    this.mode = { kind: "run" };
+  }
+
+  log(line: string): void {
+    this.onLog(line);
+  }
+
+  async pause(frame: DebugFrame): Promise<void> {
+    const order = (f: DebugFrame) =>
+      f.depth + (f.kind === "branch" || f.kind === "rule" ? 0.5 : 0);
+    this.frames = [
+      ...this.frames.filter((f) => order(f) < order(frame)),
+      frame,
+    ];
+    const reason = await this.reason(frame);
+    if (!reason) return;
+    this.entry = false;
+    this.mode = { kind: "run" };
+    this.current = frame;
+    await new Promise<void>((resolve) => {
+      this.resume = resolve;
+      this.onStop(frame, reason);
+    });
+    this.current = undefined;
+  }
+
+  private async reason(frame: DebugFrame): Promise<StopReason | undefined> {
+    if (this.entry) return "entry";
+    const m = this.mode;
+    if (m.kind === "pause") return "pause";
+    if (m.kind === "in") return "step";
+    if (frame.kind !== "prompt") {
+      if (m.kind === "over" && frame.depth <= m.depth) return "step";
+      if (m.kind === "out" && frame.depth < m.depth) return "step";
+      for (const bp of this.breakpoints.get(frame.file) ?? []) {
+        if (bp.line !== frame.line) continue;
+        if (bp.condition && !truthy(await this.evaluate(bp.condition, frame)))
+          continue;
+        if (bp.logMessage !== undefined) {
+          this.onLog(await this.interpolate(bp.logMessage, frame));
+          continue;
+        }
+        return "breakpoint";
+      }
+    }
+    return undefined;
+  }
+
+  /** `HP: {@SELF::@HP}` → `HP: 12`. */
+  private async interpolate(text: string, frame: DebugFrame): Promise<string> {
+    let out = "";
+    let last = 0;
+    for (const m of text.matchAll(/\{([^}]+)\}/g)) {
+      out += text.slice(last, m.index);
+      const v = await this.evaluate(m[1]!, frame).catch(() => undefined);
+      out += v === undefined ? "—" : String(v);
+      last = m.index + m[0].length;
+    }
+    return out + text.slice(last);
+  }
+
+  private go(mode: Mode): void {
+    this.mode = mode;
+    const resume = this.resume;
+    this.resume = undefined;
+    resume?.();
+  }
+
+  continue(): void {
+    this.go({ kind: "run" });
+  }
+
+  next(): void {
+    this.go({ kind: "over", depth: this.current?.depth ?? 0 });
+  }
+
+  stepIn(): void {
+    this.go({ kind: "in" });
+  }
+
+  stepOut(): void {
+    this.go({ kind: "out", depth: this.current?.depth ?? 0 });
+  }
+
+  /** Oprește la următorul loc (butonul Pause). */
+  requestPause(): void {
+    if (!this.current) this.mode = { kind: "pause" };
+  }
+}

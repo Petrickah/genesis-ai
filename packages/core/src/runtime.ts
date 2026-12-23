@@ -13,6 +13,8 @@ import {
   getAttr,
   getId,
   isRef,
+  parse as parseKn,
+  printNode,
   type Attribute,
   type Call,
   type Command,
@@ -23,6 +25,15 @@ import {
 import { Agent, isRule } from "./agent.ts";
 import { declarationsOf, isHidden, isTemplate } from "./inherit.ts";
 import { carve } from "./carve.ts";
+import {
+  sheetOf,
+  sheetValue,
+  type DebugFrame,
+  type DebugHooks,
+  type DebugScope,
+  type DebugVariable,
+  type PauseKind,
+} from "./debug.ts";
 import {
   Rng,
   roll,
@@ -353,6 +364,8 @@ export interface RuntimeOptions {
   seed?: number;
   /** Cine cântă un `💬(format: "song")` (vezi `createComposer`); fără el, doar versurile. */
   composer?: Composer;
+  /** Debugger-ul (debug.ts): se oprește înaintea pașilor; fără el, nicio pauză. */
+  debug?: DebugHooks;
 }
 
 /** Ceasul sesiunii: tura și generatorul zarurilor (se salvează cu sesiunea). */
@@ -373,6 +386,7 @@ export class Runtime {
   habitat: string | undefined;
   private readonly llm: LlmProvider;
   private readonly composer: Composer | undefined;
+  private readonly debug: DebugHooks | undefined;
   private readonly defaultModel: string;
   private readonly matcher: LlmProvider;
   private readonly matchModel: string;
@@ -411,6 +425,7 @@ export class Runtime {
     this.defaultModel = opts.defaultModel;
     this.matcher = opts.matcher ?? opts.llm;
     this.matchModel = opts.matchModel ?? opts.defaultModel;
+    this.debug = opts.debug;
     this.sceneRules = [...ws.entities.values()]
       .filter((e) => e.cmd.emoji === E.paper && !ws.agentOf(e.cmd))
       .flatMap((e) =>
@@ -796,9 +811,11 @@ export class Runtime {
     for (const node of nodes) {
       if (node.kind === "call") {
         // un apel fără ➡️ s-a desfăcut deja la încărcare
-        if (node.step && (await this.call(node, ctx)) === "failure")
-          return "failure";
+        if (!node.step) continue;
+        if (this.debug) await this.pauseAt(node, ctx, "step");
+        if ((await this.call(node, ctx)) === "failure") return "failure";
       } else if (node.step) {
+        if (this.debug) await this.pauseAt(node, ctx, "step");
         if ((await this.step(node, ctx)) === "failure") return "failure";
       }
     }
@@ -1483,6 +1500,8 @@ export class Runtime {
       `⚓️ ${who}${label || "fără condiție"} ✓${condition === undefined ? "" : this.approxNote(condition, ctx)}`,
     );
     this.mark(rule, ctx);
+    if (this.debug)
+      await this.pauseAt(rule, ctx, "rule", `⚓️ ${label || "fără condiție"}`);
     this.active.add(rule);
     try {
       return await this.nested(ctx, () =>
@@ -1530,6 +1549,8 @@ export class Runtime {
     };
     const run = async (i: number, label: string): Promise<Status> => {
       this.log(ctx, `🔀${who}: ${label}${describe(i)}`);
+      if (this.debug)
+        await this.pauseAt(anchors[i]!, ctx, "branch", `🔀 ${describe(i)}`);
       return this.nested(ctx, () =>
         this.steps(this.ws.children(anchors[i]!), ctx),
       );
@@ -1890,6 +1911,15 @@ export class Runtime {
           ...(temperature !== undefined && { temperature }),
           messages,
         });
+        if (this.debug)
+          await this.pauseAt(
+            original,
+            ctx,
+            "prompt",
+            `💬 prompt pentru ${model} → ${to}`,
+            ctx.run.depth + 1,
+            messages,
+          );
         text = await this.llm.complete({
           model,
           messages,
@@ -3072,7 +3102,159 @@ export class Runtime {
   // ── Trace ─────────────────────────────────────────────────────────────
 
   private log(ctx: Ctx, line: string): void {
-    ctx.run.trace.push(`${"  ".repeat(ctx.run.depth)}${line}`);
+    const indented = `${"  ".repeat(ctx.run.depth)}${line}`;
+    ctx.run.trace.push(indented);
+    this.debug?.log?.(indented);
+  }
+
+  // ── Depanare (debug.ts) ───────────────────────────────────────────────
+
+  private async pauseAt(
+    node: Node,
+    ctx: Ctx,
+    kind: PauseKind,
+    label?: string,
+    depth = ctx.run.depth,
+    messages?: readonly ChatMessage[],
+  ): Promise<void> {
+    if (!this.debug) return;
+    const text =
+      label ??
+      printNode(node.kind === "command" ? { ...node, body: undefined } : node)
+        .split("\n")[0]!
+        .trim();
+    await this.debug.pause({
+      node,
+      file: this.ws.fileOf(node),
+      line: node.span?.line ?? 0,
+      depth,
+      label: text.length > 80 ? `${text.slice(0, 79)}…` : text,
+      kind,
+      handle: ctx,
+      ...(messages && { messages }),
+    });
+  }
+
+  /**
+   * O expresie KN (`@SELF::@HP + 2`, `@INPUT ≈ "atac"`), evaluată în locul în care s-a oprit
+   * debugger-ul. Un `≈` se judecă (cu clasificatorul), ca în execuție.
+   */
+  async debugEval(
+    text: string,
+    frame: DebugFrame,
+  ): Promise<StateValue | undefined> {
+    const ctx = frame.handle as Ctx;
+    const node = parseKn(`⚓️(condition: ${text})`, "<debug>").body[0];
+    const e =
+      node?.kind === "command" ? (node.attrs?.[0]?.value as Expr) : undefined;
+    if (e === undefined) return undefined;
+    await this.prepare([{ expr: e, ctx }], ctx);
+    return this.evaluate(e, ctx);
+  }
+
+  /** Ce arată panoul de variabile la o pauză: stare, argumente, eveniment, fișa, promptul. */
+  debugScopes(frame: DebugFrame): DebugScope[] {
+    const ctx = frame.handle as Ctx;
+    const value = (v: StateValue | undefined): string => {
+      if (v === undefined) return "—";
+      if (Array.isArray(v)) return `[ ${v.map((x) => value(x)).join(", ")} ]`;
+      if (
+        typeof v === "string" &&
+        (this.ws.entities.has(v) || this.ws.agents.has(v))
+      )
+        return `@${v} (${this.nameOf(v)})`;
+      return typeof v === "string" ? JSON.stringify(v) : String(v);
+    };
+    const vars = (record: Record<string, StateValue | undefined>) =>
+      Object.entries(record).map(([name, v]) => ({ name, value: value(v) }));
+    const scopes: DebugScope[] = [];
+    if (frame.messages)
+      scopes.push({
+        name: "Prompt",
+        variables: frame.messages.map((m, i) => ({
+          name: `${i + 1}. ${m.role}`,
+          value: m.content,
+          children: m.content
+            .split("\n")
+            .map((line, j) => ({ name: String(j + 1), value: line })),
+        })),
+      });
+    const scope = ctx.scope ?? ctx.self?.key;
+    if (scope)
+      scopes.push({
+        name: `Stare (@${scope})`,
+        variables: vars(this.stateOf(scope)),
+      });
+    if (ctx.self && ctx.self.key !== scope)
+      scopes.push({
+        name: `Stare (@SELF: ${ctx.self.name})`,
+        variables: vars(this.stateOf(ctx.self.key)),
+      });
+    if (ctx.args?.size)
+      scopes.push({
+        name: "@ARGS",
+        variables: vars(Object.fromEntries(ctx.args)),
+      });
+    if (ctx.event) scopes.push({ name: "@EVENT", variables: vars(ctx.event) });
+    scopes.push({
+      name: "Rulare",
+      variables: [
+        { name: "@INPUT", value: JSON.stringify(ctx.run.input) },
+        { name: "eveniment", value: ctx.run.event },
+        { name: "@TURN", value: String(this.turn) },
+        { name: "@SELF", value: ctx.self?.name ?? "—" },
+        { name: "adâncime", value: String(frame.depth) },
+      ],
+    });
+    const sheet = (cmd: Command): DebugVariable[] =>
+      sheetOf(this.ws, cmd).map((e) => ({
+        name: `rând ${e.node.span?.line ?? "?"} · ${printNode(
+          e.node.kind === "command" ? { ...e.node, body: undefined } : e.node,
+        )
+          .split("\n")[0]!
+          .trim()
+          .slice(0, 60)}${e.from ? ` ← ${titleOf(e.from)}` : ""}`,
+        value: sheetValue(e),
+      }));
+    if (ctx.self)
+      scopes.push({
+        name: `Fișa (${ctx.self.name})`,
+        variables: sheet(ctx.self.cmd),
+      });
+    if (ctx.role)
+      scopes.push({ name: "Fișa rolului", variables: sheet(ctx.role.cmd) });
+    scopes.push({
+      name: "Context",
+      variables: ctx.run.context.map((e) => ({
+        name: `@${e.id}`,
+        value: `${titleOf(e.cmd)}${ctx.run.labels?.get(e.id) ? ` (${ctx.run.labels.get(e.id)})` : ""}`,
+      })),
+    });
+    const last = ctx.run.prompts.at(-1);
+    if (!frame.messages && last)
+      scopes.push({
+        name: "Ultimul prompt",
+        variables: [
+          ...last.messages.map((m, i) => ({
+            name: `${i + 1}. ${m.role}`,
+            value: m.content,
+          })),
+          ...((reply) =>
+            reply ? [{ name: "răspuns", value: reply.text }] : [])(
+            ctx.run.messages.at(-1),
+          ),
+        ],
+      });
+    const all = [...this.state.entries()].filter(([, m]) => m.size);
+    scopes.push({
+      name: "Workspace",
+      variables: all.map(([owner, m]) => ({
+        name: `@${owner}`,
+        value: `${m.size} variabile`,
+        children: vars(Object.fromEntries(m)),
+      })),
+    });
+    return scopes;
   }
 
   /**
