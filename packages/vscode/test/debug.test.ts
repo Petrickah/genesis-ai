@@ -182,3 +182,55 @@ describe("adaptorul de depanare (DAP)", () => {
     await c.send("disconnect");
   });
 });
+
+describe("adaptorul pe port (debug-main)", () => {
+  it("proba portului nu ia locul sesiunii", async () => {
+    const { spawn } = await import("node:child_process");
+    const { createConnection, createServer } = await import("node:net");
+    const port = await new Promise<number>((resolve) => {
+      const s = createServer().listen(0, "127.0.0.1", () => {
+        const p = (s.address() as { port: number }).port;
+        s.close(() => resolve(p));
+      });
+    });
+    const main = new URL("../src/debug-main.ts", import.meta.url).pathname;
+    const child = spawn(process.execPath, [main, "--port", String(port)], {
+      stdio: "ignore",
+    });
+    try {
+      const connect = () =>
+        new Promise<import("node:net").Socket | undefined>((resolve) => {
+          const socket = createConnection(port, "127.0.0.1");
+          socket.once("connect", () => resolve(socket));
+          socket.once("error", () => resolve(undefined));
+        });
+      let probe;
+      for (let i = 0; i < 100 && !probe; i++) {
+        probe = await connect();
+        if (!probe) await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.ok(probe, "portul nu s-a deschis");
+      probe.destroy(); // ca waitForPort din extensie
+      const socket = await connect();
+      assert.ok(socket, "după probă, portul trebuie să accepte sesiunea");
+      const json = JSON.stringify({
+        seq: 1,
+        type: "request",
+        command: "initialize",
+        arguments: { adapterID: "genesis", pathFormat: "path" },
+      });
+      const reply = new Promise<string>((resolve) => {
+        let buf = "";
+        socket.on("data", (c) => {
+          buf += c.toString();
+          if (buf.includes('"command":"initialize"')) resolve(buf);
+        });
+      });
+      socket.write(`Content-Length: ${Buffer.byteLength(json)}\r\n\r\n${json}`);
+      assert.match(await reply, /"success":true/);
+      socket.destroy();
+    } finally {
+      child.kill();
+    }
+  });
+});

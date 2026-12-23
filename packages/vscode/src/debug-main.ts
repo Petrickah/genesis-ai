@@ -10,12 +10,19 @@ if (port === undefined) {
   const session = new GenesisDebugSession();
   session.start(process.stdin, process.stdout);
 } else {
-  // o singură sesiune: procesul e al ei
+  // o singură sesiune: procesul e al ei. Sesiunea e prima conexiune care trimite ceva;
+  // cele care se închid fără date (proba extensiei că portul e deschis) nu contează.
   const server = createServer((socket) => {
-    server.close();
-    const session = new GenesisDebugSession();
-    session.setRunAsServer(true);
-    session.start(socket, socket);
+    socket.on("error", () => {});
+    socket.once("data", (chunk) => {
+      server.close();
+      socket.pause();
+      socket.unshift(chunk);
+      const session = new GenesisDebugSession();
+      session.setRunAsServer(true);
+      session.start(socket, socket);
+      socket.resume();
+    });
   });
   server.listen(port, "127.0.0.1");
 }

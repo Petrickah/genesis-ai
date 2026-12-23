@@ -21,9 +21,7 @@
   "main": "./dist/extension.cjs",
   "activationEvents": [
     "onDebugResolve:genesis",
-    "onDebugDynamicConfigurations:genesis",
-    "onCommand:genesis.debug",
-    "onCommand:genesis.askInput"
+    "onDebugDynamicConfigurations:genesis"
   ],
   "contributes": {
     "languages": [
