@@ -1,7 +1,9 @@
 // Depanarea în VS Code: tipul `genesis` (package.json, contributes.debuggers). Adaptorul
 // (dist/debug.cjs) pornește printr-o sesiune Node (js-debug), ca breakpoint-urile din codul
 // .ts al schemelor să meargă în același proces; sesiunea KN i se conectează pe un port.
+import { existsSync, readdirSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
+import { join, relative, resolve } from "node:path";
 import {
   commands,
   debug,
@@ -19,6 +21,24 @@ import {
 import type { LanguageClient } from "vscode-languageclient/node";
 
 const RECENT = "genesis.debug.inputs";
+const SKIP = new Set(["node_modules", "archive", "dist", "out"]);
+
+/** Dosarele cu `index.kn` de sub `dir`, până la două niveluri. */
+function kroots(dir: string, depth = 2): string[] {
+  if (existsSync(join(dir, "index.kn"))) return [dir];
+  if (depth === 0) return [];
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .filter(
+      (e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name),
+    )
+    .flatMap((e) => kroots(join(dir, e.name), depth - 1));
+}
 const MAX_RECENT = 12;
 
 /** Un port liber pe 127.0.0.1. */
@@ -148,15 +168,40 @@ export function registerDebugging(
           config.name = "Genesis: depanează";
           config.input = "${command:genesis.askInput}";
         }
-        if (!config.workspace) {
-          const found = await targets();
-          if (!found) {
-            void window.showWarningMessage(
-              "Genesis: deschide un fișier .kn sau pune «workspace» în launch.json.",
+        return config;
+      },
+      async resolveDebugConfigurationWithSubstitutedVariables(
+        _folder: WorkspaceFolder | undefined,
+        config: DebugConfiguration,
+      ) {
+        // workspace-ul KN: dosarul cu index.kn. Dacă «workspace» (de obicei ${workspaceFolder})
+        // nu are index.kn, iau rădăcina fișierului deschis, apoi singurul index.kn de sub el.
+        const given =
+          typeof config.workspace === "string" && config.workspace
+            ? resolve(config.workspace)
+            : undefined;
+        if (!given || !existsSync(join(given, "index.kn"))) {
+          const active = (await targets())?.workspace;
+          const inside = (dir: string) =>
+            !given || !relative(given, dir).startsWith("..");
+          const below = given ? kroots(given) : [];
+          const root =
+            active && inside(active)
+              ? active
+              : below.length === 1
+                ? below[0]
+                : undefined;
+          if (!root) {
+            void window.showErrorMessage(
+              given
+                ? below.length
+                  ? `Genesis: în ${given} sunt mai multe workspace-uri (${below.map((d) => relative(given, d)).join(", ")}); deschide un fișier .kn din cel dorit sau pune «workspace» în launch.json.`
+                  : `Genesis: ${given} nu e un workspace KN (n-are index.kn); pune în «workspace» dosarul cu index.kn.`
+                : "Genesis: deschide un fișier .kn sau pune «workspace» în launch.json.",
             );
             return undefined;
           }
-          config.workspace = found.workspace;
+          config.workspace = root;
         }
         return config;
       },

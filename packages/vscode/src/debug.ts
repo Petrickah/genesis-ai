@@ -163,6 +163,11 @@ export class GenesisDebugSession extends DebugSession {
       if (!target) this.print(`nu găsesc ${args.run}`, "stderr");
       else await this.exec(() => this.rt!.run(target, input));
     } else if (input) await this.message(input);
+    if (!args.run)
+      this.print(
+        "Breakpoint-urile se ating doar în ce rulează: o scenă sau un program pornește cu «▷ Depanează» de deasupra lui, cu «run» în launch.json sau cu /run @ID aici.",
+        "console",
+      );
     this.print(
       "Gata. Scrie aici un mesaj, /run @ID [text], /agent Nume, /prompt sau = expresie.",
       "console",

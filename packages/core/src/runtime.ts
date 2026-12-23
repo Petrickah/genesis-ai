@@ -3121,8 +3121,10 @@ export class Runtime {
     const text =
       label ??
       printNode(node.kind === "command" ? { ...node, body: undefined } : node)
-        .split("\n")[0]!
-        .trim();
+        .split("\n")
+        .map((l) => l.trim())
+        .find((l) => l && !l.startsWith("#")) ??
+      "";
     await this.debug.pause({
       node,
       file: this.ws.fileOf(node),
