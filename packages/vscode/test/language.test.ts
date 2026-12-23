@@ -134,6 +134,53 @@ describe("editorul: limbajul KN-DSL", () => {
     assert.ok(chat.some((i) => i.insert.startsWith("💬")));
   });
 
+  it("atributele vin în ordinea Convenției Krakoan, doar cele cu sens pentru felul ales", async () => {
+    const { ws, storm } = await setup();
+    const sorted = (line: string) =>
+      complete(ws, ...args(at(STORM, line)), storm)
+        .sort((a, b) => (a.sort ?? a.label).localeCompare(b.sort ?? b.label))
+        .map((i) => i.label);
+    const empty = sorted("👤(");
+    assert.deepEqual(empty.slice(0, 5), [
+      "agent",
+      "template",
+      "player",
+      "actor",
+      "id",
+    ]);
+    assert.equal(empty.filter((l) => l === "template").length, 1);
+    const agent = sorted('👤(agent: "Kurt", ');
+    assert.equal(agent[0], "id");
+    for (const other of ["actor", "player", "template"])
+      assert.ok(!agent.includes(other), other);
+    assert.ok(agent.includes("model") && agent.includes("temperature"));
+    const actor = sorted("👤(actor: @KRK_AGT_STORM, id: @X, ");
+    assert.ok(!actor.includes("model"), JSON.stringify(actor));
+    assert.equal(sorted("📌(target: @X, ")[0], "set");
+  });
+
+  it("convenția: quick fix pentru ordine și ➡️ de prisos", async () => {
+    const { ws, storm } = await setup();
+    const text = `${STORM}📌(target: @KRK_AGT_STORM, set: "A", value: 1)
+⚓️(event: "X") {
+    ➡️ 💬 { 📝[ "x" ] }
+}
+`;
+    const ws2 = await loadWorkspace(ws.root, {
+      overlay: new Map([[storm, text]]),
+    });
+    const d = diagnostics(ws2, () => text).filter((x) => x.file === storm);
+    const order = d.find((x) => /stă primul/.test(x.message))!;
+    assert.equal(order.severity, "hint");
+    assert.equal(
+      order.insert!.newText,
+      'set: "A", target: @KRK_AGT_STORM, value: 1',
+    );
+    const arrow = d.find((x) => /pas și fără ➡️/.test(x.message))!;
+    assert.equal(arrow.insert!.newText, "");
+    assert.equal(arrow.insert!.title, "Scoate ➡️");
+  });
+
   it("@ → id-urile reale; type: @ → doar tipurile 🧱", async () => {
     const { ws, storm } = await setup();
     const ids = complete(ws, ...args(at(STORM, "    ➡️ @KRK_")), storm);

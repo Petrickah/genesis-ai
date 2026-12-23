@@ -7,10 +7,12 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   canonicalKey,
+  COMMON_KIND_ATTRS,
   displayEmoji,
   getId,
   isRef,
   KEYS,
+  nameKeys,
   type Command,
   type Node,
 } from "@genesis/kn-dsl";
@@ -133,7 +135,10 @@ export interface Diagnostic {
   severity: Problem["severity"];
   message: string;
   fix?: { from: string; to: string };
-  /** O reparație care adaugă text (un atribut sau un câmp cerut). */
+  /**
+   * O reparație care pune text în locul unui interval: adaugă un atribut sau un câmp cerut,
+   * ori aplică o editare a problemei (Convenția Krakoan: ordinea atributelor, ➡️ de prisos).
+   */
   insert?: { title: string; range: Range; newText: string };
 }
 
@@ -145,7 +150,19 @@ export function diagnostics(ws: Workspace, read: ReadText): Diagnostic[] {
     const range = p.file
       ? problemRange(p, text)
       : { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
-    const insert = text ? missingFix(ws, p.message, range, text) : undefined;
+    const insert =
+      text && p.edit
+        ? {
+            title: p.edit.title,
+            range: {
+              start: positionAt(text, p.edit.start),
+              end: positionAt(text, p.edit.end),
+            },
+            newText: p.edit.newText,
+          }
+        : text
+          ? missingFix(ws, p.message, range, text)
+          : undefined;
     return {
       file,
       range,
@@ -839,9 +856,32 @@ export function complete(
       }
       if (!paren.emoji) return [];
       const op = /\bop\s*:\s*"([^"]+)"/u.exec(paren.inside)?.[1];
+      // Convenția Krakoan: întâi numele (felurile), apoi id, apoi cele cerute, apoi restul;
+      // după ce ai ales felul (👤 agent:), celelalte feluri și ce n-are sens pentru el dispar
+      const spec = ws.language.emojiSpec(paren.emoji);
+      const names = spec ? nameKeys(spec) : [];
+      const kinds = spec?.kinds;
+      const kind = kinds && [...used].find((k) => k in kinds);
+      const own = new Set(spec?.attrs.map((a) => a.name));
+      const fits = (name: string) =>
+        !kinds ||
+        !kind ||
+        (!(name in kinds) &&
+          (!own.has(name) ||
+            kinds[kind]!.includes(name) ||
+            COMMON_KIND_ATTRS.includes(name)));
+      const named = names.some((k) => used.has(k));
+      const rank = (name: string, required?: boolean) =>
+        !named && names.includes(name)
+          ? 0
+          : name === "id"
+            ? 1
+            : required
+              ? 2
+              : 3;
       return ws.language
         .attrsFor(paren.emoji, op)
-        .filter((a) => !used.has(a.name))
+        .filter((a) => !used.has(a.name) && fits(a.name))
         .map((a, i) => ({
           label: a.name,
           kind: "key",
@@ -849,7 +889,7 @@ export function complete(
           from,
           detail: `${a.type}${a.required ? ", cerut" : ""}`,
           doc: a.doc ?? KEYS[a.name]?.doc,
-          sort: `${a.required ? "0" : "1"}${String(i).padStart(3, "0")}`,
+          sort: `${rank(a.name, a.required)}${String(i).padStart(3, "0")}`,
         }));
     }
     return [];

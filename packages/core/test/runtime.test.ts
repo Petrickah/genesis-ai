@@ -525,11 +525,11 @@ describe("sesiuni salvate în sessions/", () => {
     assert.equal(print(parse(text, file)), text);
     assert.match(
       text,
-      /📌\(target: @NEX_AGT_DEADPOOL, set: "GRILL_TEMPERATURE", value: 95\)/,
+      /📌\(set: "GRILL_TEMPERATURE", target: @NEX_AGT_DEADPOOL, value: 95\)/,
     );
     assert.match(
       text,
-      /📌\(target: @NEX_PAP_BBQ, set: "STAGE", value: "PLAYED"\)/,
+      /📌\(set: "STAGE", target: @NEX_PAP_BBQ, value: "PLAYED"\)/,
     );
     assert.doesNotMatch(text, /set: "PSYCHOLOGICAL_BUFFER"/); // neschimbat
     assert.ok(

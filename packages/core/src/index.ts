@@ -31,8 +31,10 @@ export {
 } from "./members.ts";
 export {
   BUILTIN_FUNCTIONS,
+  commandName,
   Language,
   schemaKind,
+  type CommandName,
   type FacetSchema,
   type FunctionSpec,
 } from "./language.ts";
@@ -110,6 +112,7 @@ export {
   isWorkspace,
   keysOf,
   loadWorkspace,
+  applyEdits,
   normalize,
   show,
   titleOf,
@@ -120,6 +123,7 @@ export {
   type Player,
   type Problem,
   type Severity,
+  type TextEdit,
 } from "./workspace.ts";
 export {
   listSessions,

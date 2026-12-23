@@ -11,6 +11,7 @@ import {
   type Command,
   type Node,
 } from "@genesis/kn-dsl";
+import { commandName } from "./language.ts";
 import { facetName } from "./members.ts";
 import { attrText, commandsOf, E, type Workspace } from "./workspace.ts";
 
@@ -44,7 +45,9 @@ export function isRule(cmd: Command): boolean {
  * Semnătura după care o declarație proprie o înlocuiește pe cea moștenită:
  * - aceeași variabilă `📌`, același parametru `📥`, aceeași valoare `🔹`;
  * - o fațetă cu schemă: același emoji și același nume (`🩺(type: "Utility")`);
- * - altfel, același emoji și aceeași primă cheie (`🧩(stance: ...)`).
+ * - altfel, același emoji și același nume (`commandName`): `🧩(stance: "Relaxed")` și
+ *   `🧩(stance: "Maximum Effort")` se adună; fără nume scris, numele implicit (`🔑` e „Keys”),
+ *   deci `🔑[…]` îl înlocuiește pe cel moștenit, iar `🔑(keys: "Beast")[…]` se adaugă.
  *
  * O legătură `🔗` se înlocuiește doar cu aceeași legătură (legăturile se adună). Regulile,
  * regulile de zar `🎯` și intrările cu `id` nu se înlocuiesc, se adună.
@@ -82,6 +85,8 @@ function signature(cmd: Command, ws: Workspace): string | null {
     const name = facetName(cmd, ws.language);
     return name ? `${cmd.emoji}:${name}` : null;
   }
+  const name = commandName(cmd, ws.language);
+  if (name) return `${cmd.emoji}:${name.value.trim().toLowerCase()}`;
   return `${cmd.emoji}:${canonicalKey(cmd.attrs?.[0]?.key ?? "")}`;
 }
 

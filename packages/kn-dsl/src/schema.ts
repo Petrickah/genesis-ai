@@ -50,6 +50,16 @@ export interface EmojiSpec {
   facet?: boolean;
   doc: string;
   attrs: readonly AttrSpec[];
+  /**
+   * Cheile care dau numele comenzii (Convenția Krakoan: numele stă primul). Implicit, primul
+   * atribut din `attrs`; `[]` = comanda n-are nume.
+   */
+  names?: readonly string[];
+  /**
+   * Felurile comenzii, care se exclud (`👤` e agent, model, jucător sau actor): cheia de nume
+   * a fiecărui fel și atributele care au sens pentru el. Cheile felurilor sunt și numele.
+   */
+  kinds?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** O operație `🧬(op: "NUME")` care vine cu GenesisAI. */
@@ -219,6 +229,10 @@ export const KEYS: Readonly<Record<string, KeySpec>> = {
     aliases: ["sansa"],
     doc: "probabilitatea (0–1) ca ancora să ruleze când condiția e adevărată (zarul sesiunii)",
   },
+  keys: {
+    aliases: ["chei"],
+    doc: "numele unei liste 🔑: alt nume decât cea moștenită o adaugă, nu o înlocuiește",
+  },
   until: {
     aliases: ["pana_cand"],
     doc: "🔁 se oprește cu succes când condiția devine adevărată (verificată după fiecare tură)",
@@ -351,6 +365,12 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: true,
     open: true,
     doc: "un agent: identitate, pași și reguli",
+    kinds: {
+      agent: ["model", "temperature", "journal", "main", "type"],
+      template: ["model", "temperature", "journal", "type"],
+      player: ["type"],
+      actor: [],
+    },
     attrs: [
       a("agent", "text"),
       a("template", "text"),
@@ -379,6 +399,10 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: false,
     open: false,
     doc: "un parametru al fragmentului (value: = valoarea implicită); datele = alte nume. Într-o schemă 🧱: un atribut (param:) sau lista (data:)",
+    kinds: {
+      param: ["value", "type", "required", "doc", "label", "call"],
+      data: ["doc", "label"],
+    },
     attrs: [
       a("param", "text"),
       a("value", "any"),
@@ -400,6 +424,13 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: false,
     open: false,
     doc: "o schemă: un tip de date (struct:, câmpurile sunt 📌), o fațetă (facet:), o operație (op:), o funcție (function:) sau zaruri (dice:)",
+    kinds: {
+      struct: [],
+      facet: ["emoji", "name", "symbol", "strict", "text"],
+      op: ["strict"],
+      function: [],
+      dice: ["roll", "param"],
+    },
     attrs: [
       a("struct", "text"),
       a("facet", "text"),
@@ -456,7 +487,11 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: false,
     open: false,
     doc: "termenii de glosar ai părintelui (în date: [ @Termen ])",
-    attrs: [],
+    attrs: [
+      a("keys", "text", {
+        doc: "numele listei (implicit „Keys”): o listă cu alt nume se adaugă la cea moștenită, nu o înlocuiește",
+      }),
+    ],
   },
   {
     emoji: "📝",
@@ -464,6 +499,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: false,
     open: true,
     doc: "text despre părinte; într-un 💬, instrucțiuni pentru LLM",
+    names: [],
     attrs: [a("type", "text")],
   },
   {
@@ -499,6 +535,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: true,
     open: false,
     doc: "o regulă: rulează corpul la condiție sau eveniment; fără ele, un principiu",
+    names: ["anchor", "event", "condition"],
     attrs: [
       a("condition", "expr"),
       a("event", "text"),
@@ -515,6 +552,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: true,
     open: false,
     doc: "repetă pașii din corp: până când (until:) sau cât timp (while:) o condiție, cel mult max: ori",
+    names: [],
     attrs: [
       a("until", "expr"),
       a("while", "expr"),
@@ -527,6 +565,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: true,
     open: false,
     doc: "dintre ancorele din corp rulează doar prima care se potrivește",
+    names: [],
     attrs: [
       a("on", "text", { values: ["INPUT"] }),
       a("best", "bool"),
@@ -560,6 +599,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: true,
     open: false,
     doc: "agentul vorbește: cu 📂 textul exact, fără 📂 generează cu LLM",
+    names: [],
     attrs: [
       a("type", "text", { values: ["Note"] }),
       a("to", "ref"),
@@ -584,6 +624,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: false,
     open: false,
     doc: 'o legătură; type: "Inheritance" moștenește un template',
+    names: [],
     attrs: [a("type", "text", { values: ["Inheritance", "Uses", "Derived"] })],
   },
   // fațete: descriu, nu rulează; acceptă orice atribut
@@ -639,6 +680,7 @@ export const EMOJIS: readonly EmojiSpec[] = [
     runnable: false,
     open: true,
     doc: "proprietăți, stare descriptivă",
+    names: [],
     attrs: [a("type", "text"), a("status", "text")],
   },
   {
@@ -897,12 +939,36 @@ export function opSpec(name: string): OpSpec | undefined {
 /** Atributele valide ale unei comenzi (cu cele comune și, la 🧬, cele ale operației). */
 export function attrsFor(emoji: string, op?: string): AttrSpec[] {
   const spec = emojiSpec(emoji);
-  return [
+  return uniqueAttrs([
     ...(spec?.attrs ?? []),
     ...COMMON_ATTRS,
     ...(op ? (opSpec(op)?.attrs ?? []) : []),
-  ];
+  ]);
 }
+
+/**
+ * Atributele fără dubluri după nume: primul câștigă. Atributul propriu al unui emoji îl
+ * ascunde pe cel comun (la `👤`, `template: "Nume"` e un fel, nu marcajul `template: true`).
+ */
+export function uniqueAttrs(attrs: readonly AttrSpec[]): AttrSpec[] {
+  const seen = new Set<string>();
+  return attrs.filter((a) => !seen.has(a.name) && seen.add(a.name));
+}
+
+/** Cheile de nume ale unei comenzi (Convenția Krakoan): felurile, `names`, sau primul atribut. */
+export function nameKeys(spec: EmojiSpec): readonly string[] {
+  if (spec.kinds) return Object.keys(spec.kinds);
+  if (spec.names) return spec.names;
+  return spec.attrs[0] ? [spec.attrs[0].name] : [];
+}
+
+/** Atributele comune care au sens pe orice fel al unei comenzi. */
+export const COMMON_KIND_ATTRS: readonly string[] = [
+  "id",
+  "file",
+  "template",
+  "prompt",
+];
 
 /** Tabelul cheilor pentru docs/kn-dsl.md (§4), generat din `KEYS`. */
 export function keysTable(): string {

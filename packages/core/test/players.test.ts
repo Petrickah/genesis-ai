@@ -161,7 +161,7 @@ describe("jucători: 👤(player:) și @PLAYER", () => {
 `);
     const text = ws.problems.join("\n");
     assert.match(text, /jucătorul «Fără id» are nevoie de id:/);
-    assert.match(text, /ori agent \(LLM\), ori jucător \(om\)/);
+    assert.match(text, /👤 e deja «player»; «agent» e alt fel de 👤/);
   });
 
   it("🧩 fără stance: e avertisment (textul s-ar pierde)", async () => {

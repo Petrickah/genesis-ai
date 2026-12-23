@@ -3,11 +3,14 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import {
   canonicalKey,
+  COMMON_KIND_ATTRS,
   getAttr,
   KEYS,
   getId,
+  isImplicitStep,
   isRef,
   KnSyntaxError,
+  nameKeys,
   parse,
   type Attribute,
   type Call,
@@ -35,10 +38,16 @@ import {
   declarationsOf,
   isHidden,
   isTemplate,
+  lineageOf,
   parentsOf,
   sourcesOf,
 } from "./inherit.ts";
-import { fitsAttrType, Language, literalType } from "./language.ts";
+import {
+  commandName,
+  fitsAttrType,
+  Language,
+  literalType,
+} from "./language.ts";
 import {
   facetName,
   duplicateFacets,
@@ -270,6 +279,37 @@ export interface Problem {
   token?: string;
   /** O reparație: înlocuiește `from` cu `to` (pe linie, la poziția problemei). */
   fix?: { from: string; to: string };
+  /** O reparație ca editare: textul dintre offset-urile `start` și `end` devine `newText`. */
+  edit?: TextEdit;
+}
+
+/** O editare a textului unui fișier (offset-uri UTF-16), cu titlul ei pentru editor. */
+export interface TextEdit {
+  title: string;
+  start: number;
+  end: number;
+  newText: string;
+}
+
+/**
+ * Aplică editările pe un text, de la sfârșit spre început; o editare care se suprapune cu
+ * una deja aplicată se sare (o prinde rularea următoare). Întoarce textul și câte s-au aplicat.
+ */
+export function applyEdits(
+  text: string,
+  edits: readonly Omit<TextEdit, "title">[],
+): { text: string; applied: number } {
+  const sorted = [...edits].sort((a, b) => b.start - a.start || b.end - a.end);
+  let out = text;
+  let limit = Infinity;
+  let applied = 0;
+  for (const e of sorted) {
+    if (e.end > limit || e.start > e.end) continue;
+    out = out.slice(0, e.start) + e.newText + out.slice(e.end);
+    limit = e.start;
+    applied++;
+  }
+  return { text: out, applied };
 }
 
 /** Opțiuni de încărcare. */
@@ -314,7 +354,7 @@ export class Workspace {
   /** Limbajul workspace-ului: registrul, plus schemele `🧱` scrise aici. */
   language = new Language();
   /** Fișierele parsate, verificate după ce se cunosc schemele. */
-  private readonly parsed: [Node[], string][] = [];
+  private readonly parsed: [Node[], string, string][] = [];
   /** Codul `.ts` al schemelor (`🧱(..., file: "reguli.ts")`), după comandă. */
   private readonly code = new WeakMap<Command, string>();
   /** Modulele încărcate ale codului (vezi `loadCode`). */
@@ -382,7 +422,7 @@ export class Workspace {
       ws.report(`${ws.where(p.cmd)}: ${p.message}`, p.severity, {
         ...(p.token !== undefined && { token: p.token }),
       });
-    for (const [body, file] of ws.parsed) ws.lintFile(body, file);
+    for (const [body, file, text] of ws.parsed) ws.lintFile(body, file, text);
     ws.checkExports();
     if (options.code) await ws.runChecks();
     ws.checkTypesFile();
@@ -406,6 +446,7 @@ export class Workspace {
     }
     ws.checkMain();
     ws.checkCalleeSelectors();
+    ws.checkImplicitReplacements();
     ws.glossary = new Glossary(
       [...ws.entities.values()]
         .filter((e) => !isTemplate(e.cmd))
@@ -1331,7 +1372,7 @@ export class Workspace {
    * atribute necunoscute pe comenzile închise, atribute obligatorii lipsă și aliasuri
    * românești ale cheilor de limbaj (sugestie: numele englez).
    */
-  private lintFile(nodes: readonly Node[], file: string): void {
+  private lintFile(nodes: readonly Node[], file: string, text: string): void {
     const rel = this.rel(file);
     const at = (
       span:
@@ -1449,7 +1490,187 @@ export class Workspace {
           { line: node.span?.line, col: node.span?.col, token: node.emoji },
         );
       if (node.emoji === E.state) this.lintField(node, rel);
-      if (node.body) this.lintFile(node.body, file);
+      this.lintConvention(node, rel, text);
+      for (const child of node.body ?? [])
+        if (
+          child.kind === "command" &&
+          isImplicitStep(node, child) &&
+          child.span?.start !== undefined
+        ) {
+          const arrow = /^➡\uFE0F?[ \t]*/u.exec(text.slice(child.span.start));
+          if (arrow)
+            this.report(
+              `${rel}:${child.span.line}: convenție: în corpul unui ${node.emoji === E.repeat ? "🔁" : "⚓️"}, ${child.emoji} e pas și fără ➡️`,
+              "hint",
+              {
+                line: child.span.line,
+                col: child.span.col,
+                token: "➡️",
+                edit: {
+                  title: "Scoate ➡️",
+                  start: child.span.start,
+                  end: child.span.start + arrow[0].length,
+                  newText: "",
+                },
+              },
+            );
+        }
+      if (node.body) this.lintFile(node.body, file, text);
+    }
+  }
+
+  /**
+   * Convenția Krakoan pe o comandă (docs/kn-dsl.md §4): felurile care se exclud (`👤`, `🧱`,
+   * `📥`), atributele fără efect pentru felul ales, `template: true` pe un `👤`, apoi ordinea:
+   * numele primul și `id` imediat după el (sugestii, cu reparație).
+   */
+  private lintConvention(node: Command, rel: string, text: string): void {
+    const spec = this.language.emojiSpec(node.emoji);
+    const attrs = node.attrs ?? [];
+    if (!spec || !attrs.length) return;
+    const shown = this.language.facet(node.emoji)?.display ?? spec.emoji;
+    const keys = attrs.map((a) => canonicalKey(a.key));
+    const lineOf = (a: Attribute) => a.span?.line ?? node.span?.line ?? "?";
+    const at = (a: Attribute) => ({
+      line: a.span?.line ?? node.span?.line,
+      col: a.span?.col ?? node.span?.col,
+      token: a.key,
+    });
+    // reface atributele dintre primul și ultimul, cu separatorii lor (virgule, rânduri noi)
+    const spans = attrs.every(
+      (a) => a.span?.start !== undefined && a.span.end !== undefined,
+    );
+    const rewrite = (parts: string[]) => {
+      const first = attrs[0]!.span!.start!;
+      const last = attrs.at(-1)!.span!.end!;
+      const seps = attrs
+        .slice(1)
+        .map((a, i) => text.slice(attrs[i]!.span!.end!, a.span!.start!));
+      return {
+        start: first,
+        end: last,
+        newText: parts.map((p, i) => (i ? seps[i - 1]! : "") + p).join(""),
+      };
+    };
+    const slice = (a: Attribute) => text.slice(a.span!.start!, a.span!.end!);
+    if (spec.kinds) {
+      const kinds = spec.kinds;
+      // la 👤, template: e un fel (cu nume); template: true nu e
+      const marker =
+        node.emoji === E.agent
+          ? attrs.findIndex(
+              (a, i) => keys[i] === "template" && typeof a.value !== "string",
+            )
+          : -1;
+      const found = keys
+        .map((k, i) => ({ k, i }))
+        .filter((x) => x.k in kinds && x.i !== marker);
+      if (marker >= 0) {
+        const a = attrs[marker]!;
+        const agent = found.find((x) => x.k === "agent");
+        const name = agent && attrs[agent.i]!.value;
+        this.report(
+          `${rel}:${lineOf(a)}: la 👤, template e un fel, nu un marcaj; scrie 👤(template: ${typeof name === "string" ? JSON.stringify(name) : '"Nume"'})`,
+          "error",
+          {
+            ...at(a),
+            ...(agent &&
+              typeof name === "string" &&
+              spans &&
+              found.length === 1 && {
+                edit: {
+                  title: `Fă-l model: 👤(template: ${JSON.stringify(name)})`,
+                  ...rewrite(
+                    attrs
+                      .map((x, i) =>
+                        i === agent.i
+                          ? `template: ${text.slice(x.span!.start!, x.span!.end!).replace(/^[^:]*:\s*/u, "")}`
+                          : i === marker
+                            ? ""
+                            : slice(x),
+                      )
+                      .filter(Boolean),
+                  ),
+                },
+              }),
+          },
+        );
+      }
+      if (found.length > 1) {
+        for (const x of found.slice(1))
+          this.report(
+            `${rel}:${lineOf(attrs[x.i]!)}: ${shown} e deja «${found[0]!.k}»; «${attrs[x.i]!.key}» e alt fel de ${shown}`,
+            "error",
+            at(attrs[x.i]!),
+          );
+        return;
+      }
+      const kind = found[0]?.k;
+      if (kind) {
+        const own = new Set(spec.attrs.map((a) => a.name));
+        const ok = new Set([...kinds[kind]!, ...COMMON_KIND_ATTRS, kind]);
+        attrs.forEach((a, i) => {
+          const k = keys[i]!;
+          if (i === marker || !own.has(k) || ok.has(k)) return;
+          this.report(
+            `${rel}:${lineOf(a)}: «${a.key}» nu are efect pe un ${shown} «${kind}» (are sens pentru: ${[...kinds[kind]!].join(", ") || "niciun atribut în afară de id"})`,
+            "warning",
+            at(a),
+          );
+        });
+      }
+    }
+    const names = nameKeys(spec);
+    const n = keys.findIndex((k) => names.includes(k));
+    if (n < 0) return;
+    const id = keys.indexOf("id");
+    if (n === 0 && (id < 0 || id === 1)) return;
+    const order = [n, ...(id >= 0 ? [id] : [])];
+    order.push(...attrs.map((_, i) => i).filter((i) => !order.includes(i)));
+    const a = n > 0 ? attrs[n]! : attrs[id]!;
+    this.report(
+      n > 0
+        ? `${rel}:${lineOf(a)}: convenție: «${a.key}» e numele comenzii și stă primul`
+        : `${rel}:${lineOf(a)}: convenție: id-ul stă imediat după nume`,
+      "hint",
+      {
+        ...at(a),
+        ...(spans && {
+          edit: {
+            title: "Ordinea Krakoan: numele, id, restul",
+            ...rewrite(order.map((i) => slice(attrs[i]!))),
+          },
+        }),
+      },
+    );
+  }
+
+  /**
+   * O declarație fără nume scris care înlocuiește una moștenită cu același nume implicit
+   * (`🔑[…]` peste cheile modelului): de obicei voiai să le aduni. Cu un nume (`🔑(keys:
+   * "Beast")`) se adaugă; cu același nume scris, înlocuirea e voită și nu se semnalează.
+   */
+  private checkImplicitReplacements(): void {
+    const seen = new Set<Command>();
+    for (const entity of this.entities.values()) {
+      const own = new Set(commandsOf(this.children(entity.cmd)));
+      for (const r of lineageOf(entity.cmd, this).replaced) {
+        if (seen.has(r.by) || !own.has(r.by)) continue;
+        seen.add(r.by);
+        const name = commandName(r.by, this.language);
+        const spec = this.language.emojiSpec(r.by.emoji);
+        if (!name?.implicit || !spec) continue;
+        const key = nameKeys(spec)[0];
+        this.report(
+          `${this.where(r.by)}: ${r.by.emoji} înlocuiește ${r.cmd.emoji} moștenit din «${titleOf(r.from)}» (același nume implicit «${name.value}»); ca să se adune, dă-i alt nume: ${r.by.emoji}(${key}: "…")`,
+          "hint",
+          {
+            line: r.by.span?.line,
+            col: r.by.span?.col,
+            token: r.by.emoji,
+          },
+        );
+      }
     }
   }
 
@@ -1795,7 +2016,7 @@ export class Workspace {
       }
       this.stale.add(this.rel(file));
     }
-    this.parsed.push([body, file]);
+    this.parsed.push([body, file, text]);
     // Un 📄 fără ➡️ la începutul unui fișier importat e indexul unui habitat.
     if (stack.length > 0) {
       for (const cmd of commandsOf(body)) {
@@ -2309,13 +2530,10 @@ export class Workspace {
       if (cmd.emoji === E.agent && attrText(cmd, "player") !== undefined) {
         const id = getId(cmd);
         const where = `${this.rel(this.fileOf(cmd))}:${cmd.span?.line ?? "?"}`;
-        if (attrText(cmd, "agent") !== undefined)
-          this.report(
-            `${where}: un 👤 e ori agent (LLM), ori jucător (om): nu amândouă`,
-            "error",
-            { token: "player" },
-          );
-        else if (!id)
+        // agent și jucător deodată: eroarea o dă Convenția (felurile unui 👤 se exclud)
+        if (attrText(cmd, "agent") !== undefined) {
+          /* nu e jucător */
+        } else if (!id)
           this.report(
             `${where}: jucătorul «${attrText(cmd, "player")}» are nevoie de id: (fișa lui e @ID, iar @PLAYER duce la ea)`,
             "error",

@@ -198,7 +198,7 @@ describe("💬: ce are agentul în față", () => {
         🗂️(table: "Legi") { 🔹(key: "LOCAL", value: "Datele rămân locale.") }
     }
 }
-👤(agent: "Krakoan", id: @KRK_TPL, template: true) {
+👤(template: "Krakoan", id: @KRK_TPL) {
     🔀(on: "INPUT") { ⚓️ {
         🧬(op: "RECALL", target: @KRK_CONST)
         🧬(op: "RECALL", target: @KRK_CONST::@LEGI)

@@ -54,7 +54,7 @@
         📑(fragment: "Operation BBQ", id: @NEX_FRG_GRILL) {
             ➡️ 🧬(op: "STEAL", target: @NEX_AST_FAN)
             # faptele furtului: rămân adevărate după scenă, pentru amândoi
-            ➡️ 📌(target: @NEX_AGT_ANRAN, set: "ZHUQUE_FANS", value: "furate de Wade")
+            ➡️ 📌(set: "ZHUQUE_FANS", target: @NEX_AGT_ANRAN, value: "furate de Wade")
             ➡️ 📌(set: "HOLDING", value: @NEX_AST_FAN)
             ➡️ 🧬(op: "WAVE_FAN", power: "MAX", target: @NEX_AST_FAN)
             ➡️ 📌(set: "GRILL_TEMPERATURE", value: 95)
@@ -101,7 +101,7 @@
                 ]
             }
             🧬(op: "INITIATE_COOLING", target: @NEX_PAP_BBQ)
-            📌(target: @NEX_AGT_DEADPOOL, set: "GRILL_TEMPERATURE", value: 40)
+            📌(set: "GRILL_TEMPERATURE", target: @NEX_AGT_DEADPOOL, value: 40)
         }
     }
 }

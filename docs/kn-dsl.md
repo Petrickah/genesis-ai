@@ -19,8 +19,12 @@
 >   `RECALL` în fișă (mereu în context, cu `label:`), secțiunile `.md` ale unei fațete cu `file:`
 >   ca cunoștințe, regula „fiecare vorbește doar în numele lui”.
 > - **Consola:** jucători umani (`👤(player:)`, `@PLAYER`), adresare cu salut sau la vocativ.
+> - **Convenția Krakoan** (§4): numele primul, apoi `id`; felurile unei comenzi se exclud;
+>   moștenirea după nume. Sugestii cu reparație în editor și `genesis check --fix`.
 >
-> Programele v0.3 rulează neschimbate; `genesis check` poate da avertismente sau sugestii noi.
+> Programele v0.3 rulează neschimbate, cu o excepție: la moștenire, o declarație cu alt nume
+> decât cea din model (`🧩(stance: "Regală")` peste `🧩(stance: "Calm")`) se adaugă acum, nu o
+> mai înlocuiește. `genesis check` poate da avertismente sau sugestii noi.
 >
 > **Prima dată aici?** Începe cu [§11, ghidul](#11-ghid-un-program-de-la-zero): un program
 > scris pas cu pas, apoi cum ții lucrurile în cât mai puține fișiere. Pentru un joc de rol,
@@ -176,7 +180,7 @@ respectiv: ceva ce rulează, ceva ce se cheamă, ceva ce se știe sau un model.
 | `🧠`                                                  | **cunoaștere** atomică          | `➡️ @C` sau `RECALL @C` (intră în context), glosarul, `≈`. Cu pași `➡️`, `➡️ @C` e un protocol, cu vocea celui care cheamă; cu `📥`, primește argumente ca un program: `➡️ @C(reply: "…")` | un document; cu pași, o procedură                |
 | `👤(agent:)`                                          | **actor** cu LLM                | identitate (fațete), reguli `🔀`/`⚓️`, vocea lui în `💬`                                                                                 | un obiect cu comportament                        |
 | `👤(player:)`                                         | personaj jucat de un om         | `@PLAYER`, `/joc`                                                                                                                       | utilizatorul, ca personaj                        |
-| `template: true` + `🔗(type: "Inheritance") [ @T ]`   | **model**                       | declarațiile proprii le înlocuiesc pe cele moștenite (aceeași primă cheie), regulile se **adună**, pașii `➡️` nu se moștenesc              | o clasă de bază, dar cu regulile aditive (mixin) |
+| `template: true` + `🔗(type: "Inheritance") [ @T ]`   | **model**                       | declarațiile proprii le înlocuiesc pe cele moștenite cu același **nume**, celelalte se **adună**, la fel regulile; pașii `➡️` nu se moștenesc | o clasă de bază, dar cu regulile aditive (mixin) |
 | `🧱`                                                  | **tip** sau schemă              | `struct:` (câmpuri), `facet:` (o fațetă nouă), `function:`, `dice:`, `op:`                                                              | un tip, o interfață                              |
 | `🗂️` cu `🔹`                                           | **tabel** de date               | `@T::@CHEIE::@COLOANĂ`, `@F(each: @T)`                                                                                                  | un dicționar                                     |
 | fațetele (`🧩 ⚖️ 🩺 🎵 …`)                             | **descriere**                   | intră în prompt; se citesc ca membri (`@X::@FAȚETA`)                                                                                    | câmpurile unui obiect                            |
@@ -300,6 +304,7 @@ sau fără diacritice și înseamnă exact același lucru (`genesis check` suger
 | `once` | `o_data`, `o_singura_data` | ancora rulează o singură dată pe sesiune (decoratorul Once) |
 | `cooldown` | `pauza` | după ce a rulat, ancora așteaptă atâtea ture (@TURN) până poate rula din nou |
 | `chance` | `sansa` | probabilitatea (0–1) ca ancora să ruleze când condiția e adevărată (zarul sesiunii) |
+| `keys` | `chei` | numele unei liste 🔑: alt nume decât cea moștenită o adaugă, nu o înlocuiește |
 | `until` | `pana_cand` | 🔁 se oprește cu succes când condiția devine adevărată (verificată după fiecare tură) |
 | `while` | `cat_timp` | 🔁 repetă cât timp condiția e adevărată (verificată înaintea fiecărei ture) |
 | `fallthrough` | `mai_departe`, `cascada` | o ramură care eșuează lasă loc următoarei (Selector clasic) |
@@ -329,6 +334,52 @@ la încărcare.
 Cheile pe care le inventezi tu (coloanele unui tabel, parametrii unei funcții) nu au un sens
 cunoscut de interpretor. Celelalte nume ale lor le declari tu, în fragment:
 `📥(param: "prag") [ "threshold", "stage" ]`.
+
+### Convenția Krakoan
+
+Limbajul primește multe forme corecte; una singură e **Krakoan**, ca „Pythonic” la Python.
+`genesis check --hints` și editorul semnalează abaterile ca sugestii, cu reparație (quick fix în
+editor, `genesis check --fix` pe tot workspace-ul).
+
+- **Numele stă primul, apoi `id`, apoi restul.** Numele unei comenzi e atributul care spune ce
+  e: `paper:`, `concept:`, `agent:`, `set:`, `stance:`, `op:`, `event:`. Deci
+  `📌(set: "HP", target: @X, value: 3)`, nu `📌(target: @X, set: "HP", value: 3)`, și
+  `📄(paper: "Legi", id: @LEGI)`, nu `📄(id: @LEGI, paper: "Legi")`. `id:` e opțional; când
+  există, stă imediat după nume. Comenzile fără nume (`💬`, `🔀`, `🔁`, `🔗`, `📝`) n-au regulă.
+- **Felurile unei comenzi se exclud.** Un `👤` e agent (`agent:`), model (`template:`), jucător
+  (`player:`) sau actor (`actor:`), nu două deodată: `👤(agent: "Kurt", actor: @KRK_AGT_KURT)` e
+  eroare. La fel `🧱` (`struct:`, `facet:`, `op:`, `function:`, `dice:`) și `📥` (`param:`,
+  `data:`). Felul ales e numele, iar atributele care n-au sens pentru el sunt avertisment:
+
+  | Fel        | Atributele lui (pe lângă `id`, `file`, `prompt`) |
+  | ---------- | ------------------------------------------------ |
+  | `👤(agent:)`    | `model`, `temperature`, `journal`, `main`, `type` |
+  | `👤(template:)` | `model`, `temperature`, `journal`, `type`         |
+  | `👤(player:)`   | `type`                                            |
+  | `👤(actor:)`    | —                                                 |
+  | `🧱(struct:)`   | —                                                 |
+  | `🧱(facet:)`    | `emoji`, `name`, `symbol`, `strict`, `text`       |
+  | `🧱(op:)`       | `strict`                                          |
+  | `🧱(function:)` | —                                                 |
+  | `🧱(dice:)`     | `roll`, `param`                                   |
+  | `📥(param:)`    | `value`, `type`, `required`, `doc`, `label`, `call` |
+  | `📥(data:)`     | `doc`, `label`                                    |
+
+  La `👤`, `template:` e un fel, cu nume: `👤(template: "Krakoan")`, nu
+  `👤(agent: "Krakoan", template: true)` (eroare, cu reparație). Pe celelalte entități,
+  `template: true` rămâne marcajul de model.
+- **Cheile canonice, în engleză.** Aliasurile românești rămân valide, dar primesc sugestie.
+- **Forma scurtă a pașilor.** În corpul unei `⚓️` sau al unui `🔁`, `💬 🧬 📌 📡 🔀 🔁` sunt pași
+  și fără `➡️` (§3); săgeata în plus e sugestie. Apelurile `➡️ @F` își păstrează săgeata.
+- **Moștenirea după nume.** O declarație proprie o înlocuiește pe cea moștenită cu același emoji
+  și același nume; cu alt nume, se adaugă. Fără nume scris, comanda poartă numele implicit
+  (`🔑` se numește „Keys”), deci `🔑[ @Vreme ]` înlocuiește cheile modelului, iar
+  `🔑(keys: "Storm") [ @Vreme ]` le adaugă. Înlocuirea printr-un nume implicit e sugestie (de
+  obicei voiai să aduni); cu același nume scris, e voită și nu se semnalează.
+
+Editorul propune atributele în aceeași ordine: într-o paranteză goală întâi felurile (numele),
+apoi `id`, apoi restul; după ce ai ales felul, întâi `id`, apoi doar atributele care au sens
+pentru el.
 
 ### Atributul `file:`
 
@@ -451,8 +502,10 @@ colecție: fiecare concept cu secțiunea lui.
    fiecare tură: `genesis check` îl semnalează; locul lui e de obicei după `🔁`.
 6. **Moștenire `🔗`.** `🔗(type: "Inheritance") [ @TEMPLATE ]` copiază în agent declarațiile
    template-ului (identitatea) și regulile lui. Ce declară agentul are prioritate: o declarație
-   proprie de același fel (aceeași primă cheie, ca `🧩(stance:)`, sau aceeași variabilă `📌`) o
-   înlocuiește pe cea moștenită. Principiile `⚖️`, avertismentele `☢️` și notele `📝(type:)` sunt
+   proprie cu același emoji și același **nume** (`🧩(stance: "Calm")` peste `🧩(stance: "Calm")`,
+   aceeași variabilă `📌`) o înlocuiește pe cea moștenită; cu alt nume (`🧩(stance: "Regală")`)
+   se adaugă. Fără nume scris, comanda poartă numele implicit: `🔑[ … ]` înlocuiește `🔑`-ul
+   modelului, iar `🔑(keys: "Storm") [ … ]` se adaugă (§4, „Convenția Krakoan”). Principiile `⚖️`, avertismentele `☢️` și notele `📝(type:)` sunt
    mai multe: se înlocuiesc doar cu același titlu (`⚖️(intent: "Rol")` nu șterge legile moștenite). Legăturile `🔗` și regulile se adună. **Pașii `➡️` nu se
    moștenesc**: ei rulează doar la `/run`, pentru entitatea în care sunt scriși. Ce primește un
    agent, de unde și ce s-a ignorat arată `/explică <nume>`. Moștenirea merge pe orice entitate, cu
@@ -574,7 +627,7 @@ adevărată acum: ține cont de ea și nu o contrazice”. O variabilă care ți
     📌(set: "ZHUQUE_FANS", value: "la ea")
 }
 # în Kernel Grill, la furt:
-➡️ 📌(target: @NEX_AGT_ANRAN, set: "ZHUQUE_FANS", value: "furate de Wade")
+➡️ 📌(set: "ZHUQUE_FANS", target: @NEX_AGT_ANRAN, value: "furate de Wade")
 ➡️ 📌(set: "HOLDING", value: @NEX_AST_FAN)
 ```
 
@@ -591,7 +644,7 @@ cod (AST + printer), nu de LLM:
 ```kn
 📄(paper: "evantaie", saved: "2026-12-16T17:46:26.436Z", habitat: @HAB_MUTANTS, agent: @GEN_AGT_CYPHER) {
     # Starea 📌 care s-a schimbat față de început
-    📌(target: @NEX_PAP_BBQ, set: "STAGE", value: "NOTICED")
+    📌(set: "STAGE", target: @NEX_PAP_BBQ, value: "NOTICED")
     # Jurnalul sesiunii, în ordine (RECALL @JOURNAL îl vede din nou)
     📑(fragment: "Jurnal") {
         📂(content: "consolă") [ "utilizator → Anran: Ce frumoase sunt evantaiele tale!", "..." ]
@@ -1128,7 +1181,7 @@ Fără valoare, variabila pornește goală (`""`, `0`, `false`, lista goală).
 }
 ```
 
-O sesiune salvată păstrează listele: `📌(target: @X, set: "VIZITATORI", type: "list") [ "Ororo" ]`.
+O sesiune salvată păstrează listele: `📌(set: "VIZITATORI", target: @X, type: "list") [ "Ororo" ]`.
 
 ### Extinde limbajul din workspace: scheme `🧱`
 
@@ -1262,7 +1315,7 @@ variabilă, cu valoarea implicită. Se citește și se scrie prin lanț:
     🔀(on: "INPUT") {
         ⚓️(condition: @INPUT ≈ "plictiseală" and @TURN >= @KRK_AST_GEAR::@UTILITY::@READY_AT) {
             🧬(op: "RECALL", target: @KRK_AST_GEAR::@UTILITY)
-            📌(target: @KRK_AST_GEAR::@UTILITY, set: "READY_AT", value: @TURN + 3)
+            📌(set: "READY_AT", target: @KRK_AST_GEAR::@UTILITY, value: @TURN + 3)
             💬(to: @USER)
         }
     }
@@ -1308,7 +1361,7 @@ devine o funcție în expresii:
 ```kn
 ⚓️(condition: @INPUT ≈ "atac, lovesc") {
     📌(set: "ATAC", value: verificare("atac") + @SELF::@REF)
-    ⚓️(condition: @ROLL::@CRITIC) { 📌(target: @DR_SANTINELA, set: "HP", value: 0) }
+    ⚓️(condition: @ROLL::@CRITIC) { 📌(set: "HP", target: @DR_SANTINELA, value: 0) }
     💬(to: @USER)
 }
 ```
@@ -1356,7 +1409,8 @@ Fiecare santinelă își are starea ei: `@DR_SANTINELA_1::@HP` pornește de la 1
   true)`) nu declară o fațetă, doar adună parametrii comuni.
 - **Ce înlocuiește ce.** O declarație proprie înlocuiește una moștenită cu aceeași variabilă
   `📌`, același parametru `📥`, aceeași fațetă (după numele ei din schemă), același titlu la
-  `⚖️`, `☢️` și `📝(type:)` sau, altfel, același emoji cu aceeași primă cheie.
+  `⚖️`, `☢️` și `📝(type:)` sau, altfel, același emoji cu același nume (§4, „Convenția
+  Krakoan”). Un nume diferit adaugă; fără nume scris, se compară numele implicit.
 - **De unde vine un membru.** `/explică` și editorul îl arată: „`::@HP = 12 ← din Santinelă`”.
   După `Inheritance [ @`, editorul propune întâi modelele. Un cerc de moștenire e eroare.
 
@@ -1373,7 +1427,7 @@ Un jucător e un om: scrie în consolă, nu are LLM, dar are o fișă ca orice e
 ```
 
 - **`@PLAYER` e fișa celui care scrie acum.** Agenții o folosesc ca pe orice intrare:
-  `@PLAYER::@HP` în condiții, `📌(target: @PLAYER, ...)`, `🧬(op: "RECALL", target: @PLAYER)`
+  `@PLAYER::@HP` în condiții, `📌(set: ..., target: @PLAYER)`, `🧬(op: "RECALL", target: @PLAYER)`
   ca să aducă fișa în prompt, `➡️ @PLAYER::@REGENERARE` pentru o fațetă cu cod. Același GM merge
   pentru orice jucător.
 - **Agentul știe cui răspunde.** Promptul spune „Acum îi răspunzi lui Kurt”, jurnalul scrie
@@ -2243,6 +2297,9 @@ cu un `💬` generat de LLM. `/prompt` arată exact ce a primit modelul.
 - **Un `📡` scris ca ascultător.** `📡(event: "X") { 💬 … }` emite evenimentul X, iar corpul
   lui nu rulează niciodată. Ca să reacționezi la X scrie `🔀(on: "X") { ⚓️ … }` sau
   `⚓️(event: "X") { … }`. `genesis check` îl semnalează.
+- **Cheile din model dispar.** `🔑[ … ]` într-un agent înlocuiește `🔑`-ul modelului (același
+  nume implicit, „Keys”). Ca să le aduni, dă-i un nume: `🔑(keys: "Storm") [ … ]`.
+  `genesis check --hints` îl semnalează.
 - **Date pe care nu le vede nimeni.** Un `📄`, un `⚙️` sau un `.md` legat există în workspace,
   dar ajunge la un agent doar pe trei drumuri: stă în corpul agentului (intră în prompt la
   fiecare mesaj), un pas `🧬(op: "RECALL")` din agent îl aduce înaintea răspunsului, sau o
@@ -2419,12 +2476,12 @@ jucător.
 ```kn
 📑(fragment: "Atacul jucătorului", id: @DR_FRG_ATAC) {
     📥(param: "tinta", type: "ref")
-    ➡️ 📌(target: @PLAYER, set: "ATAC", value: d20("atac") + modificator(@PLAYER::@FOR))
+    ➡️ 📌(set: "ATAC", target: @PLAYER, value: d20("atac") + modificator(@PLAYER::@FOR))
     ➡️ 🔀 {
         ⚓️(condition: @PLAYER::@ATAC >= @ARGS::@TINTA::@CA) {
-            📌(target: @ARGS::@TINTA, set: "HP", value: @ARGS::@TINTA::@HP - roll("1d8+2", "daune"))
+            📌(set: "HP", target: @ARGS::@TINTA, value: @ARGS::@TINTA::@HP - roll("1d8+2", "daune"))
         }
-        ⚓️ { 📌(target: @PLAYER, set: "REZULTAT", value: "ratează") }
+        ⚓️ { 📌(set: "REZULTAT", target: @PLAYER, value: "ratează") }
     }
 }
 ```
@@ -2440,7 +2497,7 @@ corpul `📄`-ului, care rulează singură când condiția devine adevărată:
 
 ```kn
 ⚓️(condition: @DR_SANTINELA_1::@HP <= 0 and @DR_SANTINELA_2::@HP <= 0) {
-    📌(target: @DR_LUPTA, set: "STARE", value: "victorie")
+    📌(set: "STARE", target: @DR_LUPTA, value: "victorie")
 }
 ```
 

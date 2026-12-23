@@ -666,17 +666,30 @@ export function explainMessage(ws: Workspace, message: Command): string[] {
       ws.agentOf(c) ??
       (isRef(actor) ? ws.agents.get(actor.ref.at(-1)!) : undefined);
     if (agent && isTemplate(c)) template = c;
+    // un model 👤(template: "Nume"): vorbesc cei care îl moștenesc
+    if (
+      !agent &&
+      c.emoji === E.agent &&
+      typeof getAttr(c, "template") === "string"
+    ) {
+      template = c;
+      break;
+    }
   }
   const sites = callSites(ws);
   const brought = broughtBefore(ws, sites, path);
   // într-un fragment sau protocol chemat, vorbește cel care cheamă
-  const names = agent ? [agent.name] : brought.speakers;
+  const names = agent
+    ? [agent.name]
+    : template
+      ? [titleOf(template)]
+      : brought.speakers;
   const heirs = template
     ? heirsOf(template, ws).map((c) => ws.agentOf(c)?.name ?? titleOf(c))
     : [];
   const lines: string[] = [
     names.length
-      ? `Vorbește: ${names.join(", ")}${template ? ` (model; îl moștenesc: ${heirs.length ? listed(heirs) : "nimeni încă"})` : ""}${agent ? "" : " (cine cheamă)"}`
+      ? `Vorbește: ${names.join(", ")}${template ? ` (model; îl moștenesc: ${heirs.length ? listed(heirs) : "nimeni încă"})` : ""}${agent || template ? "" : " (cine cheamă)"}`
       : "Vorbește: agentul care rulează programul (niciun 👤 pe drum)",
     "",
     "Mereu:",

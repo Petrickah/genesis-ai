@@ -32,7 +32,8 @@
 
     ➡️ 👤(agent: "Deadpool", id: @NEX_AGT_DEADPOOL) [ "Wade Wilson", "Wade" ] {
         🔗(type: "Inheritance") [ @NEX_TPL_WADE ]
-        🔑[ @MercWithAMouth, @HealingFactor, @AnvilSlayer ]
+        # alt nume decât 🔑 din model: cheile se adaugă la cele moștenite
+        🔑(keys: "Deadpool") [ @AnvilSlayer ]
         📌(set: "CURRENT_LOGIC", value: "Neutral Chaos")
         📌(set: "ACTIVE_EQUIPMENT", value: @NEX_AST_WADE_GEAR)
         📌(set: "STATUS", value: "OK")

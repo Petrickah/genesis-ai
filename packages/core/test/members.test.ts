@@ -134,7 +134,7 @@ describe("membri: @X::@A::@B", () => {
     const text = print(program);
     assert.match(
       text,
-      /📌\(target: @KRK_POARTA_SAHARA, set: "VIZITATORI", type: "list"\) \[ "Ororo" \]/,
+      /📌\(set: "VIZITATORI", target: @KRK_POARTA_SAHARA, type: "list"\) \[ "Ororo" \]/,
     );
     const rt2 = new Runtime(ws, { llm: new MockProvider(), defaultModel: "t" });
     restoreSession(ws, rt2, parse(text).body[0] as Command);

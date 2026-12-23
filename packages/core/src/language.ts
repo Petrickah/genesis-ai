@@ -9,6 +9,7 @@ import {
   emojiSpec as builtinEmoji,
   getAttr,
   isRef,
+  nameKeys,
   opSpec as builtinOp,
   OPS,
   SNIPPETS,
@@ -21,6 +22,7 @@ import {
   type OpSpec,
   type Snippet,
   type SymbolSpec,
+  uniqueAttrs,
   type Value,
 } from "@genesis/kn-dsl";
 import { checkNotation, checkRule, type DiceRule } from "./dice.ts";
@@ -576,6 +578,7 @@ export class Language {
       facet: true,
       doc: f.doc || `fațeta ${f.name} (schemă din workspace)`,
       attrs: f.attrs,
+      names: f.nameAttr ? [f.nameAttr] : [],
     };
   }
 
@@ -588,11 +591,11 @@ export class Language {
   attrsFor(emoji: string, op?: string): AttrSpec[] {
     if (!this.facet(emoji) && !(op && this.ops.has(op.toUpperCase())))
       return builtinAttrs(emoji, op);
-    return [
+    return uniqueAttrs([
       ...(this.emojiSpec(emoji)?.attrs ?? []),
       ...COMMON_ATTRS,
       ...(op ? (this.opSpec(op)?.attrs ?? []) : []),
-    ];
+    ]);
   }
 
   /** O funcție după nume: a limbajului sau din workspace. */
@@ -718,4 +721,37 @@ export function literalType(v: unknown): AttrType | undefined {
 export function fitsAttrType(type: AttrType, actual: AttrType): boolean {
   if (type === "any" || type === "expr" || actual === "expr") return true;
   return type === actual;
+}
+
+/** Numele unei comenzi, după Convenția Krakoan (vezi `commandName`). */
+export interface CommandName {
+  /** Atributul care dă numele, dacă e scris (cheia canonică). */
+  key?: string;
+  /** Valoarea lui, sau numele implicit al comenzii (`spec.name`: „keys”, „stance”). */
+  value: string;
+  /** Numele nu e scris: comanda poartă numele implicit. */
+  implicit: boolean;
+}
+
+/**
+ * Numele unei comenzi: primul atribut dintre cheile de nume ale emoji-ului (`concept:`,
+ * `set:`, felul unui `👤`), altfel numele implicit. `undefined` pentru o comandă fără nume
+ * (`💬`, `🔀`, `🔗`, o fațetă cu schemă fără `name:`).
+ */
+export function commandName(
+  cmd: Command,
+  lang: Language,
+): CommandName | undefined {
+  const spec = lang.emojiSpec(cmd.emoji);
+  if (!spec) return undefined;
+  const keys = nameKeys(spec);
+  if (!keys.length) return undefined;
+  const attr = cmd.attrs?.find((a) => keys.includes(canonicalKey(a.key)));
+  if (!attr) return { value: spec.name, implicit: true };
+  const v = attr.value;
+  return {
+    key: canonicalKey(attr.key),
+    value: isRef(v) ? v.ref.join("::") : String(v),
+    implicit: false,
+  };
 }

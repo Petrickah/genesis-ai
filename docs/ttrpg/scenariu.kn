@@ -38,29 +38,29 @@
         ➡️ @DR_FRG_INITIATIVA(each: @DR_LUPTA::@COMBATANTI)
     }
     📑(fragment: "Inițiativa", id: @DR_FRG_INITIATIVA) {
-        ➡️ 📌(target: @ARGS::@ITEM, set: "INITIATIVA", value: d20("inițiativă") + modificator(@ARGS::@ITEM::@DEX))
+        ➡️ 📌(set: "INITIATIVA", target: @ARGS::@ITEM, value: d20("inițiativă") + modificator(@ARGS::@ITEM::@DEX))
     }
     📑(fragment: "Atacul jucătorului", id: @DR_FRG_ATAC) {
         📥(param: "tinta", type: "ref")
-        ➡️ 📌(target: @PLAYER, set: "ATAC", value: d20("atac") + modificator(@PLAYER::@FOR) + @PLAYER::@SABIE::@BONUS)
+        ➡️ 📌(set: "ATAC", target: @PLAYER, value: d20("atac") + modificator(@PLAYER::@FOR) + @PLAYER::@SABIE::@BONUS)
         ➡️ 🔀 {
             ⚓️(condition: @ROLL::@CRITIC or @PLAYER::@ATAC >= @ARGS::@TINTA::@CA) {
-                📌(target: @PLAYER, set: "REZULTAT", value: "lovește")
-                📌(target: @ARGS::@TINTA, set: "HP", value: @ARGS::@TINTA::@HP - roll(@PLAYER::@SABIE::@DAMAGE, "daune"))
+                📌(set: "REZULTAT", target: @PLAYER, value: "lovește")
+                📌(set: "HP", target: @ARGS::@TINTA, value: @ARGS::@TINTA::@HP - roll(@PLAYER::@SABIE::@DAMAGE, "daune"))
             }
-            ⚓️ { 📌(target: @PLAYER, set: "REZULTAT", value: "ratează") }
+            ⚓️ { 📌(set: "REZULTAT", target: @PLAYER, value: "ratează") }
         }
     }
     📑(fragment: "Riposta", id: @DR_FRG_RIPOSTA) {
         ➡️ 🔀 {
             ⚓️(condition: @ARGS::@ITEM::@HP > 0) {
-                📌(target: @ARGS::@ITEM, set: "ATAC", value: d20("atac santinelă") + @ARGS::@ITEM::@LASER::@BONUS)
+                📌(set: "ATAC", target: @ARGS::@ITEM, value: d20("atac santinelă") + @ARGS::@ITEM::@LASER::@BONUS)
                 🔀 {
                     ⚓️(condition: @ARGS::@ITEM::@ATAC >= @PLAYER::@CA) {
-                        📌(target: @ARGS::@ITEM, set: "REZULTAT", value: "lovește")
-                        📌(target: @PLAYER, set: "HP", value: @PLAYER::@HP - roll(@ARGS::@ITEM::@LASER::@DAMAGE, "daune santinelă"))
+                        📌(set: "REZULTAT", target: @ARGS::@ITEM, value: "lovește")
+                        📌(set: "HP", target: @PLAYER, value: @PLAYER::@HP - roll(@ARGS::@ITEM::@LASER::@DAMAGE, "daune santinelă"))
                     }
-                    ⚓️ { 📌(target: @ARGS::@ITEM, set: "REZULTAT", value: "ratează") }
+                    ⚓️ { 📌(set: "REZULTAT", target: @ARGS::@ITEM, value: "ratează") }
                 }
             }
             ⚓️ { 🧬(op: "DOBORATA") }    # o operație fără cod: un pas narativ, apare în /trace
@@ -69,10 +69,10 @@
 
     # ── Regulile scenei: rulează când condiția devine adevărată ─────────
     ⚓️(condition: @DR_SANTINELA_1::@HP <= 0 and @DR_SANTINELA_2::@HP <= 0) {
-        📌(target: @DR_LUPTA, set: "STARE", value: "victorie")
+        📌(set: "STARE", target: @DR_LUPTA, value: "victorie")
     }
     ⚓️(condition: @DR_PC_KURT::@HP <= 0) {
-        📌(target: @DR_LUPTA, set: "STARE", value: "înfrângere")
+        📌(set: "STARE", target: @DR_LUPTA, value: "înfrângere")
     }
 
     # ── GM-ul: citește ce vrei să faci, aplică regulile, povestește ──────

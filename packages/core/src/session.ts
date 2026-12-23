@@ -85,13 +85,13 @@ export function sessionProgram(
         "📌",
         Array.isArray(v)
           ? [
-              ["target", ref(owner)],
               ["set", key],
+              ["target", ref(owner)],
               ["type", "list"],
             ]
           : [
-              ["target", ref(owner)],
               ["set", key],
+              ["target", ref(owner)],
               ["value", value(v)],
             ],
         Array.isArray(v) ? flat(v) : undefined,

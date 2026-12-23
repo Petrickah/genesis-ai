@@ -58,7 +58,8 @@ const USAGE = `Folosire:
   genesis types [dosar]    scrie genesis.d.ts: tipurile pentru codul .ts al workspace-ului
                            (ce primesc fațetele, funcțiile, zarurile și operațiile din 🧱)
   genesis check [cale]     verifică programele, fără LLM (un fișier .kn sau un workspace);
-                           --hints arată și sugestiile (aliasuri românești, fațete fără schemă)
+                           --hints arată și sugestiile (aliasuri românești, fațete fără schemă,
+                           Convenția Krakoan); --fix aplică reparațiile lor în fișiere
   genesis split <cale…>    din notițe .md (fișiere sau dosare) face schelete .kn alături,
                            fără LLM: un 📄 legat de fișier, un 🧠 pe fiecare secțiune;
                            --dry doar arată, --strip scoate frontmatter-ul mutat în KN,
@@ -81,6 +82,7 @@ async function main(argv: string[]): Promise<void> {
       workspace: { type: "string", short: "w" },
       help: { type: "boolean", short: "h" },
       hints: { type: "boolean" },
+      fix: { type: "boolean" },
       dry: { type: "boolean" },
       force: { type: "boolean" },
       strip: { type: "boolean" },
@@ -162,7 +164,10 @@ async function main(argv: string[]): Promise<void> {
 
   if (command === "check") {
     const target = arg ?? locate(cwd, values.workspace)?.root ?? cwd;
-    const result = await check(target, { hints: values.hints });
+    const result = await check(target, {
+      hints: values.hints,
+      fix: values.fix,
+    });
     if (!result) {
       console.log(
         chalk.red(
@@ -172,6 +177,14 @@ async function main(argv: string[]): Promise<void> {
       process.exitCode = 2;
       return;
     }
+    if (result.fixed)
+      console.log(
+        result.fixed.edits
+          ? chalk.green(
+              `${result.fixed.edits} reparații în ${result.fixed.files} fișiere`,
+            )
+          : "nimic de reparat",
+      );
     for (const line of result.lines) console.log(line);
     const summary = `${result.errors} erori, ${result.warnings} avertismente, ${result.hints} sugestii`;
     console.log(

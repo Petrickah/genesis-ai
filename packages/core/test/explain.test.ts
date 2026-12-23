@@ -29,7 +29,7 @@ async function workspace() {
     }
     👤(template: "Oaspete la gală", id: @KRK_TPL_GUEST) {
         🔗(type: "Masa") [ @KRK_CON_GALA_TABLE ]
-        🧩(stance: "Politicos") [ "Diplomat" ]
+        🧩(stance: "Rece") [ "Diplomat" ]
         ➡️ 🔀 {
             ⚓️ {
                 ➡️ 🧬(op: "RECALL", target: @KRK_CON_GALA_TABLE)
@@ -69,9 +69,9 @@ describe("moștenirea și /explică", () => {
     });
     assert.match(prompt, /Legătură \(Masa\): Masa Hellfire\./);
     assert.match(prompt, /Legătură \(Rivală\): Masa Hellfire\./);
-    // 🧩 proprie o înlocuiește pe cea din template
-    assert.match(prompt, /Atitudine: Rece/);
-    assert.doesNotMatch(prompt, /Politicos/);
+    // 🧩 proprie, cu același nume, o înlocuiește pe cea din template
+    assert.match(prompt, /Atitudine: Rece — Calculată/);
+    assert.doesNotMatch(prompt, /Diplomat/);
   });
 
   it("/explică arată sursa fiecărei declarații, ce e ignorat și ce face /run", async () => {
@@ -82,7 +82,7 @@ describe("moștenirea și /explică", () => {
       /🔗 Masa → @KRK_CON_GALA_TABLE {3}\(doar numele\) {3}← din Oaspete la gală/,
     );
     assert.match(text, /🔗 Rivală → @KRK_CON_GALA_TABLE {3}\(doar numele\)\n/);
-    assert.match(text, /🧩 stance: "Politicos".*→ înlocuit de rândul/);
+    assert.match(text, /🧩 stance: "Rece" \[Diplomat\].*→ înlocuit de rândul/);
     assert.match(text, /pașii ➡️ nu se moștenesc\):\n {2}➡️ 🔀 \{ 1 rând \}/);
     assert.match(text, /🔀 on: INPUT .*\n {4}1\. @INPUT ~ "gală" → 💬 Reply/);
     assert.match(text, /La \/run @KRK_AGT_SELENE:\n {2}niciun pas ➡️/);
