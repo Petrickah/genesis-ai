@@ -2110,7 +2110,7 @@ Dacă vrei unul, configurarea `genesis` primește:
 | Cheie | Ce face |
 | ----- | ------- |
 | `workspace` | dosarul cu `index.kn` (implicit, cel al fișierului deschis) |
-| `run` | un program, o scenă sau un agent (`@ID`) rulat cu `input` ca `@INPUT`, ca `/run @ID text` |
+| `run` | un program, o scenă sau un agent (`@ID`) rulat cu `input` ca `@INPUT`, ca `/run @ID text`; un agent cu `🔀(on: "INPUT")` primește `input` ca mesaj și rămâne agentul activ |
 | `input` | fără `run`, mesajul către agent; `${command:genesis.askInput}` îl cere la pornire |
 | `agent` | cui îi vorbesc mesajele (implicit agentul `main`) |
 | `llm` | chatul `💬`: `mock` (implicit, fără cost) sau `live` |

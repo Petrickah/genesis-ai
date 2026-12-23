@@ -24,7 +24,7 @@ import {
   loadWorkspace,
   MockProvider,
   Runtime,
-  type Agent,
+  Agent,
   type DebugFrame,
   type DebugVariable,
   type Entity,
@@ -161,7 +161,16 @@ export class GenesisDebugSession extends DebugSession {
     if (args.run) {
       const target = this.find(args.run);
       if (!target) this.print(`nu găsesc ${args.run}`, "stderr");
-      else await this.exec(() => this.rt!.run(target, input));
+      else if (
+        target instanceof Agent &&
+        target.events(this.ws).includes("INPUT")
+      ) {
+        // un agent care răspunde la mesaje: inputul îi e scris lui, ca în consolă
+        // (🔀(on: "INPUT")), și rămâne agentul activ din Debug Console
+        this.agent = target;
+        this.print(`👤 vorbești cu ${target.name}`, "console");
+        if (input) await this.exec(() => this.rt!.input(target, input));
+      } else await this.exec(() => this.rt!.run(target, input));
     } else if (input) await this.message(input);
     if (!args.run)
       this.print(
