@@ -196,7 +196,7 @@ export class GenesisDebugSession extends DebugSession {
     }
     this.verifyEarly();
     this.print(
-      `chat: ${llm.name === "mock" ? "mock" : model} · clasificator ≈: ${matcher.name === "mock" ? "mock" : matchModel}${matcher.name === "mock" && args.matcher !== "mock" ? " (fără cheie: ramurile cu ≈ nu se judecă real)" : ""}`,
+      `chat: ${llm.name === "mock" ? "mock" : model} · clasificator ≈: ${matcher.name === "mock" ? "mock" : matcher === real ? matchModel : matcher.name}${matcher.name === "mock" && args.matcher !== "mock" ? " (fără cheie: ramurile cu ≈ nu se judecă real)" : ""}`,
       "console",
     );
     this.sendResponse(response);

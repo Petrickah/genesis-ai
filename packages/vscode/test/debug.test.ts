@@ -292,6 +292,37 @@ describe("adaptorul: ținte și breakpoints", () => {
     }
   });
 
+  it("un clasificator de decizie apare cu numele lui la pornire", async () => {
+    const dir = workspace();
+    writeFileSync(
+      join(dir, "triage.env"),
+      "GENESIS_TRIAGE_DECISIONS=acme/judge\nOPENROUTER_API_KEY=sk-test\n",
+    );
+    const saved = {
+      decisions: process.env.GENESIS_TRIAGE_DECISIONS,
+      key: process.env.OPENROUTER_API_KEY,
+    };
+    try {
+      const c = client();
+      await c.send("initialize", { adapterID: "genesis" });
+      const launch = c.send("launch", {
+        workspace: dir,
+        envFile: "triage.env",
+      });
+      await c.send("configurationDone");
+      await launch;
+      await c.output(/clasificator ≈: decisions · acme\/judge/);
+      await c.send("disconnect");
+    } finally {
+      for (const [k, v] of [
+        ["GENESIS_TRIAGE_DECISIONS", saved.decisions],
+        ["OPENROUTER_API_KEY", saved.key],
+      ] as const)
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
+  });
+
   it("un breakpoint pe o declarație e neverificat; unul pe un pas, verificat", async () => {
     const dir = workspace();
     const c = client();
